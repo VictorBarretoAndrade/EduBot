@@ -66,7 +66,16 @@ export const MasteryHeatmap = () => {
           {t("Ainda não há dados de domínio da turma.", "No class mastery data yet.")}
         </p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
+        <>
+        <p className="num mt-3 text-[11px] text-muted sm:hidden">
+          {t("Deslize para ver mais →", "Swipe to see more →")}
+        </p>
+        <div
+          className="mt-4 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
+          tabIndex={0}
+          role="region"
+          aria-label={t("Domínio da turma por competência (role na horizontal)", "Class mastery by outcome (scrolls horizontally)")}
+        >
           <table className="min-w-full border-separate border-spacing-1 text-sm">
             <thead>
               {/* Linha de ASSUNTOS: cada disciplina spania as colunas das suas
@@ -120,6 +129,7 @@ export const MasteryHeatmap = () => {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

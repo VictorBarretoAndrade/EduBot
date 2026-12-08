@@ -178,6 +178,10 @@ export const Explorador = ({
     <svg
       width={size}
       height={size}
+      // O `.chr { width/height: 100% }` do styles.css vence os atributos width/height
+      // do SVG: sem este style, fora de um wrapper com tamanho o boneco enchia a
+      // largura do card (~800 px em "Prática personalizada").
+      style={{ width: size, height: size, flexShrink: 0 }}
       viewBox={cab ? "21 20 78 78" : "0 0 120 120"}
       className={cls}
       data-expr={estado}
@@ -229,6 +233,7 @@ export const ExploradorAvatar = ({
   still?: boolean;
 }) => (
   <span className="xp-av" style={{ width: size, height: size }} aria-hidden="true">
-    <Explorador estado={estado} variant="cabeca" size={size} still={still} decorative />
+    {/* -2: o .xp-av tem borda de 1 px e overflow hidden; com o tamanho cheio o boneco saía 1 px do centro e era cortado. */}
+    <Explorador estado={estado} variant="cabeca" size={size - 2} still={still} decorative />
   </span>
 );

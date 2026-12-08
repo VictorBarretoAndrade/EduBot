@@ -13,7 +13,7 @@ O consumo é persistido em resource_progress / attempts, realimentando o perfil
 e o próprio EduBot.
 */
 import { ArrowLeft, ArrowRight, ClipboardCheck, ExternalLink, FileText, GraduationCap, Square, Volume2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ExternalResource,
   OvaResource,
@@ -126,9 +126,13 @@ export const Reforco = ({ profile, onTracked }: ReforcoProps) => {
     }
   };
 
-  const saveProgress = (resource: OvaResource, state: Partial<MediaProgress>) =>
-    saveMediaProgress(resource.resource_id, state).catch(() =>
-      toast.error(t("Não foi possível salvar seu progresso. Verifique a conexão.", "Couldn't save your progress. Check your connection."))
+  const saveProgress = (resource: OvaResource, state: Partial<MediaProgress>): Promise<boolean> =>
+    saveMediaProgress(resource.resource_id, state).then(
+      () => true,
+      () => {
+        toast.error(t("Não foi possível salvar seu progresso. Verifique a conexão.", "Couldn't save your progress. Check your connection."));
+        return false;
+      }
     );
 
   // ----- Visualização de uma OVA de reforço aberta -------------------------
@@ -136,7 +140,11 @@ export const Reforco = ({ profile, onTracked }: ReforcoProps) => {
     return (
       <section className="space-y-6">
         <button
-          onClick={() => setActive(null)}
+          onClick={() => {
+            // A leitura em voz alta da mensagem do tutor não continua depois de sair da prática.
+            stop();
+            setActive(null);
+          }}
           className="flex items-center gap-2 text-muted transition hover:text-ink"
         >
           <ArrowLeft size={18} /> {t("Voltar para minhas práticas", "Back to my practice paths")}
@@ -410,9 +418,10 @@ const ExternalSources = ({ competencyId }: { competencyId: number }) => {
 };
 
 // Cartão de atividade prática com botão de conclusão (estado local)
-const ActivityCard = ({ resource, onComplete }: { resource: OvaResource; onComplete: () => void }) => {
+const ActivityCard = ({ resource, onComplete }: { resource: OvaResource; onComplete: () => Promise<boolean> }) => {
   const t = useT();
   const [done, setDone] = useState(resource.completed);
+  const [saving, setSaving] = useState(false);
   return (
     <div className="flex items-center justify-between card p-5">
       <span className="flex items-center gap-2 font-semibold text-ink">
@@ -420,10 +429,13 @@ const ActivityCard = ({ resource, onComplete }: { resource: OvaResource; onCompl
         {resource.resource_title}
       </span>
       <button
-        disabled={done}
-        onClick={() => {
-          onComplete();
-          setDone(true);
+        disabled={done || saving}
+        onClick={async () => {
+          // Só marca como concluída se o servidor gravou; se falhar, o aluno pode tentar de novo.
+          setSaving(true);
+          const ok = await onComplete();
+          setSaving(false);
+          if (ok) setDone(true);
         }}
         className={done ? "tag tag-ok" : "btn btn-gh btn-sm"}
       >
@@ -445,19 +457,29 @@ const ReforcoQuiz = ({
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [feedback, setFeedback] = useState<Record<number, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
+  // Resposta já enviada por questão: o servidor grava cada envio como tentativa (BKT),
+  // então "Finalizar quiz" de novo só reenvia o que mudou (mesma regra do OvaQuiz, A7).
+  const submittedRef = useRef<Record<number, number>>({});
   const session = getSession();
   const toast = useToast();
 
   const finish = async () => {
-    if (!session) return;
+    if (!session) {
+      toast.error(t("Sua sessão expirou. Entre de novo para enviar o quiz.", "Your session expired. Sign in again to submit the quiz."));
+      return;
+    }
     setSubmitting(true);
-    const newFeedback: Record<number, boolean> = {};
+    const newFeedback: Record<number, boolean> = { ...feedback };
     let failed = false;
+    let submittedAny = false;
     for (const question of questions) {
-      const selected = LETTERS[answers[question.question_id]];
+      const chosen = answers[question.question_id];
+      if (chosen === undefined || submittedRef.current[question.question_id] === chosen) continue;
       try {
-        const graded = await answerQuestion(question.question_id, selected);
+        const graded = await answerQuestion(question.question_id, LETTERS[chosen]);
         newFeedback[question.question_id] = graded.is_correct;
+        submittedRef.current[question.question_id] = chosen;
+        submittedAny = true;
       } catch (err) {
         console.error(err);
         failed = true;
@@ -466,7 +488,7 @@ const ReforcoQuiz = ({
     setFeedback(newFeedback);
     setSubmitting(false);
     if (failed) toast.error(t("Algumas respostas não puderam ser corrigidas. Tente novamente.", "Some answers couldn't be graded. Try again."));
-    onTracked();
+    if (submittedAny) onTracked();
   };
 
   return (
@@ -484,10 +506,10 @@ const ReforcoQuiz = ({
             >
               <div className="k k-muted">{t("Questão", "Question")} {index + 1} / {questions.length}</div>
               <h3 className="mt-1.5 text-[17px] font-semibold leading-snug text-ink">{question.statement}</h3>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label={`${t("Questão", "Question")} ${index + 1}`}>
                 {question.alternatives.map((option, optionIndex) => (
                   <label
-                    key={option}
+                    key={optionIndex}
                     className={`flex min-h-12 cursor-pointer items-center rounded border px-4 py-3 transition-colors duration-rapido ${
                       answers[question.question_id] === optionIndex ? "border-ink bg-surface-2" : "border-line-strong/40 bg-surface hover:border-ink"
                     }`}
@@ -495,6 +517,7 @@ const ReforcoQuiz = ({
                     <input
                       className="mr-3 accent-[rgb(var(--ink))]"
                       type="radio"
+                      name={`reforco-q-${question.question_id}`}
                       checked={answers[question.question_id] === optionIndex}
                       onChange={() => setAnswers((current) => ({ ...current, [question.question_id]: optionIndex }))}
                     />

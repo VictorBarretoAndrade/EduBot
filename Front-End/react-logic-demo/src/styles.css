@@ -250,6 +250,8 @@ a:focus-visible,
     margin-left: auto;
     width: fit-content;
     max-width: 85%;
+    /* palavra longa sem espaço (URL, "AAAA…") estourava o balão */
+    overflow-wrap: anywhere;
     padding: 9px 13px;
     border: 1px solid rgb(var(--line-strong));
     border-radius: var(--radius);

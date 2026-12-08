@@ -19,13 +19,14 @@ const currentDark = () => {
 export const LangSwitch = ({ className = "" }: { className?: string }) => {
   const { lang, setLang } = useLanguage();
   const t = useT();
-  const btn = (value: "pt" | "en", label: string, htmlLang: string) => (
+  const btn = (value: "pt" | "en", label: string, htmlLang: string, name: string) => (
     <button
       type="button"
       lang={htmlLang}
+      aria-label={name}
       aria-pressed={lang === value}
       onClick={() => setLang(value)}
-      className={`num px-2.5 py-1.5 text-[12px] font-medium uppercase tracking-[0.06em] transition-colors duration-rapido ${
+      className={`num px-2.5 py-1.5 focus-visible:[outline-offset:-3px] text-[12px] font-medium uppercase tracking-[0.06em] transition-colors duration-rapido ${
         lang === value ? "bg-ink text-on-ink" : "text-muted hover:text-ink"
       }`}
     >
@@ -34,8 +35,8 @@ export const LangSwitch = ({ className = "" }: { className?: string }) => {
   );
   return (
     <div role="group" aria-label={t("Idioma", "Language")} className={`inline-flex overflow-hidden rounded border border-line-strong ${className}`}>
-      {btn("pt", "PT", "pt-BR")}
-      {btn("en", "EN", "en")}
+      {btn("pt", "PT", "pt-BR", "Português")}
+      {btn("en", "EN", "en", "English")}
     </div>
   );
 };

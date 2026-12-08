@@ -35,6 +35,16 @@ def test_dominio_baixo_cria_convite_de_reforco(seeded_db):
     assert len(_interventions_de_reforco()) == 1
 
 
+def test_convite_de_reforco_tem_versao_em_ingles(seeded_db):
+    # Com a interface em EN, o aviso aparecia em português (só havia description).
+    Competencies.update(competency_description_en="Skill A").where(
+        Competencies.competency_id == 1).execute()
+    criada = suggest_reinforcement(1, 1, "Comp A", 0.1)
+    assert "Skill A" in criada.description_en
+    assert "[comp:1]" in criada.description_en
+    assert "Comp A" in criada.description
+
+
 def test_dominio_suficiente_nao_incomoda_o_aluno(seeded_db):
     assert suggest_reinforcement(1, 1, "Comp A", REINFORCEMENT_MASTERY_THRESHOLD) is None
     assert suggest_reinforcement(1, 1, "Comp A", 0.95) is None

@@ -9,11 +9,13 @@ gate honesto: a gamificação mexeu o ponteiro?
 import { AlertCircle, Bot, TrendingUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { TutorEngagement, getTutorEngagement } from "../services/api";
-import { useT } from "../i18n";
+import { useLanguage, useT } from "../i18n";
 import { RelevoLoader } from "./brand/RelevoLoader";
 
 export const EngagementPanel = () => {
   const t = useT();
+  const { lang } = useLanguage();
+  const num = (n: number) => n.toLocaleString(lang === "en" ? "en-US" : "pt-BR", { maximumFractionDigits: 2 });
   const [data, setData] = useState<TutorEngagement | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -51,14 +53,14 @@ export const EngagementPanel = () => {
         </div>
         <div className="rounded border border-line bg-bg p-4">
           <div className="k k-muted">{t("XP médio/semana", "Avg XP/week")}</div>
-          <div className="mt-2 text-[28px] font-bold leading-none tracking-[-0.03em] text-ink [font-variant-numeric:tabular-nums]">{data.xp_medio_semana}</div>
+          <div className="mt-2 text-[28px] font-bold leading-none tracking-[-0.03em] text-ink [font-variant-numeric:tabular-nums]">{num(data.xp_medio_semana)}</div>
         </div>
         <div className="rounded border border-line bg-bg p-4">
           <div className="k k-muted flex items-center gap-1"><TrendingUp size={14} /> {t("Dias ativos/aluno", "Active days/student")}</div>
           <div className="mt-2 text-[28px] font-bold leading-none tracking-[-0.03em] text-ink [font-variant-numeric:tabular-nums]">
-            {ad.dias_ativos_depois}
+            {num(ad.dias_ativos_depois)}
             <span className={`ml-2 text-sm font-semibold ${delta >= 0 ? "text-mata" : "text-trail-text"}`}>
-              {delta >= 0 ? "+" : ""}{delta} {t("vs. 4 sem. antes", "vs. 4 wks before")}
+              {delta >= 0 ? "+" : "−"}{num(Math.abs(delta))} {t("vs. 4 sem. antes", "vs. 4 wks before")}
             </span>
           </div>
         </div>

@@ -117,7 +117,12 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
           </div>
         </div>
         <button
-          onClick={onClose}
+          onClick={() => {
+            // Fechar o chat também cala a leitura em voz alta.
+            stop();
+            setSpeakingIdx(null);
+            onClose();
+          }}
           aria-label={t("Fechar", "Close")}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
         >
@@ -155,7 +160,16 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
                 <div className="mt-2.5 flex flex-wrap gap-1.5 pl-[15px]">
                   {index > 0 && (
                     <button
-                      onClick={() => (speakingIdx === index ? stop() : listen(index, message.content))}
+                      onClick={() => {
+                        // Sem áudio de fato (TTS bloqueado), "speaking" não sobe e o efeito
+                        // que limpa o índice nunca roda: limpa aqui para o botão não travar em "Parar".
+                        if (speakingIdx === index) {
+                          stop();
+                          setSpeakingIdx(null);
+                        } else {
+                          listen(index, message.content);
+                        }
+                      }}
                       className="chip"
                     >
                       {speakingIdx === index ? <Pause size={11} aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
@@ -175,6 +189,11 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
                       >
                         <span aria-hidden="true">◆</span>
                         {source.secao}
+                        {/* Dois trechos da mesma seção viravam dois chips idênticos: numera o 2º em diante. */}
+                        {(() => {
+                          const n = message.sources!.slice(0, sourceIndex + 1).filter((s) => s.secao === source.secao).length;
+                          return n > 1 ? <span className="num text-muted"> · {n}</span> : null;
+                        })()}
                       </button>
                     );
                   })}
@@ -224,6 +243,7 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
+            maxLength={1000}
             placeholder={t("Pergunte sobre este conteúdo...", "Ask about this content...")}
             aria-label={t("Pergunte sobre este conteúdo", "Ask about this content")}
             className="field h-11 py-0 text-sm"

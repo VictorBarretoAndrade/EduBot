@@ -21,7 +21,7 @@ import { useLanguage, useT } from "../i18n";
 import { resourceTypeLabel } from "../services/labels";
 import { formatNumber } from "../services/format";
 import { MasteryHeatmap } from "./MasteryHeatmap";
-import { C, axisProps, barRadius, gridProps, legendProps, tooltipProps } from "./ui/chartTheme";
+import { C, axisProps, categoryAxis, useNarrow, barRadius, gridProps, legendProps, tooltipProps } from "./ui/chartTheme";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { EngagementPanel } from "./EngagementPanel";
 
@@ -62,6 +62,7 @@ const Kpi = ({ icon, label, value, alerta }: KpiProps) => (
 export const ManagerDashboard = () => {
   const t = useT();
   const { lang } = useLanguage();
+  const narrow = useNarrow();
   const [data, setData] = useState<TutorOverview | null>(null);
   const [error, setError] = useState(false);
 
@@ -88,7 +89,7 @@ export const ManagerDashboard = () => {
   const kLabel = t("acertos", "correct");
   const eLabel = t("erros", "incorrect");
   const assuntoChart = data.por_assunto.map((s) => ({
-    nome: s.subject_nome.length > 16 ? `${s.subject_nome.slice(0, 16)}…` : s.subject_nome,
+    nome: s.subject_nome,
     [kLabel]: s.acertos,
     [eLabel]: s.erros
   }));
@@ -154,7 +155,7 @@ export const ManagerDashboard = () => {
               <ResponsiveContainer>
                 <BarChart data={assuntoChart}>
                   <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="nome" interval={0} {...axisProps} />
+                  <XAxis dataKey="nome" {...categoryAxis(narrow)} />
                   <YAxis allowDecimals={false} {...axisProps} />
                   <Tooltip {...tooltipProps} />
                   <Legend {...legendProps} />

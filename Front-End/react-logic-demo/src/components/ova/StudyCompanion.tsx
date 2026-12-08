@@ -30,6 +30,8 @@ interface StudyCompanionProps {
   visemeRef: MutableRefObject<string>;
   muted: boolean;
   hidden: boolean;
+  /** Fala sem ação some sozinha após 12 s (sem registrar "dispensada"). */
+  onExpire?: () => void;
   onListen: () => void;
   onStop: () => void;
   onToggleMute: () => void;
@@ -48,7 +50,7 @@ interface MenuAction {
 
 export const StudyCompanion = ({
   personaId, line, speaking, visemeRef, muted, hidden,
-  onListen, onStop, onToggleMute, onDismiss, onHide, onShow, onOpenTutor,
+  onListen, onStop, onToggleMute, onDismiss, onExpire, onHide, onShow, onOpenTutor,
 }: StudyCompanionProps) => {
   const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -80,6 +82,27 @@ export const StudyCompanion = ({
   }, [hidden]);
 
   // Oculto: só um botão discreto para reabrir (nunca vira um beco sem saída).
+  // Fala sem ação some sozinha depois de um tempo: o balão é fixo no canto e
+  // cobria alternativas e botões do quiz até o aluno fechar à mão.
+  useEffect(() => {
+    // Não expira com o menu aberto: a opção "Ouvir a dica atual" sumiria sob o foco.
+    if (!line || line.action || speaking || menuOpen) return;
+    const id = window.setTimeout(onExpire ?? onDismiss, 12000);
+    return () => window.clearTimeout(id);
+  }, [line, speaking, menuOpen, onDismiss, onExpire]);
+
+  // AUDITORIA P4: `actions` pode encolher com o menu ABERTO (ex.: a "dica atual"
+  // desaparece se o balão for dispensado por fora do menu, via mouse, enquanto o
+  // teclado navegava mais adiante na lista). Sem isso, `activeIdx` apontava para
+  // fora do array e o efeito de foco virava no-op — o foco escapava para o body
+  // enquanto o menu continuava visível (reproduzido: hide/mute mudam a contagem).
+  // Fica ANTES do `if (hidden) return`: depois dele, ocultar o tutor mudava o número
+  // de hooks entre renders e derrubava a tela do módulo ("Rendered fewer hooks").
+  const actionsCount = 3 + (line && !muted ? 1 : 0); // ask, [listen], mute, hide
+  useEffect(() => {
+    if (menuOpen && activeIdx > actionsCount - 1) setActiveIdx(actionsCount - 1);
+  }, [menuOpen, activeIdx, actionsCount]);
+
   if (hidden) {
     return (
       <button
@@ -113,15 +136,6 @@ export const StudyCompanion = ({
       run: () => { hidFromMenuRef.current = true; onHide(); },
     },
   ];
-
-  // AUDITORIA P4: `actions` pode encolher com o menu ABERTO (ex.: a "dica atual"
-  // desaparece se o balão for dispensado por fora do menu, via mouse, enquanto o
-  // teclado navegava mais adiante na lista). Sem isso, `activeIdx` apontava para
-  // fora do array e o efeito de foco virava no-op — o foco escapava para o body
-  // enquanto o menu continuava visível (reproduzido: hide/mute mudam a contagem).
-  useEffect(() => {
-    if (menuOpen && activeIdx > actions.length - 1) setActiveIdx(actions.length - 1);
-  }, [menuOpen, activeIdx, actions.length]);
 
   const runAction = (action: MenuAction) => {
     action.run();

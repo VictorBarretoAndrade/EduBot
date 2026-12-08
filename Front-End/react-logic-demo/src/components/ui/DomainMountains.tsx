@@ -47,12 +47,13 @@ export const DomainMountains = ({ peaks, cota = COTA, className = "" }: { peaks:
   const n = Math.max(peaks.length, 1);
   const step = n <= 4 ? 128 : n <= 6 ? 100 : 80;
   const half = step <= 80 ? 44 : step <= 100 ? 58 : 76;
-  const w = Math.max(400, n * step + 24);
-  const h = 196;
-  const base = h - 8;
+  const gutter = 56; // margem à direita só para o rótulo da cota (não cobre morro algum)
+  const w = Math.max(400, n * step + 24) + gutter;
+  const h = 214;
+  const base = h - 26;
   const top = 26;
   const y = (v: number) => base - ((base - top) * v) / 100;
-  const x0 = (w - n * step) / 2 + step / 2;
+  const x0 = (w - gutter - n * step) / 2 + step / 2;
   const label = t(
     `Domínio por competência: ${peaks.map((p) => `${p.nome} ${p.valor}`).join("; ")}; cota ${cota}`,
     `Mastery by outcome: ${peaks.map((p) => `${p.nome} ${p.valor}`).join("; ")}; goal ${cota}`
@@ -98,25 +99,31 @@ export const DomainMountains = ({ peaks, cota = COTA, className = "" }: { peaks:
           {t(`cota ${cota}`, `goal ${cota}`)}
         </text>
         <line x1="0" x2={w} y1={base} y2={base} className="base" />
+        {peaks.map((p, i) => (
+          <text key={`n-${p.id}`} x={x0 + i * step} y={base + 17} textAnchor="middle" className="pv" aria-hidden="true">
+            {i + 1}
+          </text>
+        ))}
       </svg>
-      {/* Nomes em HTML (quebram linha; o SVG não). Uma coluna por morro. */}
-      <ul className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
-        {peaks.map((p) => (
-          <li key={p.id} className="min-w-0 text-center">
-            <span className="line-clamp-2 text-[12px] leading-snug text-muted" title={p.nome}>
-              {p.nome}
-            </span>
-            {p.kind && (
-              <span className={`mt-1 inline-flex items-center gap-1 num text-[10.5px] uppercase tracking-[0.06em] ${p.kind === "ok" ? "text-mata" : p.kind === "low" ? "text-trail-text" : "text-ink"}`}>
+      {/* Lista completa e numerada (o número liga cada item ao seu morro). Serve a telas
+          estreitas (sem rótulos sobrepostos), a leitores de tela e a quem não distingue
+          nomes truncados. Status por forma + palavra, nunca só por cor. */}
+      <ol className="mt-3 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {peaks.map((p, i) => (
+          <li key={p.id} className="flex min-w-0 items-start gap-2 text-[13px] leading-snug">
+            <span className="num w-5 shrink-0 text-right text-[11px] text-muted" aria-hidden="true">{i + 1}.</span>
+            <span className="min-w-0 flex-1 break-words text-ink">{p.nome}</span>
+            <span className={`inline-flex shrink-0 items-center gap-1 num text-[10.5px] uppercase tracking-[0.06em] ${p.kind === "ok" ? "text-mata" : p.kind === "low" ? "text-trail-text" : "text-ink"}`}>
+              {p.kind && (
                 <span className="inline-block h-3 w-3 [&>svg]:h-3 [&>svg]:w-3">
                   <StatusIcon kind={p.kind} />
                 </span>
-                {p.kind === "ok" ? t("na cota", "at goal") : p.kind === "mid" ? t("a caminho", "on the way") : t("abaixo", "below")}
-              </span>
-            )}
+              )}
+              {p.kind == null ? t("não iniciada", "not started") : `${p.valor} · ${p.kind === "ok" ? t("na cota", "at goal") : p.kind === "mid" ? t("a caminho", "on the way") : t("abaixo", "below")}`}
+            </span>
           </li>
         ))}
-      </ul>
+      </ol>
     </div>
   );
 };

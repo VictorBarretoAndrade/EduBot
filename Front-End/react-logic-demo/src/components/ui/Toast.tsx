@@ -44,8 +44,10 @@ const ICONS: Record<ToastKind, typeof Info> = {
 };
 
 const STYLES: Record<ToastKind, string> = {
-  success: "border-mata/40 bg-mata/10 text-mata",
-  error: "border-trail/40 bg-trail/10 text-trail-text",
+  // Fundo sólido + sombra de camada flutuante: com bg-*/10 o toast ficava translúcido
+  // e o texto se misturava com o que estivesse embaixo (ex.: o campo do chat).
+  success: "border-mata bg-surface text-ink shadow-soft [&>svg]:text-mata",
+  error: "border-trail bg-surface text-ink shadow-soft [&>svg]:text-trail-text",
   info: "border-line bg-surface text-ink"
 };
 

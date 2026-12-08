@@ -180,11 +180,28 @@ const App = () => {
     clearSession();
     setSession(null);
     setProfile(null);
+    // Sem isso, o próximo login mostrava o alerta de falha antes de o perfil responder.
+    setError(null);
     // Próximo login na mesma aba conta como "primeiro carregamento": o staff
     // volta a cair em Minha turma, não na home de aluno.
     landedRef.current = false;
     window.location.hash = `#/${HOME}`;
   };
+
+  // Sair em outra aba (o token some do localStorage) também encerra esta: antes ela
+  // seguia mostrando os dados do aluno até um F5.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "token" && !event.newValue) {
+        setSession(null);
+        setProfile(null);
+        setError(null);
+        landedRef.current = false;
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Papel do usuário (staff = tutor/admin). Deriva do perfil carregado.
   const isStaff = profile?.estudante.role === "tutor" || profile?.estudante.role === "admin";
@@ -232,9 +249,20 @@ const App = () => {
       <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-bg text-muted">
         <LearniaLogo height={30} />
         {error ? (
-          <p className="font-semibold text-trail-text">
-            {t("Não conseguimos carregar seus dados. Tente de novo em instantes.", "We couldn't load your data. Please try again in a moment.")}
-          </p>
+          <div role="alert" className="flex flex-col items-center gap-4 px-4 text-center">
+            <p className="font-semibold text-trail-text">
+              {t("Não conseguimos carregar seus dados. Tente de novo em instantes.", "We couldn't load your data. Please try again in a moment.")}
+            </p>
+            {/* Antes não havia ação nenhuma: o aluno ficava preso até apertar F5. */}
+            <div className="flex gap-3">
+              <button onClick={() => { setError(null); refreshProfile(); }} className="btn btn-pri">
+                {t("Tentar de novo", "Try again")}
+              </button>
+              <button onClick={logout} className="btn btn-gh">
+                {t("Sair", "Sign out")}
+              </button>
+            </div>
+          </div>
         ) : (
           <RelevoLoader
             size={44}
@@ -271,6 +299,15 @@ const App = () => {
           onOpenPractice={() => changeView("pratica")}
           onTracked={refreshProfile}
         />
+      );
+    }
+    // #/modulo/99999 ou #/modulo/abc: antes caía calado na home com a URL errada.
+    if (route.view === "module") {
+      return (
+        <div className="card p-6 text-muted">
+          {t("Módulo não encontrado.", "Module not found.")}{" "}
+          <button onClick={() => changeView(HOME)} className="font-semibold text-trail-text underline underline-offset-[3px]">{t("Voltar", "Back")}</button>
+        </div>
       );
     }
     if (route.view === "materia" && route.subjectId != null) {

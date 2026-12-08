@@ -14,6 +14,7 @@ import { GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQ
 import { useToast } from "../ui/Toast";
 import { useT } from "../../i18n";
 import { Explorador } from "../brand/Explorador";
+import { RelevoLoader } from "../brand/RelevoLoader";
 import { StatusIcon } from "../ui/Relevo";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
@@ -45,6 +46,11 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
   const [challenge, setChallenge] = useState(false);
   const [challengeLocked, setChallengeLocked] = useState(false);
   const [result, setResult] = useState<{ correct: number; total: number } | null>(null);
+  // Carregando / falha de rede ao buscar as questões: sem isso, a tela dizia
+  // "Este módulo ainda não tem questões" enquanto carregava ou quando a API caía.
+  const [loadingQuestions, setLoadingQuestions] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   // Última alternativa submetida por questão — evita reenviar a mesma resposta a
   // cada clique em "Verificar", que gravava tentativas em dobro no servidor (A7).
   const submittedRef = useRef<Record<number, number>>({});
@@ -58,27 +64,35 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
     setFeedback({});
     setResult(null);
     setChallengeLocked(false);
+    setQuestions([]);
+    setLock(null);
+    setSummary("");
+    setLoadingQuestions(true);
+    setLoadFailed(false);
     submittedRef.current = {};
     (challenge ? getChallengeQuestions(ovaId) : getOVAQuestions(ovaId))
       .then((data) => {
         if (!active) return;
         setQuestions(data);
         setLock(null);
+        setLoadingQuestions(false);
         loadedAtRef.current = Date.now();
       })
       .catch((err) => {
         if (!active) return;
         setQuestions([]);
+        setLoadingQuestions(false);
         // AUDITORIA P2 (R.3): o gate de leitura também devolve 403 — o corpo
         // distingue: quiz_locked traz {gate, perc}; challenge_locked não.
         const gateLock = quizLockFromError(err);
         if (gateLock) setLock(gateLock);
         else if (challenge && (err as { status?: number }).status === 403) setChallengeLocked(true);
+        else setLoadFailed(true);
       });
     return () => {
       active = false;
     };
-  }, [ovaId, challenge]);
+  }, [ovaId, challenge, reloadKey]);
 
   const verify = async () => {
     setSubmitting(true);
@@ -102,16 +116,29 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
         // CP.3: o companheiro reage a esta correção (acerto/erro + XP/conquista).
         onGraded?.({ correct: graded.is_correct, gamification: graded.gamification });
       } catch {
+        // Sem rede/servidor fora: não adianta disparar as questões seguintes.
         failed = true;
+        break;
       }
     }
     setFeedback(next);
     setSubmitting(false);
+    if (failed) {
+      // Não deixa na tela o "Você acertou X de N" de uma correção anterior.
+      setResult(null);
+      setSummary("");
+      // Falha de rede: não mostra "Você acertou 0 de N" como se o aluno tivesse
+      // errado o que nem foi corrigido. As já corrigidas ficam marcadas; o aluno tenta de novo.
+      toast.error(t("Algumas respostas não puderam ser corrigidas. Verifique a conexão e tente de novo.", "Some answers couldn't be graded. Check your connection and try again."));
+      // Atualiza o perfil com o que foi corrigido, mas "quiz_submitted" só vai no
+      // envio completo (senão a falha parcial + o reenvio gravavam o evento duas vezes).
+      if (submittedAny) onTracked();
+      return;
+    }
     const gradedVals = Object.values(next);
     const acertos = gradedVals.filter(Boolean).length;
     setSummary(t(`Correção concluída: ${acertos} de ${gradedVals.length} corretas.`, `Grading complete: ${acertos} of ${gradedVals.length} correct.`));
     setResult({ correct: questions.filter((q) => next[q.question_id]).length, total: questions.length });
-    if (failed) toast.error(t("Algumas respostas não puderam ser corrigidas. Verifique a conexão.", "Some answers couldn't be graded. Check your connection."));
     // Só atualiza o perfil se algo novo foi de fato submetido (A7/A9)
     if (submittedAny) {
       registerInteraction(ovaId, "quiz_submitted").catch(() => undefined);
@@ -163,6 +190,32 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
             {t("Domine um resultado de aprendizagem deste módulo (chegue a 80%) para liberar as questões-desafio.",
                "Master a learning outcome in this module (reach 80%) to unlock the challenge questions.")}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingQuestions) {
+    return (
+      // O toggle continua no mesmo lugar: trocar o "Modo desafio" não joga o foco no <body>.
+      <div className="space-y-5">
+        {challengeToggle}
+        <div className="flex min-h-[20vh] items-center justify-center">
+          <RelevoLoader size={36} hint={t("Carregando questões", "Loading questions")} />
+        </div>
+      </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="space-y-5">
+        {challengeToggle}
+        <div role="alert" className="space-y-3 border-l-2 border-trail py-2 pl-4 text-trail-text">
+          <p>{t("Não foi possível carregar as questões. Verifique a conexão.", "Couldn't load the questions. Check your connection.")}</p>
+          <button onClick={() => setReloadKey((k) => k + 1)} className="btn btn-gh btn-sm">
+            {t("Tentar de novo", "Try again")}
+          </button>
         </div>
       </div>
     );

@@ -2261,3 +2261,48 @@ outcome* em EN, home do professor = **Minha turma**, conteúdo real para Cálcul
   matéria, módulo com chat, prática, progresso, turma, gestor, detalhe do aluno, privacidade;
   claro, escuro e celular. `tsc` e `npm run build` limpos.
 - Deploy: o React mudou, então o build precisa de `FORCE_REACT_BUILD=1`.
+
+## QA da identidade "Relevo" antes de ir para produção — 08/12/2026
+
+- **Como:** sem Docker nesta máquina, ambiente local com Flask em SQLite (dados de `dml*.sql`,
+  migrations e `seed_perfis_demo`) + Vite. Três agentes-usuários com Playwright (aluno,
+  tutor/coordenador/demo, fragilidades e acessibilidade) e duas revisões de código pelo Gemini 4
+  Carbon (lógica; modo escuro e WCAG). Orquestração e conferência pelo Claude Opus; cada achado
+  foi conferido no código antes de corrigir.
+- **Corrigido (aluno):** Explorador gigante em "Prática personalizada" e no resultado do quiz (o
+  `.chr { width:100% }` vencia os atributos do SVG); balão do companheiro cobria "Verificar
+  respostas" (folga no fim da página + a fala sem ação some em 12 s, sem contar como
+  "dispensada"); quiz mostrava "Você acertou 0 de N" quando a correção falhava por rede, e
+  "Este módulo ainda não tem questões" enquanto carregava ou com a API fora (agora há loader e
+  "Tentar de novo"); quiz de reforço reenviava todas as respostas a cada clique (duplicava
+  tentativas no BKT); atividade ficava "Concluída" mesmo sem o servidor salvar; botão "Parar"
+  do chat travava sem TTS; "Próximo" voltava para Conteúdo em módulo sem atividades; rótulo
+  `reforco_sugerido` aparecia cru ("REFORCO SUGERIDO") e o aviso ficava em PT na interface EN
+  (agora grava `description_en`); balão do chat estourava com palavra longa; fontes repetidas
+  no chat agora numeradas; scroll horizontal no celular em Meu progresso.
+- **Corrigido (staff):** rótulos do eixo X sobrepostos/cortados (tick em 2 linhas com nome
+  completo no `<title>`), legenda "total" invisível, percentual e minutos no mesmo eixo Y
+  (dois eixos), "Domínio por competência" com lista numerada no lugar dos rótulos que se
+  sobrepunham, tabelas roláveis com aviso "Deslize" e região focável, decimais com vírgula em
+  PT, "Adicionar aluno" não recolhia, "Erro quiz" alto só por cor.
+- **Corrigido (fragilidades):** falha em `/student/me` deixava o aluno preso (agora "Tentar de
+  novo"/"Sair"); `#/modulo/99999` caía calado na home; sair numa aba não derrubava a outra
+  (listener de `storage`); toast translúcido ilegível; busca/menu da conta: destaque da opção
+  ativa no escuro, `aria-controls` órfão e foco devolvido ao fechar com Esc.
+- **Backend:** `/edubot/tutor-chat` corta cada mensagem em 2000 caracteres e o histórico nas
+  últimas 20 (o front aceitava 24 mil caracteres; com LLM real isso é custo por mensagem).
+- **Revisão do diff (revisor Opus com prova executável + Gemini Carbon):** achou um bug antigo
+  grave — "Ocultar o tutor" derrubava a tela do módulo (hook depois do `if (hidden) return` no
+  `StudyCompanion`, "Rendered fewer hooks"); corrigido e reconferido no Playwright. Também: o
+  corte do chat podia começar a conversa pela fala do tutor (a LLM real recusa), "Modo desafio"
+  perdia o foco ao recarregar, resultado antigo ficava na tela após falha, `quiz_submitted`
+  duplicado em falha parcial, alerta de erro piscando no login seguinte, avatar redondo
+  cortado 1 px. Todos corrigidos.
+- **Descartado:** "transições ignoram prefers-reduced-motion" (Gemini) — o `styles.css` já zera
+  as durações com `!important`.
+- **Pendente (baixa):** home pública com 31 px de overflow a 320 px (`.ctrls`; editar
+  `build_home.py`, não o HTML); ordem de Tab do login (PT/EN depois do formulário); contas de
+  integração ("Sanval", "Edon") contadas como alunos na turma do seed; filtros/ordenação na
+  tabela da turma.
+- Testes: suíte do backend com 2 testes novos (`description_en` do reforço, teto do chat); `tsc`
+  limpo.

@@ -236,6 +236,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   const [showNotif, setShowNotif] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const accountBtnRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
@@ -332,7 +333,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
             <input
               role="combobox"
               aria-expanded={Boolean(q)}
-              aria-controls="search-results"
+              aria-controls={q ? "search-results" : undefined}
               aria-activedescendant={activeIdx >= 0 ? `search-opt-${activeIdx}` : undefined}
               aria-autocomplete="list"
               aria-label={t("Buscar matérias, módulos e resultados", "Search courses, modules and outcomes")}
@@ -355,7 +356,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
               className="absolute left-0 right-0 top-12 z-30 overflow-hidden card shadow-soft"
             >
               {results.length === 0 ? (
-                <div className="px-4 py-4 text-muted">{t("Nada encontrado para", "No results for")} “{query}”.</div>
+                <div role="option" aria-selected={false} aria-disabled={true} className="px-4 py-4 text-muted">{t("Nada encontrado para", "No results for")} “{query}”.</div>
               ) : (
                 results.map((result, index) => (
                   <button
@@ -367,7 +368,8 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
                     onClick={() => pick(result.hash)}
                     onMouseEnter={() => setActiveIdx(index)}
                     className={`flex w-full flex-col items-start gap-0.5 border-b border-line px-4 py-3 text-left transition-colors duration-rapido last:border-0 ${
-                      index === activeIdx ? "bg-surface-2" : "hover:bg-surface-2"
+                      // Opção ativa por teclado: fundo + filete à esquerda (só o fundo tinha ~1,1:1 no escuro).
+                      index === activeIdx ? "bg-surface-2 shadow-[inset_3px_0_0_rgb(var(--ink))]" : "hover:bg-surface-2"
                     }`}
                   >
                     <span className="font-semibold text-ink">{result.label}</span>
@@ -434,8 +436,8 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
                         <span className="k">{noticeTypeLabel(item.tipo, lang)}</span>
                         <button
                           onClick={() => dismiss(item.intervention_id)}
-                          className="text-muted transition hover:text-ink"
-                          aria-label={t(`Dispensar aviso: ${noticeTypeLabel(item.tipo, lang)}`, `Dismiss notification: ${noticeTypeLabel(item.tipo, lang)}`)}
+                          className="-m-1.5 flex h-7 w-7 items-center justify-center rounded text-muted transition hover:bg-surface-2 hover:text-ink"
+                          aria-label={t(`Dispensar aviso: ${noticeTypeLabel(item.tipo, lang)} (${item.data})`, `Dismiss notification: ${noticeTypeLabel(item.tipo, lang)} (${item.data})`)}
                         >
                           <X size={14} aria-hidden="true" />
                         </button>
@@ -453,12 +455,20 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
         <div
           ref={accountRef}
           className="relative"
-          onKeyDown={(e) => { if (e.key === "Escape" && showAccount) { e.preventDefault(); setShowAccount(false); } }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && showAccount) {
+              e.preventDefault();
+              setShowAccount(false);
+              // Devolve o foco ao botão da conta (antes ia para o <body>).
+              accountBtnRef.current?.focus();
+            }
+          }}
         >
           <button
+            ref={accountBtnRef}
             onClick={() => setShowAccount((value) => !value)}
             aria-expanded={showAccount}
-            aria-controls="account-menu"
+            aria-controls={showAccount ? "account-menu" : undefined}
             aria-label={t(`Conta de ${studentName}`, `${studentName}'s account`)}
             className="flex h-9 items-center gap-1.5 rounded border border-line-strong pl-1 pr-2 text-ink transition-colors duration-rapido hover:bg-surface-2"
           >

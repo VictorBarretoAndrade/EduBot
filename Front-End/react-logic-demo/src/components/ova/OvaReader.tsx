@@ -457,11 +457,17 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       : []),
     { id: "quiz", label: t("Quiz", "Quiz"), detail: t("teste o que aprendeu", "check what you learned"), icon: Trophy }
   ];
-  const nextStep = steps[steps.findIndex((s) => s.id === step) + 1];
+  // Passo pedido que não existe neste módulo (ex.: #/modulo/7/atividades sem atividades):
+  // findIndex dava -1 e o "Próximo" voltava para Conteúdo.
+  const stepIndex = steps.findIndex((s) => s.id === step);
+  // Em "atividades" sem atividades, o caminho natural é seguir para o Quiz.
+  const nextStep = stepIndex >= 0 ? steps[stepIndex + 1] : steps.find((s) => s.id === "quiz");
 
   return (
     <div className="flex gap-6">
-      <div ref={contentRef} className="min-w-0 flex-1">
+      {/* Folga no fim: o companheiro flutua no canto inferior e cobria o "Verificar
+          respostas" e o "Próximo" no fim da página. */}
+      <div ref={contentRef} className={`min-w-0 flex-1 ${companionEnabled && !hidden ? "pb-44" : ""}`}>
         {/* Cabeçalho da página do OVA: voltar, título, progresso e Tutor IA */}
         <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-4">
@@ -541,13 +547,13 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
           </ol>
         </nav>
 
-        {error && (
+        {error && step === "conteudo" && (
           <div className="border-l-2 border-trail py-2 pl-4 text-trail-text">
             {t("Não foi possível carregar o conteúdo deste módulo.", "Couldn't load this module's content.")}
           </div>
         )}
 
-        {!content && !error && (
+        {!content && !error && step === "conteudo" && (
           <div className="flex min-h-[40vh] items-center justify-center">
             <RelevoLoader size={44} hint={t("Carregando", "Loading")} />
           </div>
@@ -723,7 +729,8 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
         )}
 
         {/* Próximo passo — o aluno não precisa voltar ao topo para avançar */}
-        {content && nextStep && (
+        {/* Fora do Conteúdo, o "Próximo" não depende do HTML do OVA ter carregado. */}
+        {nextStep && (content || step !== "conteudo") && (
           <div className="mt-6 flex justify-end">
             <button
               onClick={() => onStepChange(nextStep.id)}
@@ -792,8 +799,13 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
           hidden={hidden}
           onListen={listenCompanion}
           onStop={stop}
-          onToggleMute={() => setMuted((m) => !m)}
+          onToggleMute={() => {
+            // Silenciar também corta a fala que já está tocando.
+            if (!muted) stop();
+            setMuted((m) => !m);
+          }}
           onDismiss={companion.dismiss}
+          onExpire={companion.expire}
           onHide={hideCompanion}
           onShow={showCompanion}
           onOpenTutor={() => setShowTutor(true)}

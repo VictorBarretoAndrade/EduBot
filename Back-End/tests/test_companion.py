@@ -48,6 +48,28 @@ def test_tutor_chat_route_threads_persona(client, auth, seeded_db):
     assert reply.startswith(tuple(P._BORDAO["einstein"]["pt"]))
 
 
+def test_tutor_chat_corta_mensagem_gigante(client, auth, seeded_db, monkeypatch):
+    # Pergunta de 24 mil caracteres chegava inteira à LLM (custo por mensagem).
+    import edubot.api.routes.edubotRoute as R
+    recebido = {}
+
+    def fake_reply(**kw):
+        recebido["messages"] = kw["messages"]
+        return {"reply": "ok", "sources": [], "mock": True, "model_id": "mock", "provider": "mock"}
+
+    monkeypatch.setattr(R, "tutor_reply", fake_reply)
+    historico = [{"role": "user", "content": "oi"}, {"role": "assistant", "content": "olá"}] * 15
+    historico.append({"role": "user", "content": "A" * 24000})
+    body = {"ova_id": 1, "context": _CTX, "messages": historico}
+    resp = client.post("/edubot/tutor-chat", data=json.dumps(body), headers=auth(1))
+    assert resp.status_code == 200
+    msgs = recebido["messages"]
+    assert len(msgs) <= R.MAX_CHAT_MESSAGES
+    assert len(msgs[-1]["content"]) == R.MAX_CHAT_MESSAGE_CHARS
+    # O corte não pode deixar a conversa começando pela fala do tutor.
+    assert msgs[0]["role"] == "user"
+
+
 # --- CP.1: flag do companheiro em /student/me ------------------------------
 def test_features_companion_default_on(client, auth, seeded_db):
     me = json.loads(client.get("/student/me", headers=auth(1)).data)

@@ -43,7 +43,8 @@ export const motivoLabel = (motivo: string, t: Translate): string => {
 export const riscoDetalhe = (risco: StudentRisk, t: Translate): string => {
   const partes = Object.entries(risco.componentes)
     .sort(([, a], [, b]) => b - a)
-    .map(([motivo, peso]) => `${motivoLabel(motivo, t)}: ${peso}`);
+    // Decimal no formato do idioma ("9,4" em PT; antes saía "9.4").
+    .map(([motivo, peso]) => `${motivoLabel(motivo, t)}: ${peso.toLocaleString(t("pt-BR", "en-US"), { maximumFractionDigits: 1 })}`);
   return partes.length
     ? `${t("Risco", "Risk")} ${risco.score}/100 — ${partes.join(" · ")}`
     : t("Sem sinais de risco", "No risk signals");
@@ -135,8 +136,9 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
         <div className="flex flex-wrap gap-3">
           {demo && (
             <button
-              onClick={() => setAdding(true)}
+              onClick={() => setAdding((a) => !a)}
               aria-expanded={adding}
+              aria-controls={adding ? "add-student-form" : undefined}
               className="btn btn-gh"
             >
               <UserPlus size={18} aria-hidden="true" /> {t("Adicionar aluno", "Add student")}
@@ -153,7 +155,11 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
         </div>
       </div>
 
-      {demo && adding && <AddStudentForm onClose={() => setAdding(false)} onCreated={load} />}
+      {demo && adding && (
+        <div id="add-student-form">
+          <AddStudentForm onClose={() => setAdding(false)} onCreated={load} />
+        </div>
+      )}
 
       {/* KPIs rápidos */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -197,8 +203,16 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
             {/* Plano 5 (19.4): a linha abre o detalhe do aluno. */}
             <span>{t("clique para ver o detalhe", "click for details")}</span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <p className="num border-b border-line px-5 py-2 text-[11px] text-muted sm:hidden">
+            {t("Deslize para ver mais →", "Swipe to see more →")}
+          </p>
+          <div
+            className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
+            tabIndex={0}
+            role="region"
+            aria-label={t("Tabela de alunos (role na horizontal)", "Students table (scrolls horizontally)")}
+          >
+            <table className="w-full min-w-[560px] text-left text-sm">
               <thead className="k k-muted bg-bg text-[10.5px]">
                 <tr>
                   <th className="px-5 py-3 font-semibold">{t("Aluno", "Student")}</th>
@@ -235,8 +249,10 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
                     <td className="num px-3 py-3">{a.consumo_percentual}%</td>
                     <td className="px-3 py-3">
                       {a.taxa_erro != null ? (
-                        <span className={(a.taxa_erro > 0.5 ? "text-trail-text" : "text-ink") + " num font-semibold"}>
+                        <span className={(a.taxa_erro > 0.5 ? "text-trail-text" : "text-ink") + " num inline-flex items-center gap-1 font-semibold"}>
+                          {a.taxa_erro > 0.5 && <StatusIcon kind="low" />}
                           {Math.round(a.taxa_erro * 100)}%
+                          {a.taxa_erro > 0.5 && <span className="sr-only">{t("(alto)", "(high)")}</span>}
                         </span>
                       ) : (
                         "—"
@@ -257,6 +273,7 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
                           <StatusIcon kind={a.risco.em_risco ? "low" : a.risco.score > 0 ? "mid" : "ok"} />
                           {a.risco.score}
                           {a.risco.principal && <span>· {motivoLabel(a.risco.principal, t)}</span>}
+                          <span className="sr-only">. {riscoDetalhe(a.risco, t)}</span>
                         </span>
                       ) : (
                         <span className="text-muted">—</span>

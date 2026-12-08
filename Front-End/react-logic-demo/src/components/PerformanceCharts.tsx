@@ -16,7 +16,7 @@ import { StudentProfile } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { competencyStatusLabel, resourceTypeLabel } from "../services/labels";
 import { COTA, DomainMountains, kindOf, masteryOf } from "./ui/DomainMountains";
-import { C, axisProps, barRadius, cotaLineProps, gridProps, legendProps, tooltipProps } from "./ui/chartTheme";
+import { C, axisProps, categoryAxis, useNarrow, barRadius, cotaLineProps, gridProps, legendProps, tooltipProps } from "./ui/chartTheme";
 
 interface PerformanceChartsProps {
   profile: StudentProfile;
@@ -26,6 +26,8 @@ interface PerformanceChartsProps {
 export const PerformanceCharts = ({ profile, radarExtra }: PerformanceChartsProps) => {
   const t = useT();
   const { lang } = useLanguage();
+  const narrow = useNarrow();
+  const xAxis = categoryAxis(narrow);
   const kRead = t("percentual lido", "percent read");
   const kMin = t("minutos de leitura", "reading minutes");
   const kConsumed = t("consumidos", "completed");
@@ -50,20 +52,19 @@ export const PerformanceCharts = ({ profile, radarExtra }: PerformanceChartsProp
   }));
 
   const ovaData = profile.ovas.map((ova) => {
-    const nome = ova.ova_name;
     return {
-      nome: nome.length > 18 ? `${nome.slice(0, 18)}…` : nome,
+      nome: ova.ova_name,
       [kRead]: ova.perc_scrolled || 0,
       [kMin]: Math.round((ova.read_time || 0) / 60)
     };
   });
 
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
+    <div className="grid min-w-0 gap-6 xl:grid-cols-2">
       {/* Relevo: "Domínio por competência" — cada competência é um morro, a cota
           (80, limiar do BKT para "desenvolvida") é a linha tracejada. Substitui a
           antiga teia (radar): o mesmo dado, na peça-assinatura do guia. */}
-      <div className="card p-6 xl:col-span-2">
+      <div className="card min-w-0 p-6 xl:col-span-2">
         <h2 className="lab">
           <span>{t("Domínio por competência", "Mastery by learning outcome")}</span>
           <span>{t("atualizado a cada resposta", "updated with every answer")}</span>
@@ -72,51 +73,52 @@ export const PerformanceCharts = ({ profile, radarExtra }: PerformanceChartsProp
         <DomainMountains
           peaks={profile.competencias.map((c) => ({ id: c.competency_id, nome: c.nome, valor: masteryOf(c), kind: kindOf(c) }))}
         />
-        {radarExtra}
+        <div className="min-w-0 max-w-full [&_.tag]:h-auto [&_.tag]:max-w-full [&_.tag]:whitespace-normal">{radarExtra}</div>
       </div>
 
-      <div className="card p-6">
+      <div className="card min-w-0 p-6">
         <h2 className="lab">{t("Leitura por módulo", "Reading by module")}</h2>
         <div className="mt-5 h-72">
           <ResponsiveContainer>
             <BarChart data={ovaData}>
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="nome" interval={0} {...axisProps} />
-              <YAxis {...axisProps} />
+              <XAxis dataKey="nome" {...xAxis} />
+              <YAxis yAxisId="pct" domain={[0, 100]} unit="%" width={44} {...axisProps} />
+              <YAxis yAxisId="min" orientation="right" unit=" min" width={52} allowDecimals={false} {...axisProps} />
               <Tooltip {...tooltipProps} />
               <Legend {...legendProps} />
-              <Bar dataKey={kRead} fill={C.ink} radius={barRadius} />
-              <Bar dataKey={kMin} fill={C.trail} radius={barRadius} />
+              <Bar yAxisId="pct" dataKey={kRead} fill={C.ink} radius={barRadius} />
+              <Bar yAxisId="min" dataKey={kMin} fill={C.trail} radius={barRadius} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      <div className="card p-6">
+      <div className="card min-w-0 p-6">
         <h2 className="lab">{t("Consumo por tipo de recurso", "Progress by resource type")}</h2>
         <div className="mt-5 h-72">
           <ResponsiveContainer>
             <BarChart data={typeData}>
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="tipo" interval={0} {...axisProps} />
+              <XAxis dataKey="tipo" {...xAxis} />
               <YAxis allowDecimals={false} {...axisProps} />
               <Tooltip {...tooltipProps} />
               <Legend {...legendProps} />
               <Bar dataKey={kConsumed} fill={C.ink} radius={barRadius} />
-              <Bar dataKey={kTotal} fill={C.surface2} stroke={C.lineStrong} radius={barRadius} />
+              <Bar dataKey={kTotal} fill={C.surface2} stroke={C.muted} radius={barRadius} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
       {/* Competências desenvolvidas (barras) — o mesmo score do radar, em barra */}
-      <div className="card p-6 xl:col-span-2">
+      <div className="card min-w-0 p-6 xl:col-span-2">
         <h2 className="lab">{t("Competências desenvolvidas", "Mastered learning outcomes")}</h2>
         <div className="mt-5 h-80">
           <ResponsiveContainer>
             <BarChart data={competencyData}>
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="nome" interval={0} height={50} {...axisProps} />
+              <XAxis dataKey="nome" {...axisProps} interval={narrow ? "preserveStartEnd" : 0} height={30} />
               <YAxis domain={[0, 100]} {...axisProps} />
               <Tooltip
                 {...tooltipProps}
