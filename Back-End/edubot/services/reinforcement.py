@@ -17,6 +17,7 @@ muda é o aluno passar a ser CHAMADO, com o alvo certo já decidido.
 import datetime
 import logging
 
+from edubot.data.models.competencies import Competencies
 from edubot.data.models.interventions import Interventions
 from edubot.services.events import emit
 
@@ -67,9 +68,15 @@ def suggest_reinforcement(student_id, competency_id, competency_name, p_mastery,
         # apontada para a competência certa (e a dedup achar a cobrança anterior).
         descricao = (f"Percebi dificuldade em \"{nome}\". Preparei um reforço "
                      f"focado nesse assunto — quer praticar agora? [comp:{competency_id}]")
+        # Versão EN (o aluno com a interface em inglês via o texto em português).
+        comp = Competencies.get_or_none(Competencies.competency_id == competency_id)
+        nome_en = ((comp.competency_description_en if comp else None)
+                   or competency_name or "this learning outcome")
+        descricao_en = (f"Looks like \"{nome_en}\" is giving you trouble. I put together "
+                        f"a practice path on it. Want to practice now? [comp:{competency_id}]")
         created = Interventions.create(
             student_id=student_id, date=today, type=INTERVENTION_TYPE,
-            description=descricao, result="pendente")
+            description=descricao, description_en=descricao_en, result="pendente")
         emit(student_id, "received_intervention", "intervention",
              created.intervention_id, tipo=INTERVENTION_TYPE,
              competency_id=competency_id, trigger="mastery_drop")

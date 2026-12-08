@@ -2222,3 +2222,87 @@ outcome* em EN, home do professor = **Minha turma**, conteúdo real para Cálcul
 - Testes: `test_demo_google.py` (22); suíte 366 passando; `tsc` limpo. Validado no navegador
   (Flask em SQLite + Vite): entrada DEMO → turma com 2 em risco → criar aluno → ver como aluno →
   voltar para coordenador.
+
+## Home page da Learnia (identidade "Relevo") — 25/11/2026
+
+- A raiz (`Front-End/files/index.html`) deixou de redirecionar para `/app/`: agora é a home page
+  que explica o projeto (desafio, 6 passos, semana da Maria, tutor Explorador, governança,
+  pesquisa, demo). O app em `/app/` segue com o front antigo; a troca de identidade dele fica
+  para depois.
+- PT e EN no mesmo arquivo: PT no HTML (funciona sem JS), EN em `data-en`. O idioma escolhido
+  na home vai para `localStorage["edubot.lang"]` (mesma chave do app) e também em `?lang=`.
+- Botão **Demo** → `/app/?demo=1`: o `DemoSignIn` entra direto na demonstração quando o
+  `demo_sem_login` está ligado (senão mostra o bloco do Google). O parâmetro é consumido uma vez
+  e sai da URL, para o demo não reabrir sozinho depois de um "Sair".
+- Página gerada por `design/relevo/gerador/build_home.py` (edite o script, não o HTML).
+- Deploy: o React mudou, então o build precisa de `FORCE_REACT_BUILD=1`.
+
+## App React na identidade "Relevo" — 26/11/2026
+
+- O app em `/app/` passa a usar a mesma identidade da home: `tailwind.config.js` importa
+  `design/relevo/tailwind.preset.js` e `styles.css` importa `design/relevo/tokens.css` (fonte
+  única; o compose monta `./design` no container de build do React). Claro e escuro pelos tokens;
+  botão de tema no topo, lembrado em `localStorage["learnia-tema"]` (mesma chave da home).
+- Paleta antiga migrada por codemod (~800 classes): `white`/`slate`/`indigo`/`brand` → Folha,
+  Papel, Basalto e Grafite; `rose`/`red` → Trilha (abaixo da meta); `emerald` → Mata (na meta);
+  `amber` → neutro "a caminho" (um laranja só, com função). Cantos de 4 px, sombra só em camada
+  que flutua, sem gradiente. Geist e Geist Mono; rótulos e dados em mono.
+- Nome na interface: **Learnia**; o tutor é o **Explorador** ("Tutor Learnia"), que substitui o
+  robô (persona `edubot` continua o mesmo id no banco). Einstein/Curie 3D continuam opcionais.
+  Os prompts do agente no backend ainda dizem "Engage-Agent" (fora do escopo visual).
+- Peças do guia viraram componentes: `LearniaLogo`, `Explorador` (6 estados, escolhidos pelo
+  momento: pensando ao gerar, encorajando abaixo da meta, meta ao acertar tudo…), `TopoMap`,
+  `RelevoLoader`, `StatusTag` (✓ ◐ ▲ — nunca só cor), régua de elevação, `DomainMountains`.
+- "Domínio por competência" (morros + cota) substitui a teia/radar em Meu progresso e aparece na
+  página da matéria. A cota desenhada é **80** = `DEVELOPED_THRESHOLD` do BKT, não o 70 do exemplo
+  do guia.
+- Voz do guia com moderação: rastro (sequência), trilha de reforço, marcos de revisão, cota.
+- Validado no navegador (Flask em SQLite + Vite + estático na 8010): login, home do aluno,
+  matéria, módulo com chat, prática, progresso, turma, gestor, detalhe do aluno, privacidade;
+  claro, escuro e celular. `tsc` e `npm run build` limpos.
+- Deploy: o React mudou, então o build precisa de `FORCE_REACT_BUILD=1`.
+
+## QA da identidade "Relevo" antes de ir para produção — 08/12/2026
+
+- **Como:** sem Docker nesta máquina, ambiente local com Flask em SQLite (dados de `dml*.sql`,
+  migrations e `seed_perfis_demo`) + Vite. Três agentes-usuários com Playwright (aluno,
+  tutor/coordenador/demo, fragilidades e acessibilidade) e duas revisões de código pelo Gemini 4
+  Carbon (lógica; modo escuro e WCAG). Orquestração e conferência pelo Claude Opus; cada achado
+  foi conferido no código antes de corrigir.
+- **Corrigido (aluno):** Explorador gigante em "Prática personalizada" e no resultado do quiz (o
+  `.chr { width:100% }` vencia os atributos do SVG); balão do companheiro cobria "Verificar
+  respostas" (folga no fim da página + a fala sem ação some em 12 s, sem contar como
+  "dispensada"); quiz mostrava "Você acertou 0 de N" quando a correção falhava por rede, e
+  "Este módulo ainda não tem questões" enquanto carregava ou com a API fora (agora há loader e
+  "Tentar de novo"); quiz de reforço reenviava todas as respostas a cada clique (duplicava
+  tentativas no BKT); atividade ficava "Concluída" mesmo sem o servidor salvar; botão "Parar"
+  do chat travava sem TTS; "Próximo" voltava para Conteúdo em módulo sem atividades; rótulo
+  `reforco_sugerido` aparecia cru ("REFORCO SUGERIDO") e o aviso ficava em PT na interface EN
+  (agora grava `description_en`); balão do chat estourava com palavra longa; fontes repetidas
+  no chat agora numeradas; scroll horizontal no celular em Meu progresso.
+- **Corrigido (staff):** rótulos do eixo X sobrepostos/cortados (tick em 2 linhas com nome
+  completo no `<title>`), legenda "total" invisível, percentual e minutos no mesmo eixo Y
+  (dois eixos), "Domínio por competência" com lista numerada no lugar dos rótulos que se
+  sobrepunham, tabelas roláveis com aviso "Deslize" e região focável, decimais com vírgula em
+  PT, "Adicionar aluno" não recolhia, "Erro quiz" alto só por cor.
+- **Corrigido (fragilidades):** falha em `/student/me` deixava o aluno preso (agora "Tentar de
+  novo"/"Sair"); `#/modulo/99999` caía calado na home; sair numa aba não derrubava a outra
+  (listener de `storage`); toast translúcido ilegível; busca/menu da conta: destaque da opção
+  ativa no escuro, `aria-controls` órfão e foco devolvido ao fechar com Esc.
+- **Backend:** `/edubot/tutor-chat` corta cada mensagem em 2000 caracteres e o histórico nas
+  últimas 20 (o front aceitava 24 mil caracteres; com LLM real isso é custo por mensagem).
+- **Revisão do diff (revisor Opus com prova executável + Gemini Carbon):** achou um bug antigo
+  grave — "Ocultar o tutor" derrubava a tela do módulo (hook depois do `if (hidden) return` no
+  `StudyCompanion`, "Rendered fewer hooks"); corrigido e reconferido no Playwright. Também: o
+  corte do chat podia começar a conversa pela fala do tutor (a LLM real recusa), "Modo desafio"
+  perdia o foco ao recarregar, resultado antigo ficava na tela após falha, `quiz_submitted`
+  duplicado em falha parcial, alerta de erro piscando no login seguinte, avatar redondo
+  cortado 1 px. Todos corrigidos.
+- **Descartado:** "transições ignoram prefers-reduced-motion" (Gemini) — o `styles.css` já zera
+  as durações com `!important`.
+- **Pendente (baixa):** home pública com 31 px de overflow a 320 px (`.ctrls`; editar
+  `build_home.py`, não o HTML); ordem de Tab do login (PT/EN depois do formulário); contas de
+  integração ("Sanval", "Edon") contadas como alunos na turma do seed; filtros/ordenação na
+  tabela da turma.
+- Testes: suíte do backend com 2 testes novos (`description_en` do reforço, teto do chat); `tsc`
+  limpo.

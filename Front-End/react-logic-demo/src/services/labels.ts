@@ -22,6 +22,7 @@ const NOTICE_TYPES: Record<string, Pair> = {
   mensagem_proposta: ["Recado do professor", "Message from your teacher"],
   ova_personalizada: ["Prática personalizada", "Personalized practice"],
   reforco: ["Prática personalizada", "Personalized practice"],
+  reforco_sugerido: ["Reforço sugerido", "Suggested practice"],
   inatividade: ["Sentimos sua falta", "We miss you"],
   risco_evasao: ["Risco de evasão", "Dropout risk"],
   erro_quiz: ["Muitos erros no quiz", "Struggling on quizzes"],

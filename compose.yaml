@@ -138,9 +138,17 @@ services:
     working_dir: /src
     environment:
       VITE_OUT_DIR: /out
+      # O build é pulado se Front-End/files/app já existir (modo offline). Para
+      # publicar um front novo num servidor já no ar:
+      #   FORCE_REACT_BUILD=1 docker compose --profile cloud up -d --build
+      # (antes esta variável não chegava ao container, e o front ficava antigo).
+      FORCE_REACT_BUILD: ${FORCE_REACT_BUILD:-0}
     volumes:
       - ./Front-End/react-logic-demo:/src
       - ./Front-End/files/app:/out
+      # Identidade "Relevo": o tailwind.config.js e o styles.css importam
+      # ../../design/relevo (tokens.css e o preset), que no container é /design.
+      - ./design:/design:ro
     command: sh -c "if [ -f /out/index.html ] && [ \"$$FORCE_REACT_BUILD\" != \"1\" ]; then echo 'Build React ja presente em Front-End/files/app (offline-ready)'; elif [ -d node_modules ]; then npm run build; else npm install --prefer-offline --no-audit && npm run build; fi"
     networks:
       - ova_network
@@ -167,6 +175,9 @@ services:
     profiles: ["cloud"]
     image: caddy:alpine
     restart: always
+    environment:
+      # Domínio(s) servido(s) pelo Caddy, com HTTPS automático (Let's Encrypt).
+      EDUBOT_DOMAIN: ${EDUBOT_DOMAIN:-edubot-project.chilecentral.cloudapp.azure.com}
     ports:
       - "80:80"
       - "443:443"

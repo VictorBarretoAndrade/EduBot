@@ -15,7 +15,8 @@ import { Login } from "./components/Login";
 import { ConsentModal, CONSENT_FLAG } from "./components/ConsentModal";
 import { OnboardingModal, ONBOARDING_FLAG } from "./components/OnboardingModal";
 import { DemoBanner } from "./components/demoMode/DemoBanner";
-import { LoaderCircle } from "lucide-react";
+import { LearniaLogo } from "./components/brand/LearniaLogo";
+import { RelevoLoader } from "./components/brand/RelevoLoader";
 import { OvaState, Session, StudentProfile, clearSession, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
 import { syncPersonaFromProfile } from "./services/persona";
 import { useLanguage, useT } from "./i18n";
@@ -39,9 +40,9 @@ const ViewFallback = () => {
   const t = useT();
   return (
     <div className="flex min-h-[40vh] items-center justify-center">
-      <LoaderCircle className="animate-spin text-brand" size={32} aria-hidden="true" />
-      {/* VI.2: com reduced-motion o spinner congela — o texto sr-only mantém o sentido. */}
-      <span className="sr-only">{t("Carregando", "Loading")}</span>
+      {/* Relevo: curvas de nível se abrindo. VI.2: com reduced-motion fica parado — o
+          texto sr-only mantém o sentido. */}
+      <RelevoLoader size={44} hint={t("Carregando", "Loading")} />
     </div>
   );
 };
@@ -179,11 +180,28 @@ const App = () => {
     clearSession();
     setSession(null);
     setProfile(null);
+    // Sem isso, o próximo login mostrava o alerta de falha antes de o perfil responder.
+    setError(null);
     // Próximo login na mesma aba conta como "primeiro carregamento": o staff
     // volta a cair em Minha turma, não na home de aluno.
     landedRef.current = false;
     window.location.hash = `#/${HOME}`;
   };
+
+  // Sair em outra aba (o token some do localStorage) também encerra esta: antes ela
+  // seguia mostrando os dados do aluno até um F5.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "token" && !event.newValue) {
+        setSession(null);
+        setProfile(null);
+        setError(null);
+        landedRef.current = false;
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Papel do usuário (staff = tutor/admin). Deriva do perfil carregado.
   const isStaff = profile?.estudante.role === "tutor" || profile?.estudante.role === "admin";
@@ -228,14 +246,29 @@ const App = () => {
 
   if (!profile) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 text-muted">
-        <LoaderCircle className="animate-spin text-brand" size={40} />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-bg text-muted">
+        <LearniaLogo height={30} />
         {error ? (
-          <p className="font-semibold text-rose-600">
-            {t("Não conseguimos carregar seus dados. Tente de novo em instantes.", "We couldn't load your data. Please try again in a moment.")}
-          </p>
+          <div role="alert" className="flex flex-col items-center gap-4 px-4 text-center">
+            <p className="font-semibold text-trail-text">
+              {t("Não conseguimos carregar seus dados. Tente de novo em instantes.", "We couldn't load your data. Please try again in a moment.")}
+            </p>
+            {/* Antes não havia ação nenhuma: o aluno ficava preso até apertar F5. */}
+            <div className="flex gap-3">
+              <button onClick={() => { setError(null); refreshProfile(); }} className="btn btn-pri">
+                {t("Tentar de novo", "Try again")}
+              </button>
+              <button onClick={logout} className="btn btn-gh">
+                {t("Sair", "Sign out")}
+              </button>
+            </div>
+          </div>
         ) : (
-          <p>{t("Carregando seu perfil...", "Loading your profile...")}</p>
+          <RelevoLoader
+            size={44}
+            label={t("Lendo o seu rastro…", "Reading your trail…")}
+            hint={t("carregando seu perfil", "loading your profile")}
+          />
         )}
       </div>
     );
@@ -266,6 +299,15 @@ const App = () => {
           onOpenPractice={() => changeView("pratica")}
           onTracked={refreshProfile}
         />
+      );
+    }
+    // #/modulo/99999 ou #/modulo/abc: antes caía calado na home com a URL errada.
+    if (route.view === "module") {
+      return (
+        <div className="card p-6 text-muted">
+          {t("Módulo não encontrado.", "Module not found.")}{" "}
+          <button onClick={() => changeView(HOME)} className="font-semibold text-trail-text underline underline-offset-[3px]">{t("Voltar", "Back")}</button>
+        </div>
       );
     }
     if (route.view === "materia" && route.subjectId != null) {
@@ -299,7 +341,7 @@ const App = () => {
   const navView = ["module", "materia"].includes(route.view) ? HOME : route.view === "aluno" ? STAFF_HOME : route.view;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-ink">
+    <div className="min-h-screen bg-bg text-ink">
       {/* NA.3 (Plano 4): pular para o conteúdo. preventDefault + foco programático
           para NÃO tocar no hash (o app usa hash-routing). */}
       <a
@@ -310,7 +352,7 @@ const App = () => {
           el?.focus();
           el?.scrollIntoView();
         }}
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[8px] focus:bg-brand focus:px-4 focus:py-2 focus:font-bold focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded focus:bg-ink focus:px-4 focus:py-2 focus:font-bold focus:text-on-ink"
       >
         {t("Pular para o conteúdo", "Skip to content")}
       </a>
