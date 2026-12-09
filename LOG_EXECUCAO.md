@@ -2306,3 +2306,20 @@ outcome* em EN, home do professor = **Minha turma**, conteúdo real para Cálcul
   tabela da turma.
 - Testes: suíte do backend com 2 testes novos (`description_en` do reforço, teto do chat); `tsc`
   limpo.
+
+## README e rota /api/v1 no Caddy — 09/12/2026
+
+- **README reescrito:** apontava para a VM da Azure (fora do ar) e para o repositório antigo
+  (`PERSONALIZED-CONTENT-RECOMMENDER`). Agora: learnia.com.br, botão Demo, nome Learnia/Explorador,
+  deploy com Caddy (`EDUBOT_DOMAIN`, `EDUBOT_PROXY_HOPS=1`, `FORCE_REACT_BUILD=1`), providers e
+  docs atuais. As contagens fixas (testes, endpoints, tabelas) saíram: envelheciam a cada PR.
+  As contas `Sanval`/`Edon` com senha saíram do README; o caminho público é o botão Demo.
+- **Bug de produção:** o Caddyfile listava a API de parceiros **sem** o prefixo
+  (`/catalog/*`, `/collect*`, `/ping`...), mas o Flask a serve em `/api/v1/` desde a criação
+  (set/2026). Em learnia.com.br, `/api/v1/collect` e `/api/v1/catalog/courses` davam o 404 do
+  Apache: a API pública e o `edubot-tracker.js` não funcionavam atrás do Caddy. Trocadas as
+  entradas mortas por `/api/v1/*`. Conferido contra `app.url_map`: as 76 regras do Flask casam
+  com o matcher, nenhum estático do Apache é desviado e não sobra padrão sem rota. Não validado
+  com `caddy validate` (sem caddy/Docker nesta máquina). Vale só depois de redeploy.
+- `GUIA_HOSPEDAGEM_AWS.md` mandava colar um Caddyfile com a mesma lista errada; agora orienta
+  `EDUBOT_DOMAIN` no `.env` e não edita o Caddyfile.

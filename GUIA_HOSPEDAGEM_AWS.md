@@ -122,25 +122,14 @@ Reconecte na máquina via SSH e execute:
    ```
    *(Pressione `Ctrl + O`, Enter para salvar e `Ctrl + X` para sair)*.
 
-3. **Ajustar o domínio no `Caddyfile`:**
-   Edite o arquivo [Caddyfile](file:///c:/Users/Rafael/GitHub/EduBot/Caddyfile):
-   ```bash
-   nano Caddyfile
+3. **Definir o domínio do Caddy no `.env`** (não edite o [Caddyfile](Caddyfile): ele lê o
+   domínio desta variável e já traz a lista de rotas do Flask, inclusive `/api/v1/*`):
+   ```env
+   EDUBOT_DOMAIN=learnia.com.br, www.learnia.com.br
+   EDUBOT_PROXY_HOPS=1
    ```
-   Substitua o domínio antigo pelo IP público ou domínio da AWS:
-   ```caddy
-   18.219.118.39 {
-       @api {
-           path /login /student/* /course/* /courses /ova/* /question/* /progress/* /edubot/* /personalized-ova* /interaction/* /events* /consents* /reviews* /goals* /mastery/* /gamification/* /tutor/* /collect* /catalog/* /metrics/* /tracking/* /ping /scopes /students /external-courses* /resource/*
-       }
-       handle @api {
-           reverse_proxy ova_flask:8090
-       }
-       handle {
-           reverse_proxy ova_apache:80
-       }
-   }
-   ```
+   Troque pelo seu domínio ou pelo IP público da máquina. O `EDUBOT_PROXY_HOPS=1` faz o Flask
+   ler o IP real do visitante atrás do Caddy (sem ele, o rate-limit vê todos com o IP do proxy).
    > **Nota sobre HTTPS:** O Caddy tenta gerar SSL automático via Let's Encrypt quando recebe um domínio válido. Se estiver usando apenas o IP numérico, ele responderá em HTTP na porta 80. Para HTTPS, aponte um domínio (ou subdomínio gratuito) para o IP.
 
 4. **Iniciar os Serviços:**
