@@ -139,8 +139,8 @@ Se o provider falhar ou o teto diário (`EDUBOT_DAILY_BUDGET_USD`) for atingido,
 volta para os textos de template. Num benchmark de outubro de 2026 com `gpt-5-mini`
 (100 chamadas reais por capacidade), a latência média foi de 3,6 s (coach) a 12 s (trilha
 personalizada com 4 ferramentas), e o custo estimado ficou em cerca de **US$ 0,08 por aluno
-ativo por mês**. Metodologia e números completos em
-[`docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md`](docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md).
+ativo por mês**. Os números completos estão na
+[seção 6.6 da arquitetura](ARQUITETURA_EDUBOT.md#66-provedor-de-llm-e-benchmark-real-n--100-por-capacidade).
 
 ## Produção
 
@@ -178,12 +178,10 @@ materiais HTML hospedados fora da plataforma. Veja
 | [`REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md`](REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md) | Como funciona, em linguagem não técnica, com fluxogramas e regras |
 | [`COMO_O_RASTREIO_FUNCIONA.md`](COMO_O_RASTREIO_FUNCIONA.md) | A coleta de dados explicada do zero |
 | [`COMO_ADICIONAR_CONTEUDO.md`](COMO_ADICIONAR_CONTEUDO.md) | Cadastro de matérias, competências, recursos e questões |
+| [`FLUXOGRAMA_CAMINHO_DO_ALUNO.md`](FLUXOGRAMA_CAMINHO_DO_ALUNO.md) | A jornada do aluno em um diagrama |
+| [`INTEGRACAO_API_EXTERNA.md`](INTEGRACAO_API_EXTERNA.md) | API pública para parceiros |
+| [`GUIA_HOSPEDAGEM_AWS.md`](GUIA_HOSPEDAGEM_AWS.md) | Preparar uma VM e subir em produção |
 | [`design/relevo/guia.html`](design/relevo/guia.html) | Guia da identidade visual |
-| [`LOG_EXECUCAO.md`](LOG_EXECUCAO.md) | O porquê de cada decisão, em ordem cronológica |
-| [`AGENTS.md`](AGENTS.md) | Convenções do projeto e instruções para agentes de IA |
-
-Vários outros `.md` da raiz são históricos e descrevem uma estrutura de código que não existe
-mais (por exemplo `Back-End/edubot_agent/`). A lista está no `AGENTS.md`.
 
 ## Contribuir
 

@@ -60,7 +60,7 @@ def seed():
         Students.update(student_name="Pedro", student_password="5", role="aluno", course_id=1, is_admin=False, title=None).where(Students.student_id == 5).execute()
         Students.update(student_name="Thiago", student_password="6", role="aluno", course_id=1, is_admin=False, title=None).where(Students.student_id == 6).execute()
 
-        # Contas nominais de aluno (conforme README.md e docs/acessos_demo.csv)
+        # Contas nominais de aluno (contas de integração da turma do seed)
         s_sanval, _ = Students.get_or_create(
             ra="Sanval",
             defaults={

@@ -12,10 +12,8 @@
 > carimbado com um token de identidade**, para uma **API em Python** que soma
 > esses números dentro do **MySQL**.
 >
-> Documentos vizinhos: [ARQUITETURA_EDUBOT.md](ARQUITETURA_EDUBOT.md) (o sistema
-> inteiro) · [PLANO_RASTREABILIDADE.md](PLANO_RASTREABILIDADE.md) (contratos de
-> evento) · [RASTREIO_DENTRO_DO_CANVAS.md](RASTREIO_DENTRO_DO_CANVAS.md) (o que
-> muda dentro de um iframe).
+> Documento vizinho: [ARQUITETURA_EDUBOT.md](ARQUITETURA_EDUBOT.md) (o sistema
+> inteiro).
 
 ---
 

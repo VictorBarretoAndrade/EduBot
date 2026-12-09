@@ -39,7 +39,7 @@ const CATALOGO: { key: string; pt: string; en: string }[] = [
   { key: "consentimentos", pt: "Consentimentos LGPD", en: "GDPR/LGPD consents" }
 ];
 
-// O que ainda NÃO é rastreado (honestidade com o gestor — ver PROJETO.md).
+// O que ainda NÃO é rastreado (honestidade com o gestor).
 // "% de vídeo efetivamente assistido" SAIU desta lista na Fase 1: passou a ser
 // medido de verdade (tempo assistido + cobertura da linha do tempo).
 const NAO_RASTREADO: { pt: string; en: string }[] = [
