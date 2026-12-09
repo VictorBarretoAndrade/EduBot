@@ -1,94 +1,200 @@
-# EduBot — Ecossistema de Aprendizagem Adaptativa e Tutoria Proativa por IA (`v1.0`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/relevo/logo/learnia-horizontal-escuro.svg">
+    <img src="design/relevo/logo/learnia-horizontal-claro.svg" alt="Learnia" width="300">
+  </picture>
+</p>
 
-Plataforma de Objetos Virtuais de Aprendizagem (**OVA-IA**) que **mede o engajamento real** do estudante (leitura por seção, vídeo, áudio e tentativas de quiz), **modela o domínio por competência via BKT (*Bayesian Knowledge Tracing*) com decaimento temporal**, e **age proativamente** — intervindo antes da evasão, respondendo dúvidas de forma socrática e montando **OVAs personalizadas de reforço** por meio de um agente autônomo com loop de *tool-use*.
+<p align="center">
+  <strong>Todo aluno tem um relevo. A Learnia traça a trilha até a meta.</strong><br>
+  2º lugar no AI for Education 2026 (Holanda) · SENAI CIMATEC
+</p>
 
-- **Produção (Cloud Azure + HTTPS):** [https://edubot-project.chilecentral.cloudapp.azure.com/app/](https://edubot-project.chilecentral.cloudapp.azure.com/app/)
-- **Documentação Arquitetural Completa:** [ARQUITETURA_EDUBOT.md](ARQUITETURA_EDUBOT.md)
-- **Relatório Consolidado do Hackathon (Benchmarks $N=100$, Tool-Use e Fundamentação Teórica):** [docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md](docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md)
+<p align="center">
+  <a href="https://learnia.com.br">Site</a> ·
+  <a href="https://learnia.com.br/app/?demo=1">Experimentar o demo</a> ·
+  <a href="ARQUITETURA_EDUBOT.md">Arquitetura</a>
+</p>
 
 ---
 
-## Como Executar Localmente
+A **Learnia** é uma plataforma de aprendizagem adaptativa. Ela acompanha como cada aluno
+estuda num OVA (Objeto Virtual de Aprendizagem) e ajusta o percurso às metas da disciplina,
+com IA generativa, um tutor e o professor no controle. O ciclo tem quatro tempos:
+
+1. **Mede** o que o aluno faz: leitura por seção (descontando aba oculta e ociosidade), vídeo,
+   áudio, tentativas de quiz corrigidas no servidor e eventos de aprendizagem.
+2. **Modela** o domínio de cada competência com BKT (*Bayesian Knowledge Tracing*) com
+   esquecimento, e agenda revisões espaçadas.
+3. **Decide** com regras determinísticas: se e quando intervir, sem custo de LLM.
+4. **Age**: monta uma trilha de reforço personalizada, agenda revisão ou alerta o professor.
+   Nada sai em nome do professor sem a aprovação dele.
+
+A LLM, quando ligada, decide só *como dizer* e *o que selecionar*, por um loop de *tool-use*
+com IDs validados no servidor, teto de orçamento diário, circuit breaker e trilha de auditoria
+(`agent_decisions`).
+
+> **EduBot** é o nome interno do projeto: aparece no código, no repositório e nas variáveis
+> `EDUBOT_*`. Na interface, o produto é a **Learnia** e o tutor é o **Explorador**, na
+> identidade visual **Relevo** ([`design/relevo/`](design/relevo/)).
+
+## Experimentar
+
+Em [learnia.com.br](https://learnia.com.br), o botão **Demo** abre uma turma de
+demonstração sem cadastro. Cada navegador ganha a sua própria turma, com alunos de exemplo
+em faixas de risco diferentes, e dá para alternar entre a visão de **coordenador** e a de
+**aluno de teste**, criar alunos e ver o painel reagir.
+
+## Rodar localmente
+
+Requer Docker. O build do React roda num container: não é preciso ter Node na máquina.
 
 ```bash
-git clone https://github.com/PERSONALIZED-CONTENT-RECOMMENDER/EduBot.git
+git clone https://github.com/VictorBarretoAndrade/EduBot.git
 cd EduBot
 docker compose up -d --build
 ```
 
-- **Aplicação Web (SPA React / TypeScript):** `http://localhost:8010/app/`
-- **API Backend (Flask):** `http://localhost:5010`
+| Serviço | Endereço |
+|---|---|
+| Home page | http://localhost:8010/ |
+| App (SPA React) | http://localhost:8010/app/ |
+| API (Flask) | http://localhost:5010 |
+| MySQL | `localhost:3310` |
 
-> O frontend React é compilado automaticamente durante o `docker compose up` pelo serviço `ova_react_build` — **não é necessário instalar Node.js na máquina host**.
+Sem arquivo `.env`, tudo roda em **modo mock**: a IA responde com textos determinísticos e
+não há custo. Para ligar uma IA real, copie [`.env.example`](.env.example) para `.env` e
+escolha o provider em `EDUBOT_LLM_PROVIDER` (`azure`/`openai`, `bedrock` ou `anthropic`).
 
----
+> **Volume MySQL antigo:** as migrations só rodam na primeira inicialização do volume. Se
+> `/student/me` responder 500 depois de atualizar o código, recrie o banco com
+> `docker compose down -v` ou aplique os `Database/sql/migration_*.sql` novos (são idempotentes).
 
-## Perfis de Demonstração e Credenciais
+### Contas do seed
 
-A plataforma aceita login tanto por **RA/Matrícula** quanto por **Nome de Usuário** (case-insensitive):
+Além do botão **Entrar no Demo**, o banco local já vem com estes perfis. O login aceita RA
+ou nome de usuário.
 
-### Alunos (Turma de Engenharia de Computação)
-| Perfil | Aluno | Login (RA / Usuário) | Senha | Métricas e Estado Calibrado |
-| :--- | :--- | :---: | :---: | :--- |
-| **Primeiro Acesso (Zerado)** | Thiago | `6` | `6` | **0% de consumo**, sem tentativas prévias. Ideal para demonstrar a jornada do zero ao vivo. |
-| **Alto Desempenho** | Eduardo | `1` | `1` | **96% de consumo**, taxa de erro de **4%**, score de risco **0/100**, streak de 5 dias, nível 5. |
-| **Médio Desempenho (Reforço IA)** | Yasmin | `3` | `3` | **55% de consumo**, taxa de erro de **46%**, score de risco **22/100** e **OVA personalizada já gerada**. |
-| **Baixo Desempenho / Risco Crítico** | Pedro | `5` | `5` | **Inativo há 14 dias**, consumo de **15%**, taxa de erro de **83%**, score de risco **78/100** e alerta aberto para o tutor. |
-| **Acesso Nominal 1** | Sanval | `Sanval` | `Cimatec123` | Conta de aluno nominal para avaliação rápida. |
-| **Acesso Nominal 2** | Educação Online | `Edon` | `Cimatec@123` | Conta de aluno nominal para avaliação rápida. |
+| Perfil | Login | Senha | Estado |
+|---|---|---|---|
+| Aluno, primeiro acesso | `6` (Thiago) | `6` | Sem histórico: mostra a jornada do zero |
+| Aluno, alto desempenho | `1` (Eduardo) | `1` | 96% de consumo, 4% de erro, sequência de 5 dias |
+| Aluno, desempenho médio | `3` (Yasmin) | `3` | 46% de erro e trilha de reforço já gerada |
+| Aluno em risco | `5` (Pedro) | `5` | Inativo há 14 dias, 83% de erro, alerta aberto para o tutor |
+| Tutor da turma | `2` (Gabriel) | `2` | Painel do tutor: risco, mapa de domínio, fila de aprovação |
+| Coordenador | `4` (Sanval) | `4` | Painel do tutor e painel do gestor |
 
-### Gestão e Tutoria (Dashboards Docente e Institucional)
-| Papel | Nome | Login | Senha | O que visualiza |
-| :--- | :--- | :---: | :---: | :--- |
-| **Coordenador / Admin** | Sanval (Coordenador) | `4` | `4` | **Painel do Tutor** (risco, heatmap de domínio, alertas) + **Painel do Gestor** (métricas globais e cobertura do acervo). |
-| **Tutor da Turma** | Gabriel | `2` | `2` | **Painel do Tutor** (fila de aprovação de ações do agente, mapa de calor turma × competência e gargalos por seção). |
+Para voltar esses perfis ao estado original:
 
----
+```bash
+docker exec -e PYTHONPATH=/api ova_back_end python /api/tools/seed_perfis_demo.py
+```
 
-## Números da Arquitetura (`v1.0`)
+## Testes
 
-| Indicador | Valor Verificado | Detalhamento |
-| :--- | :---: | :--- |
-| **Testes Automatizados** | **332 testes** | 42 arquivos de teste (`pytest`), 100% passando |
-| **Endpoints HTTP** | **67 endpoints** | Distribuídos em **19 blueprints** Flask |
-| **Banco de Dados** | **31 tabelas** | 30 arquivos de model (Peewee ORM) e **21 migrations** SQL idempotentes |
-| **Módulos de Domínio** | **18 services + 11 agent** | Arquitetura desacoplada em `Back-End/edubot/` |
-| **Provedores de IA Suportados** | **4 provedores** | `azure` (Azure AI Foundry `gpt-5-mini`), `bedrock` (AWS Claude), `anthropic` e `mock` determinístico |
-| **Capacidades de IA Validadas** | **5 de 5 (`mock=0`)** | 500 execuções reais ($N=100$ por capacidade) auditadas em `agent_decisions` |
-
----
-
-## Benchmark Real de Latência e Custo do Agente ($N = 100$ por Capacidade)
-
-Medições reais coletadas em produção (`Azure VM Chile Central` $\leftrightarrow$ `Azure AI Foundry East US 2`, modelo `gpt-5-mini-2025-08-07` com `reasoning_effort="low"`, tarifa oficial de `\$0,25/1M` tokens de entrada e `\$2,00/1M` tokens de saída):
-
-| Capacidade do Agente | `trigger_type` | Amostras ($N$) | Latência Média $\pm$ DP | Mediana (P50) | P95 | Tokens Entrada | Tokens Saída | Custo Médio / Uso (USD) | Custo / 1.000 Usos |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Coach Motivacional (Avatar)** | `coach` | 100 | **3,62 s** $\pm$ 0,72 s | 3,45 s | 4,93 s | 197 | 220 | **`$0,000489`** | `$0,49` |
-| **Redator Proativo de Intervenções** | `redactor` | 100 | **4,13 s** $\pm$ 0,75 s | 3,94 s | 5,46 s | 322 | 314 | **`$0,000708`** | `$0,71` |
-| **Chat Tutor Socrático** | `chat` | 100 | **4,91 s** $\pm$ 0,89 s | 4,82 s | 6,39 s | 187 | 442 | **`$0,000931`** | `$0,93` |
-| **Diagnóstico e Recomendação** | `on_demand` | 100 | **7,01 s** $\pm$ 1,02 s | 6,85 s | 8,67 s | 6.244 | 662 | **`$0,002884`** | `$2,88` |
-| **Agente OVA (Loop Tool-Use 4 tools)** | `personalized_ova` | 100 | **11,98 s** $\pm$ 1,41 s | 11,78 s | 14,10 s | 35.938 | 348 | **`$0,009680`** | `$9,68` |
-
-> **Unit Economics Fundamentado:** Para um estudante regular ativo em EaD/Híbrido (**12 sessões/mês**, **25 turnos de chat socrático**, **8 intervenções proativas**, **6 diagnósticos pós-quiz** e **3 OVAs personalizadas via tool-use**), o custo total de IA é de **`$0,0812 USD / aluno / mês`** (~**R\$ 0,46/mês**). Veja a fundamentação completa em [docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md](docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md).
-
----
-
-## Principais Capacidades da Plataforma
-
-1. **Telemetria Honesta e Eventos xAPI-lite:** Rastreamento de leitura ativa por seção (`ova_section_progress`, descontando aba oculta e ociosidade), consumo real de vídeo/podcast (`resource_progress`), tentativas de quiz corrigidas no servidor (`attempts`) e 20 verbos de eventos (`learning_events`), além de coletor externo via `edubot-tracker.js` (`POST /api/v1/collect`).
-2. **Modelo Cognitivo BKT com Esquecimento:** Estima o domínio contínuo ($0$ a $1$) por competência (`student_mastery`), com snapshots diários de tendência (`student_mastery_history`) e agendamento automático de revisão espaçada SM-2 (`review_schedule`).
-3. **Agente Híbrido (Regras Determinísticas + Loop de Tool-Use):**
-   - Motor determinístico avalia 6 regras pedagógicas a custo zero e decide *se* e *quando* intervir.
-   - Loop de *tool-use* ([Back-End/edubot/agent/loop.py](Back-End/edubot/agent/loop.py)) com 11 ferramentas classificadas por tier de autonomia (`read`, `auto`, `auto_capped`, `auto_or_queue`, `queue`), validação server-side de todos os IDs, circuit breaker, teto de orçamento diário e trilha de auditoria LGPD (`agent_decisions`).
-4. **Integração Externa (`/api/v1`):** API pública autenticada por chave com escopos granulares (`api_keys`) e coletor de eventos (`collected_events`) para integração com LMS parceiros e Canvas LTI 1.3.
-
----
-
-## Executando a Suíte de Testes
+O backend roda em SQLite na memória, sem Docker nem MySQL:
 
 ```bash
 cd Back-End
-python -m pytest -q
-# 332 passed
+pip install -r requirements-dev.txt
+python -m pytest
 ```
+
+Checagem de tipos do front:
+
+```bash
+cd Front-End/react-logic-demo
+npm install
+npx tsc --noEmit
+```
+
+## Estrutura
+
+| Pasta | Conteúdo |
+|---|---|
+| [`Back-End/edubot/api/`](Back-End/edubot/api/) | Flask: `app.py`, autenticação por token Bearer (`auth.py`), chaves de parceiro (`apikey.py`) e as rotas |
+| [`Back-End/edubot/services/`](Back-End/edubot/services/) | Regras de negócio: domínio (BKT), quiz, risco, proatividade, reforço, revisões, gamificação, consentimentos |
+| [`Back-End/edubot/agent/`](Back-End/edubot/agent/) | Agente: loop de *tool-use*, ferramentas, providers de LLM, tutor, coach e redator |
+| [`Back-End/edubot/data/models/`](Back-End/edubot/data/models/) | Modelos Peewee, uma tabela por arquivo |
+| [`Back-End/tests/`](Back-End/tests/) | Suíte pytest |
+| [`Database/sql/`](Database/sql/) | DDL, seed e migrations numeradas |
+| [`Front-End/react-logic-demo/`](Front-End/react-logic-demo/) | App React + TypeScript + Vite + Tailwind; o cliente da API fica em `src/services/api.ts` |
+| [`Front-End/files/`](Front-End/files/) | Servido pelo Apache: home page (`index.html`) e o build do app em `app/` |
+| [`design/relevo/`](design/relevo/) | Identidade visual: guia, tokens, preset do Tailwind, logo e o tutor Explorador |
+| [`integracoes/`](integracoes/) | `edubot-tracker.js` (coleta em sites parceiros) e cliente PHP da API pública |
+
+**Stack:** Python 3.10, Flask, Peewee, APScheduler · MySQL 8.4 · React 18, TypeScript,
+Vite 5, Tailwind 3, Recharts · Apache · Caddy (HTTPS em produção) · Docker Compose.
+
+## IA
+
+| Provider | Uso |
+|---|---|
+| `mock` (padrão) | Respostas determinísticas, sem rede e sem custo. Nada pode quebrar nesse modo |
+| `azure` / `openai` | Azure AI Foundry ou OpenAI (ex.: `gpt-5-mini`) |
+| `bedrock` | Claude na AWS Bedrock |
+| `anthropic` | API direta da Anthropic |
+
+Se o provider falhar ou o teto diário (`EDUBOT_DAILY_BUDGET_USD`) for atingido, a plataforma
+volta para os textos de template. Num benchmark de outubro de 2026 com `gpt-5-mini`
+(100 chamadas reais por capacidade), a latência média foi de 3,6 s (coach) a 12 s (trilha
+personalizada com 4 ferramentas), e o custo estimado ficou em cerca de **US$ 0,08 por aluno
+ativo por mês**. Metodologia e números completos em
+[`docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md`](docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md).
+
+## Produção
+
+O perfil `cloud` do compose sobe o Caddy na frente do Apache e do Flask, com HTTPS automático
+(Let's Encrypt). No `.env` do servidor:
+
+```env
+EDUBOT_DOMAIN=learnia.com.br, www.learnia.com.br
+EDUBOT_PROXY_HOPS=1
+EDUBOT_SECRET=<segredo longo e aleatório>
+EDUBOT_PSEUDONYM_SALT=<outro segredo>
+```
+
+```bash
+docker compose --profile cloud up -d --build
+FORCE_REACT_BUILD=1 docker compose --profile cloud up -d --build   # quando o front mudar
+```
+
+O build do React é pulado se `Front-End/files/app/` já existir; por isso o
+`FORCE_REACT_BUILD=1` depois de mudanças no front. A preparação de uma VM do zero (swap,
+Docker, SSH) está em [`GUIA_HOSPEDAGEM_AWS.md`](GUIA_HOSPEDAGEM_AWS.md).
+
+## Integração com outros sistemas
+
+A API pública `/api/v1` dá a parceiros leitura de catálogo, rastreio e métricas, com chave
+por parceiro, escopos e aluno pseudonimizado. O `edubot-tracker.js` coleta interações em
+materiais HTML hospedados fora da plataforma. Veja
+[`INTEGRACAO_API_EXTERNA.md`](INTEGRACAO_API_EXTERNA.md) e [`integracoes/`](integracoes/).
+
+## Documentação
+
+| Documento | Para quê |
+|---|---|
+| [`ARQUITETURA_EDUBOT.md`](ARQUITETURA_EDUBOT.md) | Referência do sistema: medição, BKT, agente, quiz, painéis, banco, LGPD |
+| [`REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md`](REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md) | Como funciona, em linguagem não técnica, com fluxogramas e regras |
+| [`COMO_O_RASTREIO_FUNCIONA.md`](COMO_O_RASTREIO_FUNCIONA.md) | A coleta de dados explicada do zero |
+| [`COMO_ADICIONAR_CONTEUDO.md`](COMO_ADICIONAR_CONTEUDO.md) | Cadastro de matérias, competências, recursos e questões |
+| [`design/relevo/guia.html`](design/relevo/guia.html) | Guia da identidade visual |
+| [`LOG_EXECUCAO.md`](LOG_EXECUCAO.md) | O porquê de cada decisão, em ordem cronológica |
+| [`AGENTS.md`](AGENTS.md) | Convenções do projeto e instruções para agentes de IA |
+
+Vários outros `.md` da raiz são históricos e descrevem uma estrutura de código que não existe
+mais (por exemplo `Back-End/edubot_agent/`). A lista está no `AGENTS.md`.
+
+## Contribuir
+
+- Docs, comentários, commits e textos de interface em português, com versão em inglês pelo
+  i18n (colunas `*_en` no banco, `src/i18n.tsx` no front).
+- Commits no padrão `tipo(escopo): descrição`, por exemplo `fix(quiz): ...`.
+- Mudança de schema vira uma nova `Database/sql/migration_NNN_<nome>.sql`, idempotente.
+  Migrations já publicadas não são editadas.
+- Campos novos na API são opcionais, e nada pode quebrar em modo mock.
+- No front, só os tokens da identidade Relevo, e nada comunicado só por cor (WCAG).
+
+## Licença
+
+[MIT](LICENSE).
