@@ -69,26 +69,43 @@ def record_decision(student, trigger_type, *, input_digest=None, model_id=None,
         return None
 
 
-def spent_today_usd(day=None):
-    """Custo estimado somado das decisões (não-mock) de hoje."""
+def spent_today_usd(day=None, trigger_type=None, exclude_trigger_type=None):
+    """Custo estimado somado das decisões (não-mock) de hoje.
+
+    `trigger_type` restringe a um tipo; `exclude_trigger_type` exclui um tipo."""
     day = day or datetime.date.today()
     start = datetime.datetime.combine(day, datetime.time.min)
     end = datetime.datetime.combine(day, datetime.time.max)
+    cond = ((AgentDecisions.created_at >= start) &
+            (AgentDecisions.created_at <= end) &
+            (AgentDecisions.mock == False))
+    if trigger_type is not None:
+        cond = cond & (AgentDecisions.trigger_type == trigger_type)
+    if exclude_trigger_type is not None:
+        cond = cond & (AgentDecisions.trigger_type != exclude_trigger_type)
     total = 0.0
     for d in (AgentDecisions
               .select(AgentDecisions.model_id, AgentDecisions.input_tokens,
                       AgentDecisions.output_tokens)
-              .where((AgentDecisions.created_at >= start) &
-                     (AgentDecisions.created_at <= end) &
-                     (AgentDecisions.mock == False))):
+              .where(cond)):
         total += estimate_cost(d.model_id, d.input_tokens, d.output_tokens)
     return round(total, 4)
 
 
 def budget_exceeded(daily_budget_usd=None):
     """True se o custo estimado de hoje já atingiu o teto diário (B.4/B.5 usam
-    isto para degradar os caminhos de LLM para template)."""
+    isto para degradar os caminhos de LLM para template). Não conta a autoria de
+    OVAs (trigger_type='authoring'), que tem teto próprio."""
     budget = DAILY_BUDGET_USD if daily_budget_usd is None else daily_budget_usd
     if budget <= 0:
         return False
-    return spent_today_usd() >= budget
+    return spent_today_usd(exclude_trigger_type="authoring") >= budget
+
+
+def authoring_budget_exceeded(daily_budget_usd=None):
+    """True se o custo da autoria de OVAs hoje atingiu EDUBOT_AUTHORING_DAILY_BUDGET_USD."""
+    if daily_budget_usd is None:
+        daily_budget_usd = float(os.environ.get("EDUBOT_AUTHORING_DAILY_BUDGET_USD", "20.00"))
+    if daily_budget_usd <= 0:
+        return False
+    return spent_today_usd(trigger_type="authoring") >= daily_budget_usd
