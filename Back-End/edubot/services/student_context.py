@@ -24,6 +24,7 @@ from edubot.i18n import tr
 from edubot.data.models.students import Students
 from edubot.data.models.courses import Courses
 from edubot.data.models.ovas import OVAs
+from edubot.services.ova_content import visible_in_course
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
@@ -270,6 +271,7 @@ def build_student_profile(student, lang="pt"):
     # --- OVAs do curso + progresso do aluno (1 query, LEFT JOIN) -------------
     ova_rows = (OVAs
                 .select(OVAs.ova_id, OVAs.ova_name, OVAs.ova_name_en, OVAs.link,
+                        OVAs.content_source,
                         Subjects.subject_id.alias("subject_id"),
                         Subjects.subject_name.alias("subject_name"),
                         Subjects.subject_name_en.alias("subject_name_en"),
@@ -284,10 +286,13 @@ def build_student_profile(student, lang="pt"):
                 .join(OVAProgress, JOIN.LEFT_OUTER,
                       on=((OVAProgress.ova_id == OVAs.ova_id) &
                           (OVAProgress.student_id == sid)))
-                .where(Offerings.course_id == course_id)
+                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
                 # Plano 6: agrupado por matéria (modelo Canvas) e, dentro dela, na
                 # ordem de cadastro dos módulos.
-                .order_by(Subjects.subject_id, OVAs.ova_id)
+                .order_by(Subjects.subject_id,
+                          # OVA antigo (position nulo) ordena pelo próprio id,
+                          # e o publicado recebe max+1: entra DEPOIS dos antigos.
+                          fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id)
                 .dicts())
     ova_rows = list(ova_rows)
 
@@ -319,7 +324,7 @@ def build_student_profile(student, lang="pt"):
                 .join(ResourceProgress, JOIN.LEFT_OUTER,
                       on=((ResourceProgress.resource_id == Resources.resource_id) &
                           (ResourceProgress.student_id == sid)))
-                .where(Offerings.course_id == course_id)
+                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
                 .order_by(Resources.ova_id, Resources.resource_id)
                 .dicts())
     resources_by_ova = {}
@@ -379,6 +384,11 @@ def build_student_profile(student, lang="pt"):
             "last_access": str(ova["last_access"]) if prog["exists"] and ova["last_access"] else None,
             "recursos": resources_data
         })
+        # Migration 027: 'db' = conteúdo no banco (GET /ova/<id>/content). Campo
+        # opcional: só aparece quando preenchido, então o contrato dos OVAs em
+        # HTML não muda (telas antigas seguem no link).
+        if ova["content_source"]:
+            ovas_data[-1]["content_source"] = ova["content_source"]
 
     perc_consumed = round(100 * consumed_resources / total_resources) if total_resources else 0
 

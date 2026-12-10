@@ -2,16 +2,16 @@
 MELHORIA (Migração do OVA para o front novo) — Carregamento e parsing do
 conteúdo do OVA.
 
-O conteúdo de cada OVA continua sendo o HTML estático servido pelo Apache em
-`/html/ovas/<link>` (fonte única de verdade). Em vez de exibi-lo no leitor
-legado (iframe + Bootstrap/jQuery), buscamos o HTML em runtime e o convertemos
-em um MODELO ESTRUTURADO (seções, parágrafos, imagens, carrosséis e acordeões)
-que o OvaReader renderiza NATIVAMENTE com o design system do dashboard.
+O conteúdo de cada OVA legado vem do HTML estático servido pelo Apache em
+`/html/ovas/<link>`, convertido em runtime em um MODELO ESTRUTURADO. Para OVAs
+gerados por IA (`content_source === "db"`), o mesmo modelo estruturado vem
+direto do backend em `GET /ova/<id>/content?lang=pt|en`.
 
 O mesmo texto extraído (ovaContextText) é enviado ao Tutor IA como contexto, de
 modo que o tutor responde estritamente sobre o conteúdo que o aluno consumiu.
 */
-import { CLASSIC_BASE_URL } from "./config";
+import { getToken } from "./api";
+import { API_BASE_URL, CLASSIC_BASE_URL } from "./config";
 import { Lang } from "../i18n";
 
 export interface CarouselItem {
@@ -20,11 +20,17 @@ export interface CarouselItem {
   text: string;
 }
 
+export type CalloutVariant = "atencao" | "exemplo" | "dica" | "nota";
+
 export type OvaBlock =
   | { kind: "paragraph"; text: string }
   | { kind: "image"; src: string; alt?: string }
   | { kind: "carousel"; items: CarouselItem[] }
-  | { kind: "accordion"; items: { title: string; body: string }[] };
+  | { kind: "accordion"; items: { title: string; body: string }[] }
+  | { kind: "list"; items: string[]; ordered?: boolean }
+  | { kind: "callout"; variant: CalloutVariant; title?: string; text: string }
+  | { kind: "code"; text: string; language?: string }
+  | { kind: "formula"; latex: string };
 
 export interface OvaSection {
   id: string;
@@ -158,10 +164,46 @@ export async function fetchOvaContent(link: string, fallbackTitle: string, lang:
   return parseDocument(await response.text(), fallbackTitle);
 }
 
+// Busca o conteúdo estruturado de um OVA armazenado no banco (`content_source === "db"`).
+export async function fetchOvaContentFromApi(
+  ovaId: number,
+  fallbackTitle: string,
+  lang: Lang = "pt"
+): Promise<OvaContent> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${API_BASE_URL}/ova/${ovaId}/content?lang=${lang}`, { headers });
+  if (!response.ok) {
+    throw new Error(`Não foi possível carregar o conteúdo do OVA (${response.status}).`);
+  }
+  const data = (await response.json()) as OvaContent;
+  return {
+    ...data,
+    title: data.title || fallbackTitle,
+    heroLabel: data.heroLabel ?? null,
+    intro: data.intro ?? null,
+    sections: data.sections ?? []
+  };
+}
+
+// Seleciona a origem do conteúdo: OVAs do banco NUNCA caem no HTML estático.
+export async function loadOvaContent(
+  ova: { ova_id: number; ova_name: string; link: string; content_source?: string | null },
+  lang: Lang = "pt"
+): Promise<OvaContent> {
+  if (ova.content_source === "db") {
+    return fetchOvaContentFromApi(ova.ova_id, ova.ova_name, lang);
+  }
+  return fetchOvaContent(ova.link, ova.ova_name, lang);
+}
+
 // Serializa o conteúdo do OVA no formato que o Tutor IA espera como contexto:
 //   # <título>
 //   ## <seção>
-//   <parágrafo / item de carrossel / item de acordeão>
+//   <blocos textualizados>
 export function ovaContextText(content: OvaContent): string {
   const lines: string[] = [`# ${content.title}`];
   if (content.intro) {
@@ -178,6 +220,14 @@ export function ovaContextText(content: OvaContent): string {
         );
       } else if (block.kind === "accordion") {
         block.items.forEach((item) => lines.push(`${item.title}: ${item.body}`));
+      } else if (block.kind === "list") {
+        block.items.forEach((item) => lines.push(item));
+      } else if (block.kind === "callout") {
+        lines.push(block.title ? `${block.title}: ${block.text}` : block.text);
+      } else if (block.kind === "code") {
+        lines.push(block.text);
+      } else if (block.kind === "formula") {
+        lines.push(block.latex);
       }
     });
   });

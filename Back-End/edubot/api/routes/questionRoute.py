@@ -10,6 +10,7 @@ from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
 from edubot.data.models.attempts import Attempts
 from edubot.data.models.ovas import OVAs
+from edubot.services.ova_content import ova_visible_to
 
 from edubot.api.auth import require_auth
 from edubot.api.http import get_lang
@@ -113,7 +114,8 @@ def show_ova_questions():
             # conteúdo (>= ova.quiz_gate_perc). Validado no backend: 403 com o
             # motivo estruturado ({gate, perc}) para o front explicar.
             ova = OVAs.get_or_none(OVAs.ova_id == question_data["ova_id"])
-            if ova is None:
+            if ova is None or (ova.__data__.get("course_id") is not None
+                               and not ova_visible_to(g.student, ova)):
                 return json.dumps({"Error": "Unknown ova_id"}), 400
             unlocked, info = quiz_unlocked(g.student, ova)
             if not unlocked:

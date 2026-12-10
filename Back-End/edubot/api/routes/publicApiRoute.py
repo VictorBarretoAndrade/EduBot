@@ -175,6 +175,7 @@ def catalog_ovas():
         query = (OVAs
                  .select(OVAs.ova_id, OVAs.ova_name, OVAs.ova_name_en,
                          OVAs.subject_id, OVAs.num_interactions, OVAs.link,
+                         OVAs.content_source,
                          OVAs.quiz_gate_perc,
                          Subjects.subject_name.alias("subject_name"))
                  .join(Subjects, JOIN.LEFT_OUTER,
@@ -182,7 +183,9 @@ def catalog_ovas():
         subject_id = _int_arg("subject_id")
         if subject_id is not None:
             query = query.where(OVAs.subject_id == subject_id)
-        rows = list(query.order_by(OVAs.ova_id).dicts())
+        # API de parceiros: só OVAs globais (os de um curso/demo ficam de fora).
+        query = query.where(OVAs.course_id.is_null())
+        rows = list(query.order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
     except PeeweeException as err:
         return json.dumps({"error": f"{err}", "status": 500}), 500

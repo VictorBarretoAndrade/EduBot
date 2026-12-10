@@ -20,3 +20,14 @@ class OVAs(BaseModel):
     # 0 = sem gate. Validado no backend (services/quiz.quiz_unlocked).
     quiz_gate_perc = IntegerField(default=70)
     
+    # Migration 027 (geração de OVAs): 'html' | 'db'. NULL = html (OVAs antigos).
+    # Com 'db' o leitor busca GET /ova/<id>/content e nunca o HTML.
+    content_source = CharField(max_length=10, null=True)
+    # Professor autor (OVAs criados pela autoria); NULL nos OVAs do seed.
+    created_by = IntegerField(null=True)
+    # Ordem do OVA dentro da matéria; NULL vai para o fim.
+    position = IntegerField(null=True)
+    # Curso dono do OVA: o publicado pela autoria só aparece para o curso em que
+    # foi criado (a matéria é compartilhada entre cursos via Offerings, e a demo
+    # tem curso-sandbox próprio). NULL = todos os cursos que oferecem a matéria.
+    course_id = IntegerField(null=True)

@@ -3,8 +3,8 @@ MELHORIA (Migração do OVA para o front novo) — Leitor de OVA NATIVO.
 
 Substitui o leitor legado (iframe + Bootstrap/jQuery, aberto em outra aba) por
 uma view React dentro do dashboard, com o design system do app. O conteúdo é
-carregado do HTML do OVA (services/ovaContent.ts) e renderizado com componentes
-nativos (parágrafos, imagens, Carousel, Accordion), além de:
+carregado do HTML do OVA ou da API (services/ovaContent.ts) e renderizado com
+componentes nativos (OvaBlockView), além de:
 
   - rastreio de leitura (tempo + scroll) -> POST /progress/ova (espelha ova.js);
   - mídias do banco (vídeo/podcast/atividade) -> VideoPlayer/AudioPlayer;
@@ -29,7 +29,7 @@ import {
   saveOVAProgress,
   saveResourceProgress
 } from "../../services/api";
-import { OvaContent, OvaSection, fetchOvaContent, ovaContextText } from "../../services/ovaContent";
+import { OvaContent, OvaSection, loadOvaContent, ovaContextText } from "../../services/ovaContent";
 import { track } from "../../services/events";
 import { saveMediaProgress } from "../../services/mediaProgress";
 import { AudioPlayer } from "../players/AudioPlayer";
@@ -41,8 +41,7 @@ import { useCompanionScript } from "../../hooks/useCompanionScript";
 import { useTutorChat } from "../../hooks/useTutorChat";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useSectionTracking } from "../../hooks/useSectionTracking";
-import { Accordion } from "./Accordion";
-import { Carousel } from "./Carousel";
+import { OvaBlockView } from "./OvaBlocks";
 import { OvaQuiz } from "./OvaQuiz";
 import { TutorChat } from "./TutorChat";
 import { StudyCompanion } from "./StudyCompanion";
@@ -66,10 +65,11 @@ const IDLE_LIMIT_SECONDS = 180;
 
 type ModuleStep = "conteudo" | "atividades" | "quiz";
 
-interface OvaInfo {
+export interface OvaInfo {
   ova_id: number;
   ova_name: string;
   link: string;
+  content_source?: string | null;
   subject_nome?: string;
   perc_scrolled?: number;
   completed?: boolean;
@@ -77,16 +77,19 @@ interface OvaInfo {
 
 interface OvaReaderProps {
   ova: OvaInfo;
-  studentId: number;
+  studentId?: number;
   // CP.1 (Plano 3): persona do companheiro (vem do perfil) e flag da feature.
-  persona: string;
-  companionEnabled: boolean;
+  persona?: string;
+  companionEnabled?: boolean;
   // Plano 6: passo atual do stepper (vem da URL) e navegação entre passos.
-  step: ModuleStep;
-  onStepChange: (step: ModuleStep) => void;
-  onBack: () => void;
-  onOpenPractice: () => void;
-  onTracked: () => void;
+  step?: ModuleStep;
+  onStepChange?: (step: ModuleStep) => void;
+  onBack?: () => void;
+  onOpenPractice?: () => void;
+  onTracked?: () => void;
+  // Modo pré-visualização (autoria de OVA): usa o conteúdo recebido sem fetch e
+  // desliga rastreio, interações, eventos, recursos do banco, quiz, tutor e gamificação.
+  preview?: OvaContent;
 }
 
 const COMPANION_HIDDEN_KEY = "edubot.companion.hidden";
@@ -94,21 +97,37 @@ const COMPANION_HIDDEN_KEY = "edubot.companion.hidden";
 // misturar PT/EN na telemetria. O rótulo PT antigo segue reconhecido nos relatórios.
 const OVA_ASSISTANT_OPENED = "ova_assistant_opened";
 
-export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onStepChange, onBack, onOpenPractice, onTracked }: OvaReaderProps) => {
+export const OvaReader = ({
+  ova,
+  studentId = 0,
+  persona = "tutor",
+  companionEnabled = false,
+  step = "conteudo",
+  onStepChange = () => undefined,
+  onBack,
+  onOpenPractice = () => undefined,
+  onTracked = () => undefined,
+  preview
+}: OvaReaderProps) => {
+  const isPreview = preview !== undefined;
+  const activeCompanion = companionEnabled && !isPreview;
+  const activeStep: ModuleStep = isPreview ? "conteudo" : step;
+  const trackedOvaId = isPreview ? 0 : ova.ova_id;
+
   // O efeito de rastreio lê o passo por ref (não reinicia o cronômetro a cada troca).
-  const stepRef = useRef<ModuleStep>(step);
-  stepRef.current = step;
+  const stepRef = useRef<ModuleStep>(activeStep);
+  stepRef.current = activeStep;
   // Se o CONTEÚDO rola ou não — medido só no passo Conteúdo, para o painel curto
   // do quiz não ser confundido com "página curta" (que completa por tempo).
   const contentScrollableRef = useRef<boolean | null>(null);
-  const [content, setContent] = useState<OvaContent | null>(null);
+  const [content, setContent] = useState<OvaContent | null>(() => preview ?? null);
   const [error, setError] = useState(false);
   const [resources, setResources] = useState<OvaResource[]>([]);
   const [externalCourses, setExternalCourses] = useState<ExternalCourse[]>([]);
   // O assistente já aparece aberto na lateral em telas largas (o aluno conversa
   // sobre o que está lendo sem sair do OVA); em telas pequenas começa recolhido.
   const [showTutor, setShowTutor] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
+    () => !isPreview && typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
   );
   // AC.3 (Plano 4): em telas < lg o painel do tutor é um OVERLAY — vira diálogo
   // modal (foco preso + Esc). Em desktop é um painel lado a lado (sem trap).
@@ -122,18 +141,18 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
   const contentRef = useRef<HTMLDivElement>(null);
   // Fase 2 — leitura por seção. O hook não tem cronômetro próprio: o ticker
   // abaixo (que já filtra aba oculta/ociosidade) é quem credita os segundos.
-  const { observeSection, creditSecond, flushSections } = useSectionTracking(ova.ova_id);
+  const { observeSection, creditSecond, flushSections } = useSectionTracking(trackedOvaId);
   const toast = useToast();
   const t = useT();
   const { lang } = useLanguage();
 
   // --- Companheiro de estudo (CP.1/CP.2), voz (CP.5) e chat do tutor (CP.4) ---
   // O contexto do tutor (material do OVA) é derivado do conteúdo carregado.
-  const tutorContext = useMemo(() => (content ? ovaContextText(content) : ""), [content]);
+  const tutorContext = useMemo(() => (!isPreview && content ? ovaContextText(content) : ""), [isPreview, content]);
   const { speak, stop, speaking, visemeRef } = useSpeech();
-  const companion = useCompanionScript(ova.ova_id);
+  const companion = useCompanionScript(trackedOvaId);
   // Histórico do chat ELEVADO para cá: fechar/reabrir o painel não perde a conversa.
-  const chat = useTutorChat(ova.ova_id, ova.ova_name, tutorContext, persona);
+  const chat = useTutorChat(trackedOvaId, ova.ova_name, tutorContext, persona);
   const [muted, setMuted] = useState(false);
   const [hidden, setHidden] = useState<boolean>(
     () => typeof window !== "undefined" && safeGet("local", COMPANION_HIDDEN_KEY) === "1"
@@ -151,38 +170,41 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
 
   // AC.3: no mobile (overlay) o painel do tutor é modal — foco preso + Esc fecha
   // e devolve o foco ao botão que o abriu.
-  useFocusTrap(asideRef, { active: showTutor && !isDesktop, onEscape: () => setShowTutor(false) });
+  useFocusTrap(asideRef, { active: !isPreview && showTutor && !isDesktop, onEscape: () => setShowTutor(false) });
 
   // Abre o tutor com uma pergunta pré-preenchida (Explique esta seção / ajuda no
   // quiz). Reaproveita o MESMO chat — nenhum endpoint novo.
   const askTutor = (question: string) => {
+    if (isPreview) return;
     setShowTutor(true);
     void chat.ask(question);
   };
 
   // CP.5 — lê uma seção em voz alta, na voz da persona (a boca do avatar anima).
   const readSection = (section: OvaSection) => {
-    const parts = [
-      section.heading || "",
-      ...section.blocks
-        .filter((b): b is { kind: "paragraph"; text: string } => b.kind === "paragraph")
-        .map((b) => b.text),
-    ].filter(Boolean);
+    const blockTexts = section.blocks.flatMap((b): string[] => {
+      if (b.kind === "paragraph" || b.kind === "callout") return [b.text];
+      if (b.kind === "list") return b.items;
+      return [];
+    });
+    const parts = [section.heading || "", ...blockTexts].filter(Boolean);
     const texto = parts.join(". ").slice(0, 2500);
     if (!texto) return;
-    track("played", "ova_section", ova.ova_id, { kind: "tts", secao: section.heading });
+    if (!isPreview) {
+      track("played", "ova_section", ova.ova_id, { kind: "tts", secao: section.heading });
+    }
     speak(texto, lang, persona);
   };
 
   const listenCompanion = () => {
-    if (!companion.line) return;
+    if (isPreview || !companion.line) return;
     companion.listened();
     speak(companion.line.text, lang, persona);
   };
 
   // CP.3 — o companheiro reage à correção do quiz (comemora / oferece ajuda).
   const onQuizGraded = ({ correct, gamification }: { correct: boolean; gamification: GamificationAward | null }) => {
-    if (!companionEnabled) return;
+    if (!activeCompanion) return;
     if (correct) {
       const novas = gamification?.achievements ?? [];
       if (novas.length > 0) {
@@ -214,12 +236,19 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
     }
   };
 
-  // Carrega o conteúdo do OVA (HTML -> modelo estruturado) e os recursos de mídia
+  // Carrega o conteúdo do OVA (API ou HTML -> modelo estruturado) e os recursos de mídia
   useEffect(() => {
+    if (preview !== undefined) {
+      setContent(preview);
+      setError(false);
+      setResources([]);
+      setExternalCourses([]);
+      return;
+    }
     let active = true;
     setContent(null);
     setError(false);
-    fetchOvaContent(ova.link, ova.ova_name, lang)
+    loadOvaContent(ova, lang)
       .then((data) => active && setContent(data))
       .catch(() => active && setError(true));
     getOVAResources(ova.ova_id)
@@ -232,18 +261,19 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ova.ova_id, ova.link, ova.ova_name, lang]);
+  }, [preview, ova.ova_id, ova.link, ova.ova_name, ova.content_source, lang]);
 
   // Registra a abertura do OVA como interação (A2). O cálculo de dias_sem_acesso
   // deriva do MAX(interaction_date), mas antes só era alimentado ao abrir o
   // assistente / clicar em carrossel/acordeão — abrir o OVA (ação central do
   // estudo) não gerava sinal. Agora toda sessão de leitura marca presença.
   useEffect(() => {
+    if (isPreview) return;
     registerInteraction(ova.ova_id, "ova_opened").catch(() => undefined);
     // D.1: mesmo sinal no schema unificado de eventos (verbo `opened`). Convive
     // com `interactions` até a aposentadoria (migration futura).
     track("opened", "ova", ova.ova_id);
-  }, [ova.ova_id]);
+  }, [isPreview, ova.ova_id]);
 
   // Rastreio de leitura (A1/A6/B3).
   //   - Tempo por DELTA: acumula os segundos não sincronizados e os envia como
@@ -253,6 +283,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
   //   - Página curta (não rola): completa por tempo mínimo de permanência.
   //   - Flush final com keepalive no unload para não perder os últimos segundos.
   useEffect(() => {
+    if (isPreview) return;
     const unsyncedRef = { current: 0 };   // segundos ainda não enviados (delta)
     const sessionSecondsRef = { current: 0 }; // segundos desta sessão (p/ página curta)
     const maxScrollRef = { current: 0 };
@@ -334,13 +365,13 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
     const ticker = window.setInterval(() => {
       // A.5: só conta o segundo se a aba está visível E o aluno esteve ativo
       // recentemente (não conta aba em background nem ausência prolongada).
-      const hidden = document.visibilityState === "hidden";
+      const hiddenTab = document.visibilityState === "hidden";
       const idle = (Date.now() - lastActivityRef.current) / 1000 > IDLE_LIMIT_SECONDS;
       if (idle && !idleRef.current) {
         idleRef.current = true;
         track("idle_start", "session", null, { ova_id: ova.ova_id });
       }
-      if (hidden || idle) return;
+      if (hiddenTab || idle) return;
       sessionSecondsRef.current += 1;
       unsyncedRef.current += 1;
       // Fase 2: o MESMO segundo (já filtrado) é creditado à seção visível.
@@ -375,11 +406,11 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       activityEvents.forEach((ev) => window.removeEventListener(ev, markActivity));
       persist(true, true);
     };
-  }, [ova.ova_id, onTracked, creditSecond, flushSections]);
+  }, [isPreview, ova.ova_id, onTracked, creditSecond, flushSections]);
 
   // CP.2 — saudação ao abrir o módulo (retomada se já havia progresso salvo).
   useEffect(() => {
-    if (!companionEnabled) return;
+    if (!activeCompanion) return;
     const perc = ova.perc_scrolled ?? 0;
     const text = perc > 5 && !ova.completed
       ? t(`Bem-vindo de volta! Você parou em ${perc}% — vamos continuar? 😊`,
@@ -388,11 +419,11 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
           `Let's study "${ova.ova_name}" together! I'm right here if you need me. 😊`);
     companion.say({ trigger: "open", text, spontaneous: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ova.ova_id]);
+  }, [activeCompanion, ova.ova_id]);
 
   // CP.2 — marcos de leitura (50% e conclusão), derivados do progresso já medido.
   useEffect(() => {
-    if (!companionEnabled) return;
+    if (!activeCompanion) return;
     if (progress >= COMPLETED_PERC) {
       companion.say({
         trigger: "done", spontaneous: true,
@@ -408,19 +439,22 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress]);
+  }, [activeCompanion, progress]);
 
   const logInteraction = (label: string) => {
+    if (isPreview) return;
     registerInteraction(ova.ova_id, label).catch(() => undefined);
   };
 
   const trackMedia = (resource: OvaResource) => (state: MediaProgress) => {
+    if (isPreview) return;
     saveMediaProgress(resource.resource_id, state)
       .then(onTracked)
       .catch(() => toast.error(t("Não foi possível salvar seu progresso na mídia.", "Couldn't save your media progress.")));
   };
 
   const completeActivity = (resource: OvaResource) => {
+    if (isPreview) return;
     saveResourceProgress({ resource_id: resource.resource_id, perc_consumed: 100, completed: true })
       .then(() => {
         setResources((current) =>
@@ -434,11 +468,11 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       .catch(() => toast.error(t("Não foi possível concluir a atividade.", "Couldn't complete the activity.")));
   };
 
-  const videoResources = resources.filter((r) => r.resource_type === "video");
-  const podcastResources = resources.filter((r) => r.resource_type === "podcast");
-  const activityResources = resources.filter((r) => r.resource_type === "atividade");
+  const videoResources = isPreview ? [] : resources.filter((r) => r.resource_type === "video");
+  const podcastResources = isPreview ? [] : resources.filter((r) => r.resource_type === "podcast");
+  const activityResources = isPreview ? [] : resources.filter((r) => r.resource_type === "atividade");
   // Plano 6: curso externo com certificado (Cisco) entra no passo Atividades.
-  const moduleCourses = externalCourses.filter((c) => c.ova_id === ova.ova_id);
+  const moduleCourses = isPreview ? [] : externalCourses.filter((c) => c.ova_id === ova.ova_id);
   const hasMedia = videoResources.length + podcastResources.length > 0;
   const activitiesDone = activityResources.filter((r) => r.completed).length;
   // O progresso da sessão começa em 0; para o aluno, vale o maior entre o já salvo e o desta sessão.
@@ -459,107 +493,131 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
   ];
   // Passo pedido que não existe neste módulo (ex.: #/modulo/7/atividades sem atividades):
   // findIndex dava -1 e o "Próximo" voltava para Conteúdo.
-  const stepIndex = steps.findIndex((s) => s.id === step);
+  const stepIndex = steps.findIndex((s) => s.id === activeStep);
   // Em "atividades" sem atividades, o caminho natural é seguir para o Quiz.
-  const nextStep = stepIndex >= 0 ? steps[stepIndex + 1] : steps.find((s) => s.id === "quiz");
+  // Na pré-visualização do professor não há passos.
+  const nextStep = isPreview
+    ? undefined
+    : stepIndex >= 0 ? steps[stepIndex + 1] : steps.find((s) => s.id === "quiz");
 
   return (
     <div className="flex gap-6">
       {/* Folga no fim: o companheiro flutua no canto inferior e cobria o "Verificar
           respostas" e o "Próximo" no fim da página. */}
-      <div ref={contentRef} className={`min-w-0 flex-1 ${companionEnabled && !hidden ? "pb-44" : ""}`}>
+      <div ref={contentRef} className={`min-w-0 flex-1 ${activeCompanion && !hidden ? "pb-44" : ""}`}>
+        {isPreview && (
+          <div role="status" className="mb-6 flex flex-wrap items-center gap-2 border-l-2 border-trail py-2 pl-4 text-[14px] text-ink">
+            <BookOpenText size={16} aria-hidden="true" className="shrink-0 text-trail-text" />
+            <span className="font-semibold">{t("Pré-visualização", "Preview")}</span>
+            <span className="text-muted">
+              {t(
+                "— rastreio de leitura, quiz e tutor estão desativados neste modo.",
+                "— reading tracking, quiz, and tutor are disabled in this mode."
+              )}
+            </span>
+          </div>
+        )}
+
         {/* Cabeçalho da página do OVA: voltar, título, progresso e Tutor IA */}
         <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <button
-              onClick={onBack}
-              className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2"
-              aria-label={t("Voltar para a matéria", "Back to the course")}
-            >
-              <ArrowLeft size={18} />
-            </button>
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2"
+                aria-label={t("Voltar para a matéria", "Back to the course")}
+              >
+                <ArrowLeft size={18} />
+              </button>
+            )}
             <div>
               <p className="k">{ova.subject_nome ?? t("Módulo", "Module")}</p>
-              <h1 className="mt-1.5 text-[32px] font-bold leading-[1.05] tracking-[-0.04em] text-ink">{ova.ova_name}</h1>
+              <h1 className="mt-1.5 text-[32px] font-bold leading-[1.05] tracking-[-0.04em] text-ink">{ova.ova_name || content?.title}</h1>
             </div>
           </div>
-          <button
-            onClick={() => {
-              setShowTutor((value) => !value);
-              if (!showTutor) logInteraction(OVA_ASSISTANT_OPENED);
-            }}
-            className={`btn ${showTutor ? "btn-gh" : "btn-pri"}`}
-          >
-            <ExploradorAvatar size={24} estado={showTutor ? "ouvindo" : "explicando"} />
-            {showTutor ? t("Fechar o chat", "Close chat") : t("Perguntar ao tutor", "Ask the tutor")}
-          </button>
+          {!isPreview && (
+            <button
+              onClick={() => {
+                setShowTutor((value) => !value);
+                if (!showTutor) logInteraction(OVA_ASSISTANT_OPENED);
+              }}
+              className={`btn ${showTutor ? "btn-gh" : "btn-pri"}`}
+            >
+              <ExploradorAvatar size={24} estado={showTutor ? "ouvindo" : "explicando"} />
+              {showTutor ? t("Fechar o chat", "Close chat") : t("Perguntar ao tutor", "Ask the tutor")}
+            </button>
+          )}
         </div>
 
-        {/* Régua de leitura (QF.2: perceptível por leitor de tela — é ela que
-            destrava o quiz). Relevo: o avanço sobe em Trilha. */}
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={shownProgress}
-          aria-label={t("Progresso de leitura", "Reading progress")}
-          className="mb-6"
-        >
-          <div className="mb-1.5 flex justify-between">
-            <span className="k k-muted">{t("Leitura", "Reading")}</span>
-            <span className="num text-[12px] text-ink">{shownProgress}%</span>
-          </div>
-          <Elev value={shownProgress} small meta={shownProgress >= 100} />
-        </div>
+        {!isPreview && (
+          <>
+            {/* Régua de leitura (QF.2: perceptível por leitor de tela — é ela que
+                destrava o quiz). Relevo: o avanço sobe em Trilha. */}
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={shownProgress}
+              aria-label={t("Progresso de leitura", "Reading progress")}
+              className="mb-6"
+            >
+              <div className="mb-1.5 flex justify-between">
+                <span className="k k-muted">{t("Leitura", "Reading")}</span>
+                <span className="num text-[12px] text-ink">{shownProgress}%</span>
+              </div>
+              <Elev value={shownProgress} small meta={shownProgress >= 100} />
+            </div>
 
-        {/* Plano 6 (B.1): stepper do módulo — cada passo tem URL própria. Relevo:
-            abas em linha com o passo ativo marcado pela base em Trilha. */}
-        <nav aria-label={t("Passos do módulo", "Module steps")} className="mb-8 border-b border-line">
-          <ol className="grid gap-0 sm:grid-flow-col sm:auto-cols-fr">
-            {steps.map((item, index) => {
-              const Icon = item.icon;
-              const active = item.id === step;
-              return (
-                <li key={item.id}>
-                  <button
-                    onClick={() => onStepChange(item.id)}
-                    aria-current={active ? "step" : undefined}
-                    className={`relative flex w-full items-center gap-3 px-1 py-3 text-left transition-colors duration-rapido sm:px-3 ${
-                      active ? "text-ink" : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    <span className={`num flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold ${
-                      active ? "border-ink bg-ink text-on-ink" : "border-line-strong text-muted"
-                    }`}>
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 font-semibold">
-                        <Icon size={15} aria-hidden="true" /> {item.label}
-                      </span>
-                      <span className="num block text-[11.5px] text-muted">{item.detail}</span>
-                    </span>
-                    {active && <span className="absolute inset-x-0 -bottom-px h-[2px] bg-trail" aria-hidden="true" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+            {/* Plano 6 (B.1): stepper do módulo — cada passo tem URL própria. Relevo:
+                abas em linha com o passo ativo marcado pela base em Trilha. */}
+            <nav aria-label={t("Passos do módulo", "Module steps")} className="mb-8 border-b border-line">
+              <ol className="grid gap-0 sm:grid-flow-col sm:auto-cols-fr">
+                {steps.map((item, index) => {
+                  const Icon = item.icon;
+                  const active = item.id === activeStep;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        onClick={() => onStepChange(item.id)}
+                        aria-current={active ? "step" : undefined}
+                        className={`relative flex w-full items-center gap-3 px-1 py-3 text-left transition-colors duration-rapido sm:px-3 ${
+                          active ? "text-ink" : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        <span className={`num flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold ${
+                          active ? "border-ink bg-ink text-on-ink" : "border-line-strong text-muted"
+                        }`}>
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <Icon size={15} aria-hidden="true" /> {item.label}
+                          </span>
+                          <span className="num block text-[11.5px] text-muted">{item.detail}</span>
+                        </span>
+                        {active && <span className="absolute inset-x-0 -bottom-px h-[2px] bg-trail" aria-hidden="true" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          </>
+        )}
 
-        {error && step === "conteudo" && (
+        {error && activeStep === "conteudo" && (
           <div className="border-l-2 border-trail py-2 pl-4 text-trail-text">
             {t("Não foi possível carregar o conteúdo deste módulo.", "Couldn't load this module's content.")}
           </div>
         )}
 
-        {!content && !error && step === "conteudo" && (
+        {!content && !error && activeStep === "conteudo" && (
           <div className="flex min-h-[40vh] items-center justify-center">
             <RelevoLoader size={44} hint={t("Carregando", "Loading")} />
           </div>
         )}
 
-        {content && step === "conteudo" && (
+        {content && activeStep === "conteudo" && (
           <div className="space-y-6">
             {/* Hero / introdução — Relevo: Folha com curvas de nível, sem gradiente. */}
             {content.intro && (
@@ -578,15 +636,15 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
                 key={section.id}
                 // Fase 2: o observer usa este nó para saber quando a seção está
                 // sendo lida de fato (metade visível por pelo menos 1 s).
-                ref={observeSection(section.id, sectionIndex)}
+                ref={isPreview ? undefined : observeSection(section.id, sectionIndex)}
                 className="card p-7 md:p-9"
               >
-                {(section.heading || companionEnabled) && (
+                {(section.heading || activeCompanion) && (
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                     {section.heading
                       ? <h2 className="h-sec text-ink">{section.heading}</h2>
                       : <span />}
-                    {companionEnabled && (
+                    {activeCompanion && (
                       <div className="flex shrink-0 gap-2">
                         <button
                           onClick={() => readSection(section)}
@@ -613,31 +671,13 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
                   </div>
                 )}
                 <div className="space-y-5">
-                  {section.blocks.map((block, index) => {
-                    if (block.kind === "paragraph") {
-                      return (
-                        <p key={index} className="max-w-[70ch] text-[17px] leading-[1.65] text-ink">
-                          {block.text}
-                        </p>
-                      );
-                    }
-                    if (block.kind === "image") {
-                      return (
-                        <img
-                          key={index}
-                          src={block.src}
-                          alt={block.alt ?? ""}
-                          loading="lazy"
-                          className="mx-auto max-h-[420px] w-full rounded object-contain"
-                        />
-                      );
-                    }
-                    if (block.kind === "carousel") {
-                      return <Carousel key={index} items={block.items} onInteract={logInteraction} />;
-                    }
-                    return <Accordion key={index} items={block.items} onInteract={logInteraction} />;
-                  })}
-
+                  {section.blocks.map((block, index) => (
+                    <OvaBlockView
+                      key={index}
+                      block={block}
+                      onInteract={isPreview ? undefined : logInteraction}
+                    />
+                  ))}
                 </div>
               </section>
             ))}
@@ -679,7 +719,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
         )}
 
         {/* Passo 2 — atividades do módulo */}
-        {step === "atividades" && (
+        {!isPreview && activeStep === "atividades" && (
           <section className="card space-y-4 p-7 md:p-9">
             <h2 className="h-sec border-b border-line pb-3 text-ink">{t("Atividades", "Activities")}</h2>
             <p className="text-muted">
@@ -714,7 +754,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
         )}
 
         {/* Passo 3 — quiz do módulo (com o modo desafio que morava na aba Quiz) */}
-        {step === "quiz" && (
+        {!isPreview && activeStep === "quiz" && (
           <section className="card p-7 md:p-9">
             <h2 className="h-sec mb-5 border-b border-line pb-3 text-ink">{t("Teste seus conhecimentos", "Test your knowledge")}</h2>
             <OvaQuiz
@@ -730,7 +770,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
 
         {/* Próximo passo — o aluno não precisa voltar ao topo para avançar */}
         {/* Fora do Conteúdo, o "Próximo" não depende do HTML do OVA ter carregado. */}
-        {nextStep && (content || step !== "conteudo") && (
+        {nextStep && (content || activeStep !== "conteudo") && (
           <div className="mt-6 flex justify-end">
             <button
               onClick={() => onStepChange(nextStep.id)}
@@ -745,7 +785,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
 
       {/* Aba lateral fixa: quando o assistente está recolhido, fica sempre
           visível na lateral para o aluno reabrir e conversar sobre a leitura */}
-      {!showTutor && (
+      {!isPreview && !showTutor && (
         <button
           onClick={() => {
             setShowTutor(true);
@@ -760,7 +800,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       )}
 
       {/* Painel lateral retrátil do assistente do conteúdo */}
-      {showTutor && (
+      {!isPreview && showTutor && (
         <>
           <div
             className="fixed inset-0 z-30 bg-black/40 lg:hidden"
@@ -789,7 +829,7 @@ export const OvaReader = ({ ova, studentId, persona, companionEnabled, step, onS
       )}
 
       {/* CP.1 — companheiro de estudo flutuante (canto inferior-esquerdo). */}
-      {companionEnabled && (
+      {activeCompanion && (
         <StudyCompanion
           personaId={persona}
           line={companion.line}

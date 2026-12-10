@@ -270,6 +270,7 @@ def _completed_all_course_ovas(sid):
     from edubot.data.models.offerings import Offerings
     from edubot.data.models.subjects import Subjects
     from edubot.data.models.ova_progress import OVAProgress
+    from edubot.services.ova_content import visible_in_course
     student = Students.get_or_none(Students.student_id == sid)
     if student is None:
         return False
@@ -277,7 +278,7 @@ def _completed_all_course_ovas(sid):
     total = (OVAs.select()
              .join(Subjects, on=(OVAs.subject_id == Subjects.subject_id))
              .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
-             .where(Offerings.course_id == course_id).count())
+             .where((Offerings.course_id == course_id) & visible_in_course(course_id)).count())
     if total == 0:
         return False
     done = (OVAProgress.select()

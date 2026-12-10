@@ -35,30 +35,49 @@ _consecutive_failures = 0
 _circuit_open_until = 0.0
 
 
-def _record_success():
-    global _consecutive_failures, _circuit_open_until
-    _consecutive_failures = 0
-    _circuit_open_until = 0.0
+# Breakers nomeados (ex.: "authoring"): estado próprio, para a geração de OVAs não
+# abrir o breaker dos alunos. O breaker "default" usa as globais acima.
+_named_breakers = {}
 
 
-def _record_failure():
+def _record_success(breaker="default"):
     global _consecutive_failures, _circuit_open_until
-    _consecutive_failures += 1
-    if _consecutive_failures >= BREAKER_THRESHOLD:
-        _circuit_open_until = time.time() + BREAKER_COOLDOWN_SECONDS
-        logger.warning("Circuit breaker ABERTO: %s falhas consecutivas da LLM; "
+    if breaker == "default":
+        _consecutive_failures = 0
+        _circuit_open_until = 0.0
+    else:
+        _named_breakers[breaker] = [0, 0.0]
+
+
+def _record_failure(breaker="default"):
+    global _consecutive_failures, _circuit_open_until
+    if breaker == "default":
+        _consecutive_failures += 1
+        failures = _consecutive_failures
+        if failures >= BREAKER_THRESHOLD:
+            _circuit_open_until = time.time() + BREAKER_COOLDOWN_SECONDS
+    else:
+        state = _named_breakers.setdefault(breaker, [0, 0.0])
+        state[0] += 1
+        failures = state[0]
+        if failures >= BREAKER_THRESHOLD:
+            state[1] = time.time() + BREAKER_COOLDOWN_SECONDS
+    if failures >= BREAKER_THRESHOLD:
+        logger.warning("Circuit breaker '%s' ABERTO: %s falhas consecutivas da LLM; "
                        "degradando para template/mock por %ss.",
-                       _consecutive_failures, BREAKER_COOLDOWN_SECONDS)
+                       breaker, failures, BREAKER_COOLDOWN_SECONDS)
 
 
-def circuit_open():
+def circuit_open(breaker="default"):
     """True enquanto o breaker está aberto (janela de esfriamento não expirou)."""
-    return time.time() < _circuit_open_until
+    if breaker == "default":
+        return time.time() < _circuit_open_until
+    return time.time() < _named_breakers.get(breaker, [0, 0.0])[1]
 
 
-def reset_breaker():
+def reset_breaker(breaker="default"):
     """Zera o estado do breaker (usado em testes)."""
-    _record_success()
+    _record_success(breaker)
 
 
 DEFAULT_MODEL = os.getenv("EDUBOT_LLM_MODEL", "gpt-5-mini" if PROVIDER in ("azure", "openai") else "claude-sonnet-4-6")
@@ -180,7 +199,23 @@ def _convert_messages_for_openai(system, messages):
     return out
 
 
-def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=None):
+def _azure_tool_choice(tool_choice):
+    """Traduz tool_choice do formato Anthropic para o do OpenAI/Azure."""
+    if isinstance(tool_choice, dict):
+        kind = tool_choice.get("type")
+        if kind == "tool" and tool_choice.get("name"):
+            return {"type": "function", "function": {"name": tool_choice["name"]}}
+        if kind == "any":
+            return "required"
+        if kind == "auto":
+            return "auto"
+        if kind == "none":
+            return "none"
+    return tool_choice
+
+
+def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=None,
+                           tool_choice=None, timeout=None):
     """Executa a chamada HTTP para o Azure AI Foundry / OpenAI chat/completions."""
     url = normalize_azure_url(AZURE_OPENAI_ENDPOINT)
     api_key = AZURE_OPENAI_API_KEY
@@ -209,10 +244,12 @@ def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=
                 "parameters": t.get("input_schema", {})
             }
         } for t in tools]
+        if tool_choice:
+            payload["tool_choice"] = _azure_tool_choice(tool_choice)
 
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers)
-    with urllib.request.urlopen(req, timeout=45) as raw_resp:
+    with urllib.request.urlopen(req, timeout=timeout or 45) as raw_resp:
         resp_data = json.loads(raw_resp.read().decode("utf-8"))
 
     choice = resp_data["choices"][0]
@@ -229,18 +266,33 @@ def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=
     if msg.get("tool_calls"):
         for tc in msg["tool_calls"]:
             fn = tc.get("function", {})
+            invalid = False
             try:
                 fn_args = json.loads(fn.get("arguments", "{}"))
             except Exception:
                 fn_args = fn.get("arguments", "{}")
-            content_blocks.append(Block(
+                if tool_choice:
+                    # Chamada com tool_choice (autoria): JSON inválido vira {} e o
+                    # bloco é marcado; o chamador trata. Sem tool_choice, mantém o
+                    # comportamento antigo (input = string).
+                    fn_args = {}
+                    invalid = True
+            blk = Block(
                 type="tool_use",
                 id=tc.get("id"),
                 name=fn.get("name"),
                 input=fn_args
-            ))
+            )
+            if invalid:
+                blk["invalid_json"] = True
+            content_blocks.append(blk)
 
-    stop_reason = "tool_use" if finish_reason == "tool_calls" else "end_turn"
+    if finish_reason == "length":
+        stop_reason = "max_tokens"
+    elif msg.get("tool_calls") or finish_reason == "tool_calls":
+        stop_reason = "tool_use"
+    else:
+        stop_reason = "end_turn"
     return LLMResponse(
         content=content_blocks,
         model=resp_data.get("model", model or AZURE_OPENAI_DEPLOYMENT),
@@ -251,11 +303,11 @@ def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=
     )
 
 
-def is_real():
+def is_real(breaker="default"):
     """True quando um provider de LLM real está configurado (não-mock) E o
     circuit breaker (B.4) não está aberto. Com o breaker aberto, os caminhos de
     IA degradam para template/mock sem tentar a rede."""
-    return PROVIDER in ("bedrock", "anthropic", "azure", "openai") and not circuit_open()
+    return PROVIDER in ("bedrock", "anthropic", "azure", "openai") and not circuit_open(breaker)
 
 
 def model_id(model=None):
@@ -298,12 +350,15 @@ def get_client():
     return _client
 
 
-def messages_create(system, messages, tools=None, max_tokens=None, model=None):
+def messages_create(system, messages, tools=None, max_tokens=None, model=None,
+                    tool_choice=None, timeout=None, breaker="default"):
     """Chamada unificada à Messages API (compatível com Azure, Bedrock e Anthropic).
 
     `model` sobrescreve o modelo padrão nesta chamada (ex.: coach com modelo
-    barato). Devolve o envelope de resposta (com .content[], .stop_reason,
-    .model, .usage).
+    barato). `tool_choice` (formato Anthropic, ex.: {"type":"tool","name":X}) força
+    o uso de uma ferramenta; `timeout` (s) vale para a chamada; `breaker` nomeia o
+    circuit breaker alimentado (a autoria usa "authoring"). Devolve o envelope de
+    resposta (com .content[], .stop_reason, .model, .usage).
     """
     if PROVIDER in ("azure", "openai"):
         try:
@@ -313,11 +368,13 @@ def messages_create(system, messages, tools=None, max_tokens=None, model=None):
                 tools=tools,
                 max_tokens=max_tokens,
                 model=model_id(model),
+                tool_choice=tool_choice,
+                timeout=timeout,
             )
-            _record_success()
+            _record_success(breaker)
             return resp
         except Exception:
-            _record_failure()
+            _record_failure(breaker)
             raise
 
     client = get_client()
@@ -329,12 +386,16 @@ def messages_create(system, messages, tools=None, max_tokens=None, model=None):
     }
     if tools:
         kwargs["tools"] = tools
+        if tool_choice:
+            kwargs["tool_choice"] = tool_choice
+    if timeout:
+        kwargs["timeout"] = timeout
     try:
         resp = client.messages.create(**kwargs)
     except Exception:
         # B.4: alimenta o circuit breaker e repropaga — os chamadores já tratam
         # a exceção degradando para template/mock (padrão best-effort).
-        _record_failure()
+        _record_failure(breaker)
         raise
-    _record_success()
+    _record_success(breaker)
     return resp
