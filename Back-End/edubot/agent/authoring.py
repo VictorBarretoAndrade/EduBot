@@ -69,7 +69,16 @@ def _model(kind):
 
 
 def _is_mock():
-    return not llm.is_real(breaker="authoring")
+    """True só quando a plataforma está em modo mock.
+
+    Revisão Opus: com provider real e o breaker da autoria aberto, NÃO cair no
+    template (o professor publicaria "[Exemplo] ..." sem perceber): levanta
+    AuthoringError, que vira 502 "tente de novo"."""
+    if llm.is_real(breaker="authoring"):
+        return False
+    if getattr(llm, "PROVIDER", "mock") == "mock":
+        return True
+    raise AuthoringError("A IA está temporariamente indisponível. Tente de novo em alguns minutos.")
 
 
 def _get(obj, key, default=None):
@@ -503,6 +512,13 @@ _JUDGE_TOOL = _tool(
 
 
 def _seeded_rng(statement):
+    """Sorteio da posição da correta.
+
+    Revisão Opus: semente = enunciado tornaria o gabarito previsível por quem lê o
+    código (o enunciado é público). Só o modo mock é determinístico; com provider
+    real o sorteio é criptográfico."""
+    if getattr(llm, "PROVIDER", "mock") != "mock":
+        return random.SystemRandom()
     return random.Random(int(hashlib.sha256(str(statement).encode("utf-8")).hexdigest()[:15], 16))
 
 
@@ -888,8 +904,14 @@ def translate_package(package):
             translated = data["blocks"]
         sections[s["id"]] = {"heading": str(heads[s["id"]]).strip(), "blocks": translated}
     qs = {}
+    total_q = len(package.get("questions") or [])
     for q in meta["questions"]:
-        if isinstance(q, dict) and isinstance(q.get("index"), int):
+        # Revisão Opus: ignora índice fora do pacote ou item sem as 4 letras
+        # (antes virava KeyError → 500).
+        alts = q.get("alternatives") if isinstance(q, dict) else None
+        if (isinstance(q, dict) and isinstance(q.get("index"), int) and 0 <= q["index"] < total_q
+                and q.get("statement") and isinstance(alts, dict)
+                and all(alts.get(k) for k in ova_schema.LETTERS)):
             qs[str(q["index"])] = {
                 "statement": str(q["statement"]).strip(),
                 "alternatives": {k: str(q["alternatives"][k]).strip() for k in ova_schema.LETTERS}}

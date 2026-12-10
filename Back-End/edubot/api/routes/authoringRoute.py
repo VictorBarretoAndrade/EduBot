@@ -1,3 +1,4 @@
+import logging
 # Autoria de OVAs por IA (CONTRATO.md §4): o professor cria um rascunho a partir
 # do plano de aula, a IA gera esboço/seções/questões/mídias, o professor revisa e
 # publica. Tudo sob /authoring/*, só para tutor/admin.
@@ -53,7 +54,8 @@ def _handle_api_error(err):
 
 
 def staff_only(view):
-    """require_auth + papel de gestão (tutor/admin): aluno recebe 403."""
+    """
+import loggingrequire_auth + papel de gestão (tutor/admin): aluno recebe 403."""
     @wraps(view)
     @require_auth
     def wrapper(*args, **kwargs):
@@ -97,6 +99,11 @@ def _generate(fn, *args):
         raise _ApiError(502, str(err) or "Falha na geração.")
     except NotImplementedError:
         raise _ApiError(501, "Geração ainda não disponível.")
+    except (KeyError, TypeError, ValueError, IndexError) as err:
+        # Saída da LLM num formato inesperado que escapou da validação: 502 (tente
+        # de novo), não 500.
+        logging.getLogger(__name__).exception("Falha inesperada no gerador: %s", err)
+        raise _ApiError(502, "A IA devolveu um resultado inesperado. Tente de novo.")
 
 
 def _resolve_course(subject_id, course_id_param):
@@ -150,9 +157,17 @@ def _pkg(draft):
 
 
 def _save(draft, pkg):
+    # Revisão Opus: UPDATE condicional (só o pacote, só se ainda for rascunho).
+    # Um save() completo regravaria status/published_ova_id lidos ANTES de uma
+    # publicação concorrente e reabriria o rascunho já publicado.
+    now = _now()
+    changed = (OvaDraft.update(package_json=pkg, updated_at=now)
+               .where((OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho"))
+               .execute())
+    if not changed:
+        raise _ApiError(409, "O rascunho não está mais em edição (publicado ou descartado).")
     draft.package_json = pkg
-    draft.updated_at = _now()
-    draft.save()
+    draft.updated_at = now
     return jsonify(draft_to_dict(draft))
 
 
@@ -545,8 +560,10 @@ def publish(draft_id):
                                  or not 0 <= gate <= 100):
             raise _ApiError(422, "Dados inválidos", ["quiz_gate_perc: inteiro de 0 a 100"])
         pkg["quiz_gate_perc"] = gate
+        # Só em memória: publish_draft usa este pacote DENTRO da transação que
+        # reserva o rascunho. Gravar aqui (save completo) desfaria uma publicação
+        # concorrente e duplicaria o OVA (revisão Opus).
         draft.package_json = pkg
-        draft.save()
     try:
         ova_id = publish_draft(draft, g.student)
     except ValueError as err:
