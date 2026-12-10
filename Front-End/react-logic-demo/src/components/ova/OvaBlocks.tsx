@@ -1,0 +1,151 @@
+/*
+Renderização unificada dos blocos de conteúdo de um OVA (legados e gerados por IA).
+Garante acessibilidade (ícone + rótulo textual nos destaques, nunca apenas cor;
+região de código navegável por teclado; fórmulas com aria-label descritivo).
+*/
+import { AlertTriangle, BookOpenText, Info, Lightbulb } from "lucide-react";
+import { useT } from "../../i18n";
+import { CalloutVariant, OvaBlock } from "../../services/ovaContent";
+import { Accordion } from "./Accordion";
+import { Carousel } from "./Carousel";
+
+export interface OvaBlockViewProps {
+  block: OvaBlock;
+  onInteract?: (label: string) => void;
+}
+
+interface CalloutStyle {
+  icon: typeof Info;
+  boxClass: string;
+  headerClass: string;
+}
+
+const CALLOUT_STYLES: Record<CalloutVariant, CalloutStyle> = {
+  atencao: {
+    icon: AlertTriangle,
+    boxClass: "border-amber-300 bg-amber-50 text-amber-950",
+    headerClass: "text-amber-900"
+  },
+  exemplo: {
+    icon: BookOpenText,
+    boxClass: "border-indigo-200 bg-indigo-50/70 text-slate-800",
+    headerClass: "text-indigo-900"
+  },
+  dica: {
+    icon: Lightbulb,
+    boxClass: "border-emerald-200 bg-emerald-50/70 text-slate-800",
+    headerClass: "text-emerald-900"
+  },
+  nota: {
+    icon: Info,
+    boxClass: "border-slate-300 bg-slate-50 text-slate-800",
+    headerClass: "text-slate-800"
+  }
+};
+
+const noop = (_label: string) => {
+  /* sem callback de interação (ex.: modo pré-visualização) */
+};
+
+export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
+  const t = useT();
+
+  switch (block.kind) {
+    case "paragraph":
+      return <p className="leading-relaxed text-slate-700">{block.text}</p>;
+
+    case "image":
+      return (
+        <img
+          src={block.src}
+          alt={block.alt ?? ""}
+          loading="lazy"
+          className="mx-auto max-h-[420px] w-full rounded-[8px] object-contain"
+        />
+      );
+
+    case "carousel":
+      return <Carousel items={block.items} onInteract={onInteract ?? noop} />;
+
+    case "accordion":
+      return <Accordion items={block.items} onInteract={onInteract ?? noop} />;
+
+    case "list": {
+      const ListTag = block.ordered ? "ol" : "ul";
+      return (
+        <ListTag
+          className={`${
+            block.ordered ? "list-decimal" : "list-disc"
+          } space-y-2 pl-6 leading-relaxed text-slate-700`}
+        >
+          {block.items.map((item, idx) => (
+            <li key={idx}>{item}</li>
+          ))}
+        </ListTag>
+      );
+    }
+
+    case "callout": {
+      const style = CALLOUT_STYLES[block.variant] ?? CALLOUT_STYLES.nota;
+      const Icon = style.icon;
+      const variantLabel =
+        block.variant === "atencao"
+          ? t("Atenção", "Warning")
+          : block.variant === "exemplo"
+            ? t("Exemplo", "Example")
+            : block.variant === "dica"
+              ? t("Dica", "Tip")
+              : t("Nota", "Note");
+      return (
+        <aside
+          aria-label={block.title ? `${variantLabel}: ${block.title}` : variantLabel}
+          className={`rounded-[8px] border border-l-4 p-5 ${style.boxClass}`}
+        >
+          <div className={`mb-2 flex flex-wrap items-center gap-2 text-sm font-bold ${style.headerClass}`}>
+            <Icon size={18} aria-hidden="true" className="shrink-0" />
+            <span className="uppercase tracking-wide">{variantLabel}</span>
+            {block.title && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-base font-bold normal-case tracking-normal">{block.title}</span>
+              </>
+            )}
+          </div>
+          <p className="leading-relaxed">{block.text}</p>
+        </aside>
+      );
+    }
+
+    case "code":
+      return (
+        <div className="overflow-hidden rounded-[8px] border border-slate-800 bg-slate-900 text-slate-100">
+          {block.language && (
+            <div className="border-b border-slate-800 bg-slate-950/60 px-4 py-1.5 font-mono text-xs text-slate-300">
+              {block.language}
+            </div>
+          )}
+          <pre
+            tabIndex={0}
+            className="overflow-x-auto p-4 font-mono text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <code>{block.text}</code>
+          </pre>
+        </div>
+      );
+
+    case "formula":
+      return (
+        <div className="overflow-x-auto rounded-[8px] border border-line bg-slate-50 px-4 py-3 text-center">
+          <code
+            aria-label={t(`Fórmula: ${block.latex}`, `Formula: ${block.latex}`)}
+            className="font-mono text-base text-ink"
+          >
+            {block.latex}
+          </code>
+        </div>
+      );
+
+    default:
+      return null;
+  }
+};

@@ -140,6 +140,7 @@ export interface OvaState {
   ova_id: number;
   ova_name: string;
   link: string;
+  content_source?: "html" | "db" | null;
   // Plano 6: matéria do módulo (modelo Canvas: matéria → módulos). Opcionais:
   // backend antigo não envia e o front agrupa tudo numa matéria só.
   subject_id?: number;
