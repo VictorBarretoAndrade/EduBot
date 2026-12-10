@@ -2236,3 +2236,26 @@ outcome* em EN, home do professor = **Minha turma**, conteúdo real para Cálcul
   e sai da URL, para o demo não reabrir sozinho depois de um "Sair".
 - Página gerada por `design/relevo/gerador/build_home.py` (edite o script, não o HTML).
 - Deploy: o React mudou, então o build precisa de `FORCE_REACT_BUILD=1`.
+
+## Plano de geração de OVAs com IA a partir do plano de aula — 10/12/2026
+
+- Novo [`PLANO_GERACAO_OVAS.md`](PLANO_GERACAO_OVAS.md): o professor ou coordenador gera um OVA **da
+  matéria** a partir do plano de aula (formato MSEP), revisa e publica. Só plano; nenhum código mudou.
+- **Decisão de produto:** a regra "o agente é curador do acervo, nunca autor"
+  (`ARQUITETURA_EDUBOT.md:472-475`) **continua valendo para o aluno**. A autoria por IA é nova, fica
+  restrita ao staff e **sempre passa por revisão humana** antes de publicar.
+- **Decisões de arquitetura:**
+  - a IA gera o JSON do `OvaContent` (o modelo que o leitor nativo já usa), e não HTML;
+  - o rascunho fica em `ova_draft`, fora das tabelas vivas, e o aluno nunca o vê;
+  - o conteúdo publicado vai para `ova_content`, com versão e ids de seção estáveis;
+  - a geração é por etapas, conduzida pelo front (sem fila no MVP);
+  - a saída é estruturada por tool-use forçado e passa por um validador;
+  - a autoria tem orçamento e circuit breaker próprios, para não derrubar a IA dos alunos.
+- **Orquestração:**
+  - mapa em 5 frentes paralelas: 3 pedidos ao Gemini (Neon/Hydrogen `medium`, ~130 k tokens da cota do
+    Google), 1 `explorador` e 1 pesquisa web (Claude);
+  - segunda opinião do Gemini 4 Carbon `high` sobre o plano (82 k tokens): 16 achados, 15 aceitos depois
+    de conferidos no código e 1 descartado (`TABLE_SCHEMA=DATABASE()`, que quebraria o padrão das
+    migrations).
+- **Pendente:** decisões D1–D6 do plano (§9) e a confirmação dos campos do plano de ensino MSEP com a
+  coordenação do CIMATEC.
