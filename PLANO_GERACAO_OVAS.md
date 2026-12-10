@@ -408,6 +408,18 @@ depois.
 para lotes mecânicos em worktree própria; Neon para rascunhos e varreduras) · 👤 Victor.
 **Esforço:** P (até meio dia) · M (1–2 dias) · G (3+ dias).
 
+### Andamento (10/12/2026, branch `feat/geracao-ova-ia`)
+
+| Fase | Estado |
+|---|---|
+| 0 — Contratos | ✅ `docs/geracao-ova/CONTRATO.md`, `services/ova_schema.py`, esqueleto do gerador |
+| 1 — OVA lido do banco | ✅ L1, L1b (Sonnet) e L2 (Gemini Carbon): `migration_027`, `ova_content`, `GET /ova/<id>/content`, leitor com blocos novos e pré-visualização |
+| 2 — Gerador | ✅ L3–L5 (Sonnet): `llm.py` (`tool_choice`, `timeout`, breaker por nome), `authoring.py` (mock determinístico + LLM real), `content_search.py` (YouTube/Wikipedia/Crossref), rotas `/authoring/*`, orçamento separado. Teste de ponta a ponta em mock |
+| 3 — Tela do professor | ✅ L7–L8 (Gemini Carbon): `#/criar-ova` em 4 passos, validada no navegador em mock (plano → publicado) |
+| 3 — QA Playwright (L10) | ⏳ falta o script automatizado; o fluxo foi testado à mão no navegador |
+| 4 e 5 | ⏳ não iniciadas |
+| **Pendente antes de produção** | rodar com a **LLM real** (Bedrock) e medir custo/tempo por OVA; aplicar `migration_027` no MySQL; `EDUBOT_YOUTUBE_API_KEY` para vídeos |
+
 ### Fase 0 — Decisões e contratos (P)
 
 | # | Tarefa | Quem |

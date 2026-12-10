@@ -2259,3 +2259,41 @@ outcome* em EN, home do professor = **Minha turma**, conteúdo real para Cálcul
     migrations).
 - **Pendente:** decisões D1–D6 do plano (§9) e a confirmação dos campos do plano de ensino MSEP com a
   coordenação do CIMATEC.
+
+## Geração de OVAs com IA — Fases 0 a 3 implementadas (10/12/2026, branch `feat/geracao-ova-ia`)
+
+- **Decisões do Victor:**
+  - o professor publica direto;
+  - 1 aula = 1 OVA;
+  - modelo forte no esboço e no conteúdo, barato na tradução;
+  - custo fora da prioridade por agora (teto próprio da autoria de US$ 20/dia, separado do teto dos alunos);
+  - sem aviso de IA no OVA;
+  - checkbox de direito de uso;
+  - **a IA busca conteúdo real** (vídeos, links, leituras), além de gerar resumo e questões.
+- **Orquestração** (`METODO_ORQUESTRACAO.md`): o contrato foi fixado antes dos lotes (`docs/geracao-ova/CONTRATO.md`,
+  `services/ova_schema.py`, esqueleto de `agent/authoring.py`). Depois, 4 lotes em paralelo, cada um numa
+  worktree própria:
+  - A, dados/publicação/rotas: Sonnet, 25 testes;
+  - B, gerador/busca/`llm.py`: Sonnet, 32 testes;
+  - C, leitor: Gemini 4 Carbon `high`, 144 k tokens;
+  - D, tela do professor: Gemini 4 Carbon `high`, 269 k tokens, ~3.800 linhas.
+
+  O orquestrador integrou os lotes com cherry-pick e `git apply`, rodou o pytest e o `tsc` como portão e
+  escreveu o teste de ponta a ponta em mock.
+- **Ajustes do orquestrador na integração:**
+  - o módulo publicado entra **depois** dos OVAs antigos da matéria (`COALESCE(position, ova_id)`); o
+    contrato mandava pôr os de posição nula no fim, o que punha o novo antes dos antigos;
+  - o destaque não repete o título igual à variante;
+  - a prévia do professor usa o mesmo `OvaBlockView` do aluno.
+- **Verificado:**
+  - 424 testes passando (366 antes) e `tsc` limpo;
+  - no navegador (Flask em SQLite e Vite, modo mock): professor cria plano → esboço → aprova → seções,
+    questões e mídias → EN → publica; o aluno abre o módulo e vê listas, destaques e fórmula vindos do
+    banco, sem erros no console.
+- **Pendente:**
+  - rodar com a **LLM real** e medir custo e tempo por OVA;
+  - aplicar `migration_027` nos volumes MySQL existentes;
+  - `EDUBOT_YOUTUBE_API_KEY` para a busca de vídeos;
+  - script Playwright do fluxo (L10; falta instalar o Playwright);
+  - o plano da aula fica travado depois de criar o rascunho (não há `PUT` do plano);
+  - Fases 4 e 5.
