@@ -30,6 +30,7 @@ import {
   updateDraftSection
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
+import { OvaBlockView } from "../ova/OvaBlocks";
 
 interface ContentStepProps {
   draft: Draft;
@@ -331,111 +332,6 @@ export const ContentStep = ({
         return t("Dica", "Tip");
       case "nota":
         return t("Nota", "Note");
-    }
-  };
-
-  const renderBlockReadOnly = (block: AuthoringBlock, idx: number) => {
-    switch (block.kind) {
-      case "paragraph":
-        return (
-          <p key={idx} className="text-sm leading-relaxed text-slate-700">
-            {block.text}
-          </p>
-        );
-      case "list":
-        return block.ordered ? (
-          <ol key={idx} className="list-decimal space-y-1 pl-6 text-sm text-slate-700">
-            {block.items.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ol>
-        ) : (
-          <ul key={idx} className="list-disc space-y-1 pl-6 text-sm text-slate-700">
-            {block.items.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        );
-      case "callout":
-        return (
-          <div
-            key={idx}
-            className="rounded-[8px] border border-indigo-200 bg-indigo-50/60 p-3.5 text-sm text-slate-800"
-          >
-            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-900">
-              <Info size={14} aria-hidden="true" />
-              <span>{calloutLabel(block.variant)}</span>
-              {block.title && <span>· {block.title}</span>}
-            </div>
-            <p className="mt-1">{block.text}</p>
-          </div>
-        );
-      case "code":
-        return (
-          <div key={idx} className="overflow-hidden rounded-[8px] border border-slate-800 bg-slate-900">
-            {block.language && (
-              <div className="border-b border-slate-800 px-3 py-1 font-mono text-xs text-slate-400">
-                {block.language}
-              </div>
-            )}
-            <pre className="overflow-x-auto p-3.5 font-mono text-xs text-slate-100">
-              <code>{block.text}</code>
-            </pre>
-          </div>
-        );
-      case "formula":
-        return (
-          <div
-            key={idx}
-            className="rounded-[8px] border border-line bg-slate-50 p-3 font-mono text-sm text-ink"
-          >
-            <span className="mr-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs font-bold">
-              LaTeX
-            </span>
-            {block.latex}
-          </div>
-        );
-      case "image":
-        return (
-          <figure key={idx} className="rounded-[8px] border border-line bg-slate-50 p-3">
-            <img
-              src={block.src}
-              alt={block.alt ?? ""}
-              className="max-h-60 rounded object-contain"
-            />
-            <figcaption className="mt-1.5 text-xs text-muted">
-              {block.alt || block.src}
-            </figcaption>
-          </figure>
-        );
-      case "carousel":
-        return (
-          <div key={idx} className="space-y-2 rounded-[8px] border border-line bg-slate-50 p-3">
-            <div className="text-xs font-bold uppercase text-muted">
-              {t("Carrossel", "Carousel")}
-            </div>
-            {block.items.map((slide, i) => (
-              <div key={i} className="rounded border border-line bg-white p-2.5 text-sm">
-                {slide.title && <div className="font-bold text-ink">{slide.title}</div>}
-                <p className="text-slate-700">{slide.text}</p>
-              </div>
-            ))}
-          </div>
-        );
-      case "accordion":
-        return (
-          <div key={idx} className="space-y-2 rounded-[8px] border border-line bg-slate-50 p-3">
-            <div className="text-xs font-bold uppercase text-muted">
-              {t("Acordeão", "Accordion")}
-            </div>
-            {block.items.map((item, i) => (
-              <div key={i} className="rounded border border-line bg-white p-2.5 text-sm">
-                <div className="font-bold text-ink">{item.title}</div>
-                <p className="mt-1 text-slate-700">{item.body}</p>
-              </div>
-            ))}
-          </div>
-        );
     }
   };
 
@@ -848,7 +744,10 @@ export const ContentStep = ({
                 </div>
               ) : (
                 <div className="mt-4 space-y-3">
-                  {blocks.map((block, bIdx) => renderBlockReadOnly(block, bIdx))}
+                  {/* Mesmo renderizador do leitor do aluno: a prévia fica igual ao que ele verá. */}
+                  {blocks.map((block, bIdx) => (
+                    <OvaBlockView key={bIdx} block={block} />
+                  ))}
                 </div>
               )}
             </div>
