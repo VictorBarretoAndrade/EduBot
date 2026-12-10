@@ -141,7 +141,11 @@ def _structured(etapa, secao, system, user, tool, validator, model, max_tokens=S
         except AuthoringError as err:
             last = str(err)
             continue
-        errors = validator(data)
+        try:
+            errors = validator(data)
+        except (TypeError, KeyError, ValueError, AttributeError) as err:
+            # Formato inesperado que o validador não previu: conta como saída inválida.
+            errors = [f"formato inesperado ({type(err).__name__})"]
         if not errors:
             return data
         last = "\n".join(errors[:12])
@@ -293,11 +297,15 @@ def _build_outline(raw, plan, subject):
             continue
         ref = f"c{len(comps) + 1}"
         eid = c.get("existing_id")
+        if isinstance(eid, bool):
+            eid = None  # True/False não é id de competência
         try:
             eid = int(eid) if eid not in (None, "", 0) else None
         except (TypeError, ValueError):
             eid = None
         if eid is not None:
+            if any(x.get("existing_id") == eid for x in comps):
+                continue  # mesma competência existente repetida: mescla (descarta a repetição)
             if eid not in desc:
                 errors.append(f"competencies[{i}].existing_id {eid} não pertence à matéria")
                 continue
@@ -747,8 +755,9 @@ def suggest_media(plan, outline, lang="pt"):
         if mock:
             chosen = results[:2]
         else:
-            listing = "\n".join(f"[{i}] ({r['kind']}) {r['title']} — {r.get('snippet', '')[:160]}"
-                                for i, r in enumerate(results))
+            listing = _clean_material("\n".join(
+                f"[{i}] ({r['kind']}) {r['title']} — {r.get('snippet', '')[:160]}"
+                for i, r in enumerate(results)))
             try:
                 data = _structured(
                     "midia_escolha", sec["id"], _SYSTEM_BASE,
@@ -796,6 +805,12 @@ def _mock_block_en(block):
     return b
 
 
+def _accepted_questions(package):
+    """[(índice original, questão)] das questões aceitas (accepted default True)."""
+    return [(i, q) for i, q in enumerate(package.get("questions") or [])
+            if isinstance(q, dict) and q.get("accepted", True)]
+
+
 def _new_comps(package):
     return [c for c in package["outline"]["competencies"] if c.get("new")]
 
@@ -808,7 +823,7 @@ def _mock_translate(package):
         sections[s["id"]] = {"heading": _en(s["heading"]),
                              "blocks": [_mock_block_en(b) for b in (body or {}).get("blocks") or []]}
     qs = {}
-    for i, q in enumerate(package.get("questions") or []):
+    for i, q in _accepted_questions(package):
         alts = ova_schema.alternatives_list(q.get("alternatives")) or []
         qs[str(i)] = {"statement": _en(q.get("statement")),
                       "alternatives": {ova_schema.LETTERS[j]: _en(a) for j, a in enumerate(alts[:4])}}
@@ -817,7 +832,25 @@ def _mock_translate(package):
             "sections": sections, "questions": qs}
 
 
-_BLOCK_ANY = {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]}
+# Com tool_choice forçado o modelo só preenche o que o schema declara: aqui vão
+# TODAS as propriedades dos blocos do contrato (CONTRATO.md §2), senão ele omite o conteúdo.
+_BLOCK_ANY = {"type": "object", "properties": {
+    "kind": {"type": "string"},
+    "text": {"type": "string"},
+    "items": {"type": "array", "description": "list: textos; carousel/accordion: objetos",
+              "items": {"anyOf": [
+                  {"type": "string"},
+                  {"type": "object", "properties": {
+                      "title": {"type": "string"}, "image": {"type": "string"},
+                      "text": {"type": "string"}, "body": {"type": "string"}}}]}},
+    "ordered": {"type": "boolean"},
+    "variant": {"type": "string"},
+    "title": {"type": "string"},
+    "language": {"type": "string"},
+    "latex": {"type": "string"},
+    "src": {"type": "string"},
+    "alt": {"type": "string"},
+}, "required": ["kind"]}
 _META_TOOL = _tool(
     "registrar_traducao_meta", "Registra a tradução do título, introdução, competências, cabeçalhos e questões.",
     {"title": {"type": "string"}, "intro": {"type": "string"},
@@ -840,8 +873,9 @@ def _meta_errors(data, package):
     errors = []
     if not str(data.get("title") or "").strip():
         errors.append("title: obrigatório")
-    qs = {q.get("index"): q for q in data.get("questions") or [] if isinstance(q, dict)}
-    for i, _q in enumerate(package.get("questions") or []):
+    qs = {q.get("index"): q for q in data.get("questions") or []
+          if isinstance(q, dict) and type(q.get("index")) is int}
+    for i, _q in _accepted_questions(package):
         q = qs.get(i)
         alts = (q or {}).get("alternatives")
         if not q or not str(q.get("statement") or "").strip():
@@ -883,12 +917,12 @@ def translate_package(package):
         "questions": [{"index": i, "statement": q.get("statement"),
                        "alternatives": dict(zip(ova_schema.LETTERS,
                                                 ova_schema.alternatives_list(q.get("alternatives")) or []))}
-                      for i, q in enumerate(package.get("questions") or [])],
+                      for i, q in _accepted_questions(package)],
     }
     meta = _structured(
         "traducao", "meta", system,
         "Traduza todos os textos deste JSON e chame a ferramenta com a mesma estrutura:\n"
-        "<<<MATERIAL>>>\n" + json.dumps(meta_in, ensure_ascii=False) + "\n<<<FIM_MATERIAL>>>",
+        "<<<MATERIAL>>>\n" + _clean_material(json.dumps(meta_in, ensure_ascii=False)) + "\n<<<FIM_MATERIAL>>>",
         _META_TOOL, lambda d: _meta_errors(d, package), fast, 6000)
     heads = {h["id"]: h["heading"] for h in meta["headings"] if isinstance(h, dict) and h.get("heading")}
     sections = {}
@@ -899,17 +933,17 @@ def translate_package(package):
             data = _structured(
                 "traducao", s["id"], system,
                 "Traduza os textos dos blocos abaixo (mantenha 'kind' e a estrutura; não traduza código nem LaTeX):\n"
-                "<<<MATERIAL>>>\n" + json.dumps(original, ensure_ascii=False) + "\n<<<FIM_MATERIAL>>>",
+                "<<<MATERIAL>>>\n" + _clean_material(json.dumps(original, ensure_ascii=False)) + "\n<<<FIM_MATERIAL>>>",
                 _BLOCKS_TOOL, lambda d, o=original: _blocks_en_errors(d, o), fast, SECTION_MAX_TOKENS)
             translated = data["blocks"]
         sections[s["id"]] = {"heading": str(heads[s["id"]]).strip(), "blocks": translated}
     qs = {}
-    total_q = len(package.get("questions") or [])
+    accepted_idx = {i for i, _q in _accepted_questions(package)}
     for q in meta["questions"]:
         # Revisão Opus: ignora índice fora do pacote ou item sem as 4 letras
         # (antes virava KeyError → 500).
         alts = q.get("alternatives") if isinstance(q, dict) else None
-        if (isinstance(q, dict) and isinstance(q.get("index"), int) and 0 <= q["index"] < total_q
+        if (isinstance(q, dict) and type(q.get("index")) is int and q["index"] in accepted_idx
                 and q.get("statement") and isinstance(alts, dict)
                 and all(alts.get(k) for k in ova_schema.LETTERS)):
             qs[str(q["index"])] = {

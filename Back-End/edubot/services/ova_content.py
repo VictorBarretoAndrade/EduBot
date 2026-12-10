@@ -5,6 +5,7 @@ e é idempotente (duplo clique devolve o mesmo ova_id sem duplicar nada).
 """
 import copy
 import datetime
+from urllib.parse import urlparse
 
 from peewee import fn
 
@@ -60,8 +61,21 @@ def draft_to_dict(draft, include_package=True):
     return data
 
 
+def _host(url):
+    """Hostname em minúsculas (ou "" se a URL não tiver/for inválida)."""
+    try:
+        return (urlparse(str(url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _host_is(url, domains):
+    host = _host(url)
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
 def _is_youtube(url):
-    return any(host in (url or "").lower() for host in _YOUTUBE_HOSTS)
+    return _host_is(url, _YOUTUBE_HOSTS)
 
 
 def _media_resource_kinds(kind, url):
@@ -69,7 +83,7 @@ def _media_resource_kinds(kind, url):
     if kind == "video":
         return "video", ("youtube" if _is_youtube(url) else "link")
     if kind == "podcast":
-        return "podcast", ("spotify" if "spotify" in (url or "").lower() else "link")
+        return "podcast", ("spotify" if _host_is(url, ("spotify.com", "spoti.fi")) else "link")
     return "texto", "link"  # link e leitura
 
 
@@ -171,7 +185,7 @@ def publish_draft(draft, author):
             Questions.create(
                 statement=q["statement"],
                 statement_en=en_q.get("statement") or None,
-                alternatives=q["alternatives"],
+                alternatives={"alternatives": ova_schema.alternatives_list(q["alternatives"])},
                 alternatives_en=_en_alternatives(en_q),
                 answer=q["answer"],
                 difficulty=q["difficulty"],

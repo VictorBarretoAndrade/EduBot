@@ -82,7 +82,9 @@ def spent_today_usd(day=None, trigger_type=None, exclude_trigger_type=None):
     if trigger_type is not None:
         cond = cond & (AgentDecisions.trigger_type == trigger_type)
     if exclude_trigger_type is not None:
-        cond = cond & (AgentDecisions.trigger_type != exclude_trigger_type)
+        # trigger_type nulo também conta (em SQL, NULL != x não é verdadeiro).
+        cond = cond & ((AgentDecisions.trigger_type != exclude_trigger_type) |
+                       AgentDecisions.trigger_type.is_null())
     total = 0.0
     for d in (AgentDecisions
               .select(AgentDecisions.model_id, AgentDecisions.input_tokens,
@@ -105,7 +107,11 @@ def budget_exceeded(daily_budget_usd=None):
 def authoring_budget_exceeded(daily_budget_usd=None):
     """True se o custo da autoria de OVAs hoje atingiu EDUBOT_AUTHORING_DAILY_BUDGET_USD."""
     if daily_budget_usd is None:
-        daily_budget_usd = float(os.environ.get("EDUBOT_AUTHORING_DAILY_BUDGET_USD", "20.00"))
+        # Vazia ou inválida cai no padrão (20.00), em vez de derrubar a geração.
+        try:
+            daily_budget_usd = float(os.environ.get("EDUBOT_AUTHORING_DAILY_BUDGET_USD") or "20.00")
+        except ValueError:
+            daily_budget_usd = 20.00
     if daily_budget_usd <= 0:
         return False
     return spent_today_usd(trigger_type="authoring") >= daily_budget_usd

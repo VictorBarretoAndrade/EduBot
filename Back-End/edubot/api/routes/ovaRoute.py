@@ -1,7 +1,7 @@
 
 
 # Import necessary libraries
-from flask import Blueprint, request
+from flask import Blueprint, g, request
 from flask_cors import cross_origin
 from peewee import PeeweeException, fn # ORM library
 import json
@@ -11,7 +11,7 @@ from collections import defaultdict
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.subjects import Subjects
 from edubot.data.models.ovas import OVAs
-from edubot.api.auth import require_auth
+from edubot.api.auth import is_staff, require_auth
 from edubot.api.http import get_lang
 from edubot.services.ova_content import get_content
 
@@ -91,6 +91,17 @@ def show_subject_OVAs(subject_id):
 @require_auth
 def show_ova_content(ova_id):
     try:
+        # Só quem é do curso da matéria do OVA (staff é liberado). Mesmo 404 de
+        # "sem conteúdo" para não revelar a existência do OVA.
+        if not is_staff(g.student):
+            ova = OVAs.get_or_none(OVAs.ova_id == ova_id)
+            course_id = g.student.__data__.get("course_id")
+            in_course = (ova is not None and course_id is not None and
+                         Offerings.select().where(
+                             (Offerings.course_id == course_id) &
+                             (Offerings.subject_id == ova.__data__["subject_id"])).exists())
+            if not in_course:
+                return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
         content = get_content(ova_id, get_lang())
     except PeeweeException as err:
         return json.dumps({"Error": f"{err}"}), 500

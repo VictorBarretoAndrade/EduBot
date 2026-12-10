@@ -183,7 +183,7 @@ def catalog_ovas():
         subject_id = _int_arg("subject_id")
         if subject_id is not None:
             query = query.where(OVAs.subject_id == subject_id)
-        rows = list(query.order_by(OVAs.ova_id).dicts())
+        rows = list(query.order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
     except PeeweeException as err:
         return json.dumps({"error": f"{err}", "status": 500}), 500

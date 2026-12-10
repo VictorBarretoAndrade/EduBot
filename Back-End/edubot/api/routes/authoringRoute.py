@@ -10,6 +10,7 @@ import datetime
 import time
 from collections import defaultdict, deque
 from functools import wraps
+from urllib.parse import urlparse
 
 from flask import Blueprint, g, jsonify, request
 from flask_cors import cross_origin
@@ -29,6 +30,7 @@ app_authoring = Blueprint("authoring", __name__)
 
 MAX_TOPICS = 10
 MAX_SOURCE_CHARS = 200_000
+MAX_URL_CHARS = 2000
 
 # Rate limit simples em memória das chamadas de geração (por autor).
 GEN_LIMIT = 30
@@ -55,7 +57,7 @@ def _handle_api_error(err):
 
 def staff_only(view):
     """
-import loggingrequire_auth + papel de gestão (tutor/admin): aluno recebe 403."""
+    require_auth + papel de gestão (tutor/admin): aluno recebe 403."""
     @wraps(view)
     @require_auth
     def wrapper(*args, **kwargs):
@@ -113,6 +115,16 @@ def _resolve_course(subject_id, course_id_param):
         if isinstance(course_id_param, bool) or not isinstance(course_id_param, int):
             raise _ApiError(400, "course_id inválido")
         course_id = course_id_param
+    elif _is_admin():
+        # Admin sem course_id no corpo: usa o próprio curso se ele oferece a
+        # matéria; senão a primeira oferta válida da matéria.
+        own_ok = course_id is not None and Offerings.select().where(
+            (Offerings.course_id == course_id) & (Offerings.subject_id == subject_id)).exists()
+        if not own_ok:
+            first = (Offerings.select(Offerings.course_id)
+                     .where(Offerings.subject_id == subject_id)
+                     .order_by(Offerings.offering_id).first())
+            course_id = first.__data__["course_id"] if first is not None else None
     in_scope = (course_id is not None and
                 Offerings.select().where((Offerings.course_id == course_id) &
                                          (Offerings.subject_id == subject_id)).exists())
@@ -171,6 +183,32 @@ def _save(draft, pkg):
     return jsonify(draft_to_dict(draft))
 
 
+def _reload_editable(draft):
+    """Recarrega o rascunho DEPOIS de uma geração demorada.
+
+    A LLM pode levar minutos; nesse tempo o professor pode ter editado ou publicado.
+    Devolve o rascunho fresco (para mesclar só a fatia gerada) ou 409 se ele já não
+    estiver em edição."""
+    fresh = OvaDraft.get_or_none(OvaDraft.draft_id == draft.draft_id)
+    if fresh is None or fresh.status != "rascunho":
+        raise _ApiError(409, "O rascunho não está mais em edição (publicado ou descartado).")
+    return fresh
+
+
+def _hydrate_descriptions(outline, subject_id):
+    """Preenche `description` das competências existing_id a partir do banco."""
+    ids = [c["existing_id"] for c in outline.get("competencies") or []
+           if isinstance(c, dict) and c.get("existing_id")]
+    if not ids:
+        return outline
+    desc = {c.competency_id: c.competency_description for c in Competencies.select().where(
+        (Competencies.competency_id.in_(ids)) & (Competencies.subject_id == subject_id))}
+    for c in outline["competencies"]:
+        if isinstance(c, dict) and c.get("existing_id") in desc:
+            c["description"] = desc[c["existing_id"]]
+    return outline
+
+
 def _mark_en_stale(pkg):
     if isinstance(pkg.get("en"), dict):
         pkg["en"]["status"] = "desatualizado"
@@ -207,6 +245,18 @@ def _plan_errors(plan, source_text):
     if (not isinstance(topics, list) or not 1 <= len(topics) <= MAX_TOPICS
             or not all(isinstance(t, str) and t.strip() for t in topics)):
         errors.append(f"plan.topics: lista com 1 a {MAX_TOPICS} tópicos")
+    for key in ("capacities", "socioemotional"):
+        value = plan.get(key)
+        if value is not None and (not isinstance(value, list)
+                                  or not all(isinstance(t, str) for t in value)):
+            errors.append(f"plan.{key}: lista de textos")
+    for key in ("strategy", "objective", "assessment", "instructions"):
+        value = plan.get(key)
+        if value is not None and not isinstance(value, str):
+            errors.append(f"plan.{key}: precisa ser texto")
+    hours = plan.get("workload_hours")
+    if hours is not None and (isinstance(hours, bool) or not isinstance(hours, (int, float))):
+        errors.append("plan.workload_hours: precisa ser número")
     if source_text is not None:
         if not isinstance(source_text, str):
             errors.append("source_text: precisa ser texto")
@@ -234,9 +284,18 @@ def list_subjects():
     query = (Offerings.select(Offerings.course_id, Subjects)
              .join(Subjects, on=(Offerings.subject_id == Subjects.subject_id))
              .order_by(Subjects.subject_id))
-    if not _is_admin():
-        query = query.where(Offerings.course_id == _own_course_id())
+    own = _own_course_id()
+    if not _is_admin() or own is not None:
+        query = query.where(Offerings.course_id == own)
     offerings = list(query)
+    if _is_admin() and own is None:
+        # Admin sem curso vê todas as ofertas, sem repetir a matéria.
+        seen, unique = set(), []
+        for o in offerings:
+            if o.subject_id.subject_id not in seen:
+                seen.add(o.subject_id.subject_id)
+                unique.append(o)
+        offerings = unique
     subject_ids = {o.subject_id.subject_id for o in offerings}
     comps = defaultdict(list)
     for c in (Competencies.select().where(Competencies.subject_id.in_(list(subject_ids)))
@@ -344,12 +403,19 @@ def update_outline(draft_id):
     if not errors:
         valid_ids = {c.competency_id for c in Competencies.select(Competencies.competency_id).where(
             Competencies.subject_id == draft.__data__["subject_id"])}
+        seen_existing = set()
         for i, comp in enumerate(outline["competencies"]):
             existing = comp.get("existing_id")
-            if existing and (isinstance(existing, bool) or existing not in valid_ids):
+            if existing is None:
+                continue
+            if isinstance(existing, bool) or not isinstance(existing, int) or existing not in valid_ids:
                 errors.append(f"outline.competencies[{i}].existing_id: não é competência da matéria")
+            elif existing in seen_existing:
+                errors.append(f"outline.competencies[{i}].existing_id: competência repetida no esboço")
+            seen_existing.add(existing)
     if errors:
         raise _ApiError(422, "Esboço inválido", errors)
+    _hydrate_descriptions(outline, draft.__data__["subject_id"])
     pkg = _pkg(draft)
     pkg["outline"] = outline
     pkg["outline_approved"] = body.get("approve") is True
@@ -373,6 +439,12 @@ def generate_section(draft_id, sid):
     errors = ova_schema.validate_blocks((result or {}).get("blocks"), f"seção {sid}")
     if errors:
         raise _ApiError(502, "A IA devolveu blocos inválidos", errors)
+    # Mescla só esta seção sobre o rascunho ATUAL (não o lido antes da geração).
+    draft = _reload_editable(draft)
+    pkg = _pkg(draft)
+    outline = _need_outline(pkg, approved=True)
+    if sid not in {s["id"] for s in outline["sections"]}:
+        raise _ApiError(409, "O esboço mudou durante a geração; a seção não existe mais.")
     pkg["sections"][sid] = {
         "blocks": result["blocks"],
         "warnings": result.get("warnings") or [],
@@ -410,11 +482,17 @@ def generate_questions(draft_id):
     draft = _load_draft(draft_id, editable=True)
     pkg = _pkg(draft)
     outline = _need_outline(pkg, approved=True)
-    questions = _generate(authoring.generate_questions, draft.plan_json, outline,
+    # O esboço pode trazer competências existentes sem `description` (PUT do cliente).
+    used = _hydrate_descriptions(copy.deepcopy(outline), draft.__data__["subject_id"])
+    questions = _generate(authoring.generate_questions, draft.plan_json, used,
                           pkg["sections"], draft.source_text, get_lang())
-    errors = _question_errors(questions, outline)
+    errors = _question_errors(questions, used)
     if errors:
         raise _ApiError(502, "A IA devolveu questões inválidas", errors)
+    draft = _reload_editable(draft)
+    pkg = _pkg(draft)
+    if _need_outline(pkg, approved=True) != outline:
+        raise _ApiError(409, "O esboço mudou durante a geração; gere as questões de novo.")
     pkg["questions"] = questions
     _mark_en_stale(pkg)
     return _save(draft, pkg)
@@ -431,7 +509,8 @@ def _question_errors(questions, outline):
             continue
         if q.get("accepted", True):
             errors.extend(ova_schema.validate_question(q, f"questions[{i}]"))
-        if q.get("competency_ref") not in refs:
+        ref = q.get("competency_ref")
+        if not isinstance(ref, str) or ref not in refs:
             errors.append(f"questions[{i}].competency_ref: não existe no esboço")
     return errors
 
@@ -464,6 +543,10 @@ def search_media(draft_id):
     errors = _media_errors(found, outline, require_url=True)
     if errors:
         raise _ApiError(502, "A IA devolveu mídias inválidas", errors)
+    draft = _reload_editable(draft)
+    pkg = _pkg(draft)
+    if _need_outline(pkg, approved=True) != outline:
+        raise _ApiError(409, "O esboço mudou durante a busca; busque de novo.")
     pkg["media"] = _normalize_media(found, accepted=False)
     return _save(draft, pkg)
 
@@ -479,6 +562,13 @@ def _normalize_media(items, accepted=None):
             item["accepted"] = item.get("accepted") is True
         out.append(item)
     return out
+
+
+def _has_host(url):
+    try:
+        return bool(urlparse(url).hostname)
+    except ValueError:
+        return False
 
 
 def _media_errors(items, outline, require_url=False):
@@ -497,11 +587,14 @@ def _media_errors(items, outline, require_url=False):
         if not isinstance(m.get("title"), str) or not m["title"].strip():
             errors.append(f"{path}.title: obrigatório")
         url = m.get("url")
-        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
-            errors.append(f"{path}.url: link http(s) obrigatório")
-        if m.get("competency_ref") and m["competency_ref"] not in refs:
+        if (not isinstance(url, str) or not url.startswith(("https://", "http://"))
+                or len(url) > MAX_URL_CHARS or not _has_host(url)):
+            errors.append(f"{path}.url: link http(s) com host, até {MAX_URL_CHARS} caracteres")
+        ref = m.get("competency_ref")
+        if ref and (not isinstance(ref, str) or ref not in refs):
             errors.append(f"{path}.competency_ref: não existe no esboço")
-        if m.get("section_id") and m["section_id"] not in sids:
+        sid = m.get("section_id")
+        if sid and (not isinstance(sid, str) or sid not in sids):
             errors.append(f"{path}.section_id: não existe no esboço")
     return errors
 
@@ -536,6 +629,13 @@ def translate(draft_id):
     if not isinstance(en, dict):
         raise _ApiError(502, "A IA devolveu uma tradução inválida")
     en.setdefault("status", "pronto")
+    # Mescla só `en` sobre o rascunho ATUAL; se o resto mudou durante a tradução,
+    # ela já nasce "desatualizado".
+    sent = {k: v for k, v in pkg.items() if k != "en"}
+    draft = _reload_editable(draft)
+    pkg = _pkg(draft)
+    if {k: v for k, v in pkg.items() if k != "en"} != sent:
+        en["status"] = "desatualizado"
     pkg["en"] = en
     return _save(draft, pkg)
 
