@@ -1,4 +1,4 @@
-import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, Languages, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Stars, TrendingUp, Users, X } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, Languages, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Sparkles, Stars, TrendingUp, Users, X } from "lucide-react";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StudentProfile } from "../services/api";
@@ -39,14 +39,15 @@ const navItems: NavItem[] = [
 const tutorItem: NavItem = { id: "tutor", pt: "Minha turma", en: "My class", icon: Users };
 // Plano 5 (20.2): visão do curso — "tudo que o sistema rastreia" da turma.
 const gestorItem: NavItem = { id: "gestor", pt: "Visão do curso", en: "Program overview", icon: LayoutDashboard };
+const criarOvaItem: NavItem = { id: "criar-ova", pt: "Criar OVA com IA", en: "Create module with AI", icon: Sparkles };
 const staffCoursesItem: NavItem = { ...coursesItem, pt: "Matérias", en: "Courses", icon: Grid2X2 };
 
-// O menu do STAFF foca em gestão: Minha turma (home) + Visão do curso + Matérias
+// O menu do STAFF foca em gestão: Minha turma (home) + Visão do curso + Criar OVA com IA + Matérias
 // (pré-visualizar o material do aluno). Matéria e módulo são subpáginas.
-export const STAFF_VIEWS = ["tutor", "gestor", "materias", "privacidade"];
+export const STAFF_VIEWS = ["tutor", "gestor", "criar-ova", "materias", "privacidade"];
 
 const itemsFor = (role: string): NavItem[] =>
-  role === "tutor" || role === "admin" ? [tutorItem, gestorItem, staffCoursesItem] : navItems;
+  role === "tutor" || role === "admin" ? [tutorItem, gestorItem, criarOvaItem, staffCoursesItem] : navItems;
 
 // Plano 6 (A12): marca única do produto.
 export const Wordmark = ({ small = false }: { small?: boolean }) => {

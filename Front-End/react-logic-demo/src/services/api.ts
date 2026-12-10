@@ -55,7 +55,7 @@ export const clearSession = () => {
   LEGACY_KEYS.forEach((k) => safeRemove("local", k));
 };
 
-async function request<T>(
+export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; keepalive?: boolean } = {}
 ): Promise<T> {

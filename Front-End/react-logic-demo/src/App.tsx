@@ -34,6 +34,7 @@ const TutorPanel = lazy(() => import("./components/TutorPanel").then((m) => ({ d
 // Plano 5: detalhe do aluno visto pelo professor (#/aluno/:id) e painel do gestor.
 const TutorStudentDetail = lazy(() => import("./components/TutorStudentDetail").then((m) => ({ default: m.TutorStudentDetail })));
 const ManagerDashboard = lazy(() => import("./components/ManagerDashboard").then((m) => ({ default: m.ManagerDashboard })));
+const CreateOvaPage = lazy(() => import("./components/authoring/CreateOvaPage").then((m) => ({ default: m.CreateOvaPage })));
 
 const ViewFallback = () => {
   const t = useT();
@@ -51,7 +52,7 @@ const ViewFallback = () => {
 // compartilháveis. Plano 6: rotas do modelo Canvas + redirecionamento das antigas.
 const HOME = "materias";
 const STAFF_HOME = "tutor";
-const KNOWN_VIEWS = ["materias", "pratica", "progresso", "privacidade", "tutor", "gestor"];
+const KNOWN_VIEWS = ["materias", "pratica", "progresso", "privacidade", "tutor", "gestor", "criar-ova"];
 const LEGACY_VIEWS: Record<string, string> = {
   dashboard: "materias",
   contents: "materias",
@@ -64,7 +65,7 @@ const LEGACY_VIEWS: Record<string, string> = {
 export const MODULE_STEPS = ["conteudo", "atividades", "quiz"] as const;
 export type ModuleStep = (typeof MODULE_STEPS)[number];
 
-type Route = { view: string; ovaId?: number; step?: ModuleStep; subjectId?: number; studentId?: number };
+type Route = { view: string; ovaId?: number; step?: ModuleStep; subjectId?: number; studentId?: number; draftId?: number };
 
 const parseHash = (): Route => {
   const m = window.location.hash.match(/^#\/modulo\/(\d+)(?:\/(\w+))?/);
@@ -77,6 +78,8 @@ const parseHash = (): Route => {
   // Plano 5 (19.2): #/aluno/:id abre o detalhe daquele aluno para o professor.
   const a = window.location.hash.match(/^#\/aluno\/(\d+)/);
   if (a) return { view: "aluno", studentId: Number(a[1]) };
+  const c = window.location.hash.match(/^#\/criar-ova(?:\/(\d+))?\/?$/);
+  if (c) return { view: "criar-ova", draftId: c[1] ? Number(c[1]) : undefined };
   const raw = window.location.hash.replace(/^#\/?/, "");
   if (LEGACY_VIEWS[raw]) return { view: LEGACY_VIEWS[raw] };
   return { view: KNOWN_VIEWS.includes(raw) ? raw : HOME };
@@ -168,7 +171,10 @@ const App = () => {
     // Normaliza a URL de entrada (vazia ou legada) sem criar entrada no histórico.
     const initial = parseHash();
     const canonical =
-      initial.view === "module" || initial.view === "materia" || initial.view === "aluno"
+      initial.view === "module" ||
+      initial.view === "materia" ||
+      initial.view === "aluno" ||
+      (initial.view === "criar-ova" && initial.draftId != null)
         ? window.location.hash
         : `#/${initial.view}`;
     if (window.location.hash !== canonical) window.history.replaceState(null, "", canonical);
@@ -203,7 +209,7 @@ const App = () => {
     }
     if (isStaff) {
       if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno"].includes(view)) changeView(STAFF_HOME);
-    } else if (view === "tutor" || view === "gestor" || view === "aluno") {
+    } else if (view === "tutor" || view === "gestor" || view === "aluno" || view === "criar-ova") {
       changeView(HOME);
     }
   }, [profile, isStaff, route, changeView]);
@@ -284,6 +290,9 @@ const App = () => {
     if (route.view === "privacidade") return <PrivacyPage profile={profile} />;
     if (route.view === "tutor" && isStaff) return <TutorPanel demo={profile.estudante.demo === "coordenador"} />;
     if (route.view === "gestor" && isStaff) return <ManagerDashboard />;
+    if (route.view === "criar-ova" && isStaff) {
+      return <CreateOvaPage draftId={route.draftId} onNavigate={navigate} onPublished={refreshProfile} />;
+    }
     return (
       <CoursesHome
         profile={profile}
