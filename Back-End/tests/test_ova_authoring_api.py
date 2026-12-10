@@ -272,7 +272,8 @@ def test_publicar_cria_ova_conteudo_questoes_e_recursos(client, auth):
 
     ova = OVAs.get_by_id(ova_id)
     assert (ova.content_source, ova.link, ova.num_interactions, ova.quiz_gate_perc) == ("db", "", 2, 0)
-    assert ova.created_by == 9 and ova.position == 1 and ova.ova_name_en == "Lateral limits"
+    # OVA 1 do seed (position nulo) conta pelo id: o novo entra depois dele.
+    assert ova.created_by == 9 and ova.position == 2 and ova.ova_name_en == "Lateral limits"
     new_comp = Competencies.get(Competencies.competency_description == "Calcular limites laterais")
     assert new_comp.competency_description_en == "Compute lateral limits"
     assert OvaContent.select().where(OvaContent.ova_id == ova_id).count() == 2
@@ -353,8 +354,8 @@ def test_aluno_ve_ova_publicado_e_busca_questoes(client, auth):
     assert r.status_code == 200
     assert len(json.loads(r.data)) > 0
     listing = json.loads(client.get("/ova/subject/1", headers=auth(1)).data)
-    assert [o["ova_id"] for o in listing] == [ova_id, 1]  # posição nula no fim
-    assert listing[0]["content_source"] == "db"
+    assert [o["ova_id"] for o in listing] == [1, ova_id]  # o novo módulo entra depois dos antigos
+    assert listing[1]["content_source"] == "db"
 
 
 def test_gate_padrao_70_bloqueia_quiz(client, auth):

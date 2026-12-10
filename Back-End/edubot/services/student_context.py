@@ -289,8 +289,9 @@ def build_student_profile(student, lang="pt"):
                 # Plano 6: agrupado por matéria (modelo Canvas) e, dentro dela, na
                 # ordem de cadastro dos módulos.
                 .order_by(Subjects.subject_id,
-                          Case(None, [(OVAs.position.is_null(), 1)], 0),
-                          OVAs.position, OVAs.ova_id)
+                          # OVA antigo (position nulo) ordena pelo próprio id,
+                          # e o publicado recebe max+1: entra DEPOIS dos antigos.
+                          fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id)
                 .dicts())
     ova_rows = list(ova_rows)
 

@@ -135,7 +135,9 @@ def publish_draft(draft, author):
                 ref_to_id[ref] = created.competency_id
 
         # 4) OVA
-        last_pos = (OVAs.select(fn.MAX(OVAs.position))
+        # COALESCE: OVAs antigos (sem position) contam pelo id, então o novo
+        # módulo entra no fim da matéria, depois deles.
+        last_pos = (OVAs.select(fn.MAX(fn.COALESCE(OVAs.position, OVAs.ova_id)))
                     .where(OVAs.subject_id == subject_id).scalar()) or 0
         gate = package.get("quiz_gate_perc")
         ova = OVAs.create(

@@ -3,7 +3,7 @@
 # Import necessary libraries
 from flask import Blueprint, request
 from flask_cors import cross_origin
-from peewee import Case, PeeweeException # ORM library
+from peewee import PeeweeException, fn # ORM library
 import json
 from collections import defaultdict
 
@@ -32,7 +32,7 @@ def show_course_OVAs(course_id):
             
             # Query all OVAs for the specified course, joining the tables by their IDs and filtering by course ID
             query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where(of.course_id == course_id).order_by(
-                s.subject_id, Case(None, [(o.position.is_null(), 1)], 0), o.position, o.ova_id)
+                s.subject_id, fn.COALESCE(o.position, o.ova_id), o.ova_id)
             
             # Initialize a defaultdict to handle missing keys automatically
             result = defaultdict(lambda: {"subject_id": -1, "ovas": []})
@@ -64,8 +64,7 @@ def show_subject_OVAs(subject_id):
         try:
             # Retrieve all OVAs for the specified subject
             ovas = (OVAs.select().where(OVAs.subject_id == subject_id)
-                    .order_by(Case(None, [(OVAs.position.is_null(), 1)], 0),
-                              OVAs.position, OVAs.ova_id))
+                    .order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id))
             ova_list = []
             # For each OVA, append its ID and name to the list
             for ova in ovas:
