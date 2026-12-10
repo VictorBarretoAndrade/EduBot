@@ -7,11 +7,9 @@ arquivos e corrige o que estava desatualizado.
 > Suíte executada: `python -m pytest` → **332 testes (42 arquivos), 332 passaram** · Benchmark IA: **500 chamadas reais (`mock=0`, N=100 por capacidade)**.
 > Contagens de arquitetura conferidas por inspeção direta do repositório.
 >
-> ⚠️ **Este documento substitui, como referência atual:** `README.md`,
-> `PROJETO.md`, `ANALISE.md`, `ALTERACOES_EDUBOT.md`, `CHANGES.md`,
-> `DADOS_E_AGENTE.md`, `OVA_PERSONALIZADA.md`, `IA_AWS_SETUP.md`,
-> `REQUISITOS_E_BACKLOG.md` e `AUDITORIA_TECNICA.md`. Todos descrevem uma
-> estrutura de código que **não existe mais** (§17).
+> Os documentos antigos que este texto substituiu (planos de execução, roteiros,
+> análises anteriores à reorganização do código) saíram do repositório em
+> 09/12/2026 e ficam no histórico do git (§17).
 
 ---
 
@@ -365,25 +363,28 @@ estimado por tabela de preços por milhão de tokens.
 
 ## 6.6 Provedor de LLM e Benchmark Real (`N = 100` por Capacidade)
 
-| Item | Valor em Produ??o (Azure Cloud) |
+| Item | Valor na medição (20/10/2026, Azure) |
 |---|---|
-| Provedores suportados | `azure` (Azure AI Foundry) ? `bedrock` (AWS Claude) ? `anthropic` ? `mock` |
-| Provider ativo em produ??o | `azure` (`gpt-5-mini-2025-08-07`, `reasoning_effort="low"`) |
-| Pre?o configurado (`decisions.py`) | USD 0,25 / 1M tokens de entrada ? USD 2,00 / 1M tokens de sa?da |
-| Teto di?rio (`EDUBOT_DAILY_BUDGET_USD`) | USD 1,00 (configur?vel por ambiente) |
-| Circuit breaker | 3 falhas consecutivas ? degrada para mock/template por 600 s |
+| Provedores suportados | `azure`/`openai` (Azure AI Foundry ou OpenAI) · `bedrock` (Claude na AWS) · `anthropic` · `mock` |
+| Provider usado na medição | `azure` (`gpt-5-mini-2025-08-07`, `reasoning_effort="low"`) |
+| Preço configurado (`decisions.py`) | USD 0,25 / 1M tokens de entrada · USD 2,00 / 1M tokens de saída |
+| Teto diário (`EDUBOT_DAILY_BUDGET_USD`) | USD 1,00 (configurável por ambiente) |
+| Circuit breaker | 3 falhas consecutivas → degrada para mock/template por 600 s |
 
-**Estado validado em produ??o (5 de 5 caminhos com `mock=0` em `agent_decisions`, 500 execu??es reais):**
+**Estado validado (5 de 5 caminhos com `mock=0` em `agent_decisions`, 500 execuções reais):**
 
-| Capacidade (`trigger_type`) | `N` | Lat?ncia M?dia ? DP | Mediana (P50) | P95 | Tokens In | Tokens Out | Custo M?dio / Uso (USD) | Custo / 1.000 Usos |
+| Capacidade (`trigger_type`) | `N` | Latência Média ± DP | Mediana (P50) | P95 | Tokens In | Tokens Out | Custo Médio / Uso (USD) | Custo / 1.000 Usos |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Coach Motivacional (`coach`)** | 100 | **3,62 s** ? 0,72 s | 3,45 s | 4,93 s | 197 | 220 | **`$0,000489`** | `$0,49` |
-| **Redator Proativo (`redactor`)** | 100 | **4,13 s** ? 0,75 s | 3,94 s | 5,46 s | 322 | 314 | **`$0,000708`** | `$0,71` |
-| **Chat Tutor Socr?tico (`chat`)** | 100 | **4,91 s** ? 0,89 s | 4,82 s | 6,39 s | 187 | 442 | **`$0,000931`** | `$0,93` |
-| **Recomenda??o Pedag?gica (`on_demand`)** | 100 | **7,01 s** ? 1,02 s | 6,85 s | 8,67 s | 6.244 | 662 | **`$0,002884`** | `$2,88` |
-| **Loop Tool-Use OVA (`personalized_ova`)** | 100 | **11,98 s** ? 1,41 s | 11,78 s | 14,10 s | 35.938 | 348 | **`$0,009680`** | `$9,68` |
+| **Coach Motivacional (`coach`)** | 100 | **3,62 s** ± 0,72 s | 3,45 s | 4,93 s | 197 | 220 | **`$0,000489`** | `$0,49` |
+| **Redator Proativo (`redactor`)** | 100 | **4,13 s** ± 0,75 s | 3,94 s | 5,46 s | 322 | 314 | **`$0,000708`** | `$0,71` |
+| **Chat Tutor Socrático (`chat`)** | 100 | **4,91 s** ± 0,89 s | 4,82 s | 6,39 s | 187 | 442 | **`$0,000931`** | `$0,93` |
+| **Recomendação Pedagógica (`on_demand`)** | 100 | **7,01 s** ± 1,02 s | 6,85 s | 8,67 s | 6.244 | 662 | **`$0,002884`** | `$2,88` |
+| **Loop Tool-Use OVA (`personalized_ova`)** | 100 | **11,98 s** ± 1,41 s | 11,78 s | 14,10 s | 35.938 | 348 | **`$0,009680`** | `$9,68` |
 
-> **Unit Economics Verificado:** Em uma jornada mensal fundamentada na literatura de EaD/ITS (12 sess?es/m?s, 25 turnos de chat socr?tico, 8 interven??es proativas, 6 diagn?sticos e 3 OVAs personalizadas via *tool-use*), o custo operacional m?dio ? de **USD 0,0812 por aluno ativo/m?s (~R$ 0,46/m?s)**. Detalhamento completo em [docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md](docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md).
+> **Unit Economics:** numa jornada mensal fundamentada na literatura de EaD/ITS (12 sessões/mês,
+> 25 turnos de chat socrático, 8 intervenções proativas, 6 diagnósticos e 3 OVAs personalizadas
+> via *tool-use*), o custo operacional médio é de **USD 0,0812 por aluno ativo/mês
+> (~R$ 0,46/mês)**. Aluno basal/reativo: USD 0,0363; intensivo/em recuperação: USD 0,1697.
 
 ---
 
@@ -731,7 +732,6 @@ O serviço de cobertura **reporta, não corrige**: produzir as questões que fal
 | Métrica | Valor | Como verificar |
 |---|---|---|
 | **Testes automatizados** | **332, todos passando (42 arquivos)** | `cd Back-End && python -m pytest` |
-| Evolução da suíte | 0 (upstream) → 42 → 67 → 103 → 123 → 137 → 160 → 174 → 189 → 207 → 222 → 256 → **258** | `LOG_EXECUCAO.md` |
 | Arquivos de teste | 42 | |
 | Queries do perfil | **~31 → ≤ 8**, travado por teste | `test_profile_contract.py` |
 | Blueprints / endpoints | **19 / 67** | contagem no código |
@@ -739,7 +739,7 @@ O serviço de cobertura **reporta, não corrige**: produzir as questões que fal
 | Módulos de serviço / agente | 18 / 11 | |
 | Arquivos do frontend | 58 | |
 | Bundle inicial | ~62 kB gzip (three.js lazy) | |
-| IA real validada | **5 de 5 caminhos (`N=100` cada, 500 chamadas `mock=0`)** | `docs/RESULTADOS_HACKATHON_TAREFAS_1_2_3.md` |
+| IA real validada | **5 de 5 caminhos (`N=100` cada, 500 chamadas `mock=0`)** | §6.6 |
 
 ---
 
@@ -761,9 +761,6 @@ dependência, a correção é server-side e a camada de consentimento já existe
 
 **Esforço:** ~2 semanas. **O gargalo é institucional**, não técnico: exige uma
 Developer Key criada por administrador da conta raiz do Canvas.
-
-📄 Detalhamento: [INTEGRACAO_CANVAS_EDUBOT.md](INTEGRACAO_CANVAS_EDUBOT.md) ·
-resumo de uma página: [ONEPAGER_REUNIAO.md](ONEPAGER_REUNIAO.md)
 
 ---
 
@@ -796,52 +793,21 @@ Lista honesta, útil tanto para o paper quanto para planejamento.
 
 # 17. Índice da documentação
 
-## ✅ Atuais — use como referência
-
 | Arquivo | Para quê |
 |---|---|
 | **Este documento** | Arquitetura e funcionamento — visão completa |
+| [README.md](README.md) | Visão geral, como rodar, testes e deploy |
 | [REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md](REGRAS_DE_NEGOCIO_E_FLUXO_DO_ALUNO.md) | Como funciona, em linguagem não técnica: 5 fluxogramas, catálogo de dados e de regras, painel de parâmetros |
-| [FLUXOGRAMA_CAMINHO_DO_ALUNO.md](FLUXOGRAMA_CAMINHO_DO_ALUNO.md) | A jornada em um diagrama (+ .png e .pdf) |
-| [RESPOSTAS_PAPER.md](RESPOSTAS_PAPER.md) | Arquitetura verificada contra o código, formato Q&A, para publicação |
+| [FLUXOGRAMA_CAMINHO_DO_ALUNO.md](FLUXOGRAMA_CAMINHO_DO_ALUNO.md) | A jornada em um diagrama |
 | [COMO_O_RASTREIO_FUNCIONA.md](COMO_O_RASTREIO_FUNCIONA.md) | A tecnologia do rastreio explicada do zero: token, sensores do navegador, `fetch` com `keepalive`, soma no SQL |
-| [PLANO_RASTREABILIDADE.md](PLANO_RASTREABILIDADE.md) | Especificação do rastreamento: contratos de eventos e payloads |
-| [INTEGRACAO_CANVAS_EDUBOT.md](INTEGRACAO_CANVAS_EDUBOT.md) | Integração com o Canvas — dossiê completo |
-| [RASTREIO_DENTRO_DO_CANVAS.md](RASTREIO_DENTRO_DO_CANVAS.md) | Canvas — o que acontece com a telemetria dentro do iframe (e a armadilha do `frameResize`) |
-| [ONEPAGER_REUNIAO.md](ONEPAGER_REUNIAO.md) | Canvas — resumo de uma página |
-| [ROTEIRO_DEMO_RESUMO.md](ROTEIRO_DEMO_RESUMO.md) | Roteiro de demonstração, 8–10 min, 3 personas |
-| [COMO_RODAR_COM_CLAUDE.md](COMO_RODAR_COM_CLAUDE.md) | Do zero até a plataforma no ar |
-| [COMO_ADICIONAR_CONTEUDO.md](COMO_ADICIONAR_CONTEUDO.md) | Cadastro de conteúdo via SQL (mecanismo inalterado) |
-| [PLANO_CORRECOES_PENDENTES.md](PLANO_CORRECOES_PENDENTES.md) | O que ficou em aberto |
-| [LOG_EXECUCAO.md](LOG_EXECUCAO.md) | O **porquê** de cada decisão, cronológico. Não se lê inteiro — busca-se nele |
+| [COMO_ADICIONAR_CONTEUDO.md](COMO_ADICIONAR_CONTEUDO.md) | Cadastro de conteúdo via SQL |
+| [INTEGRACAO_API_EXTERNA.md](INTEGRACAO_API_EXTERNA.md) | API pública `/api/v1` para parceiros: chaves, escopos, endpoints |
+| [GUIA_HOSPEDAGEM_AWS.md](GUIA_HOSPEDAGEM_AWS.md) | Preparar uma VM e subir a plataforma com HTTPS |
+| [design/relevo/guia.html](design/relevo/guia.html) | Identidade visual Relevo |
 
-## ⚠️ Desatualizados — histórico, não referência
-
-**10 arquivos citam `Back-End/edubot_agent/`, caminho que não existe** desde a
-reorganização no pacote `Back-End/edubot/` (o agente vive em `edubot/agent/`):
-
-`README.md` · `ANALISE.md` · `ALTERACOES_EDUBOT.md` · `AUDITORIA_TECNICA.md` ·
-`COMO_TESTAR_PLATAFORMA.md` · `DADOS_E_AGENTE.md` · `IA_AWS_SETUP.md` ·
-`OVA_PERSONALIZADA.md` · `REQUISITOS_E_BACKLOG.md` · `TUTOR_AVATAR_VIRTUAL.md`
-
-Dois deles (`COMO_TESTAR_PLATAFORMA.md`, `IA_AWS_SETUP.md`) afirmam que **o
-Bedrock não está ligado** — o `.env` está configurado com `provider=bedrock` e a
-IA real já foi validada em dois caminhos.
-
-🔴 **O caso mais grave é o `README.md`** — o primeiro arquivo que qualquer pessoa
-nova abre. Ele manda clonar o repositório errado, descreve um pacote que não
-existe, diz que a chamada real ao Bedrock não está conectada e descreve dois
-frontends coexistindo (o clássico foi aposentado).
-
-**Ainda valiosos como registro histórico:**
-
-| Arquivo | Valor |
-|---|---|
-| `AUDITORIA_TECNICA.md` | O melhor mapa de arquitetura do repositório — mas é o retrato do **"antes"** (03/07), feito para justificar a refatoração |
-| `PLANO_EXECUCAO.md` 1–5 | Os planos que foram executados; o resultado está no `LOG_EXECUCAO.md` |
-| `GUIA_GRAVACAO_*`, `NOVIDADES_DESDE_GRAVACAO.md` | Material de gravação, referente a estados anteriores |
-| `RELATORIO_ALTERACOES.md` | Correção de infraestrutura de mai/2026, anterior ao EduBot Track |
-| `CHANGES.md`, `PROJETO.md` | Primeiros documentos do projeto |
+Planos de execução, roteiros de gravação, material do hackathon, o diário de
+decisões e os documentos anteriores à reorganização do código saíram do
+repositório em 09/12/2026. Continuam no histórico do git.
 
 ---
 

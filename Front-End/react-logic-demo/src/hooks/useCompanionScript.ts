@@ -69,9 +69,12 @@ export function useCompanionScript(ovaId: number) {
     track("companion_dismissed", "ova", ovaId);
   }, [ovaId]);
 
+  // Fala que some sozinha (tempo esgotado): não conta como "dispensada" pelo aluno.
+  const expire = useCallback(() => setLine(null), []);
+
   const listened = useCallback(() => {
     track("companion_listened", "ova", ovaId);
   }, [ovaId]);
 
-  return { line, say, dismiss, listened };
+  return { line, say, dismiss, expire, listened };
 }

@@ -8,11 +8,14 @@ em POST /question/answer — o gabarito nunca chega ao navegador.
 Plano 6 (B.2): a aba Quiz global foi aposentada; o modo desafio (R.3) e o
 resultado com o próximo passo vieram para cá — o quiz vive só dentro do módulo.
 */
-import { CheckCircle2, Lock, Trophy, XCircle } from "lucide-react";
+import { ArrowRight, Lock, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQuestions, getOVAQuestions, quizLockFromError, registerInteraction } from "../../services/api";
 import { useToast } from "../ui/Toast";
 import { useT } from "../../i18n";
+import { Explorador } from "../brand/Explorador";
+import { RelevoLoader } from "../brand/RelevoLoader";
+import { StatusIcon } from "../ui/Relevo";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
@@ -43,6 +46,11 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
   const [challenge, setChallenge] = useState(false);
   const [challengeLocked, setChallengeLocked] = useState(false);
   const [result, setResult] = useState<{ correct: number; total: number } | null>(null);
+  // Carregando / falha de rede ao buscar as questões: sem isso, a tela dizia
+  // "Este módulo ainda não tem questões" enquanto carregava ou quando a API caía.
+  const [loadingQuestions, setLoadingQuestions] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   // Última alternativa submetida por questão — evita reenviar a mesma resposta a
   // cada clique em "Verificar", que gravava tentativas em dobro no servidor (A7).
   const submittedRef = useRef<Record<number, number>>({});
@@ -56,27 +64,35 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
     setFeedback({});
     setResult(null);
     setChallengeLocked(false);
+    setQuestions([]);
+    setLock(null);
+    setSummary("");
+    setLoadingQuestions(true);
+    setLoadFailed(false);
     submittedRef.current = {};
     (challenge ? getChallengeQuestions(ovaId) : getOVAQuestions(ovaId))
       .then((data) => {
         if (!active) return;
         setQuestions(data);
         setLock(null);
+        setLoadingQuestions(false);
         loadedAtRef.current = Date.now();
       })
       .catch((err) => {
         if (!active) return;
         setQuestions([]);
+        setLoadingQuestions(false);
         // AUDITORIA P2 (R.3): o gate de leitura também devolve 403 — o corpo
         // distingue: quiz_locked traz {gate, perc}; challenge_locked não.
         const gateLock = quizLockFromError(err);
         if (gateLock) setLock(gateLock);
         else if (challenge && (err as { status?: number }).status === 403) setChallengeLocked(true);
+        else setLoadFailed(true);
       });
     return () => {
       active = false;
     };
-  }, [ovaId, challenge]);
+  }, [ovaId, challenge, reloadKey]);
 
   const verify = async () => {
     setSubmitting(true);
@@ -100,16 +116,29 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
         // CP.3: o companheiro reage a esta correção (acerto/erro + XP/conquista).
         onGraded?.({ correct: graded.is_correct, gamification: graded.gamification });
       } catch {
+        // Sem rede/servidor fora: não adianta disparar as questões seguintes.
         failed = true;
+        break;
       }
     }
     setFeedback(next);
     setSubmitting(false);
+    if (failed) {
+      // Não deixa na tela o "Você acertou X de N" de uma correção anterior.
+      setResult(null);
+      setSummary("");
+      // Falha de rede: não mostra "Você acertou 0 de N" como se o aluno tivesse
+      // errado o que nem foi corrigido. As já corrigidas ficam marcadas; o aluno tenta de novo.
+      toast.error(t("Algumas respostas não puderam ser corrigidas. Verifique a conexão e tente de novo.", "Some answers couldn't be graded. Check your connection and try again."));
+      // Atualiza o perfil com o que foi corrigido, mas "quiz_submitted" só vai no
+      // envio completo (senão a falha parcial + o reenvio gravavam o evento duas vezes).
+      if (submittedAny) onTracked();
+      return;
+    }
     const gradedVals = Object.values(next);
     const acertos = gradedVals.filter(Boolean).length;
     setSummary(t(`Correção concluída: ${acertos} de ${gradedVals.length} corretas.`, `Grading complete: ${acertos} of ${gradedVals.length} correct.`));
     setResult({ correct: questions.filter((q) => next[q.question_id]).length, total: questions.length });
-    if (failed) toast.error(t("Algumas respostas não puderam ser corrigidas. Verifique a conexão.", "Some answers couldn't be graded. Check your connection."));
     // Só atualiza o perfil se algo novo foi de fato submetido (A7/A9)
     if (submittedAny) {
       registerInteraction(ovaId, "quiz_submitted").catch(() => undefined);
@@ -119,18 +148,18 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
 
   if (lock) {
     return (
-      <div role="status" className="flex items-start gap-3 rounded-[8px] border border-amber-200 bg-amber-50 p-5 text-amber-800">
-        <Lock size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <div role="status" className="flex items-start gap-4 rounded border border-dashed border-line-strong bg-bg p-5 text-ink">
+        <Lock size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <p className="font-semibold">{t("Quiz bloqueado", "Quiz locked")}</p>
-          <p className="mt-1 text-sm">
+          <p className="k k-muted">{t("Quiz bloqueado", "Quiz locked")}</p>
+          <p className="mt-1.5 text-sm">
             {t(
               `Leia pelo menos ${lock.gate}% do conteúdo para liberar o quiz — você está em ${lock.perc}%.`,
               `Read at least ${lock.gate}% of the content to unlock the quiz — you're at ${lock.perc}%.`
             )}
           </p>
           {onGoToContent && (
-            <button onClick={onGoToContent} className="mt-3 h-10 rounded-[8px] bg-amber-600 px-4 text-sm font-semibold text-white transition hover:bg-amber-700">
+            <button onClick={onGoToContent} className="btn btn-pri btn-sm mt-3">
               {t("Continuar a leitura", "Keep reading")}
             </button>
           )}
@@ -145,9 +174,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
     <button
       onClick={() => setChallenge((c) => !c)}
       aria-pressed={challenge}
-      className={`flex h-10 items-center gap-2 rounded-[8px] border px-4 text-sm font-semibold transition ${
-        challenge ? "border-amber-400 bg-amber-50 text-amber-800" : "border-line bg-white text-muted hover:bg-slate-50"
-      }`}
+      className={`btn btn-sm ${challenge ? "btn-pri" : "btn-gh"}`}
     >
       <Trophy size={16} aria-hidden="true" /> {challenge ? t("Modo desafio ativado", "Challenge mode on") : t("Modo desafio", "Challenge mode")}
     </button>
@@ -157,12 +184,38 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
     return (
       <div className="space-y-4">
         {challengeToggle}
-        <div role="status" className="rounded-[8px] border border-amber-200 bg-amber-50 p-5 text-amber-800">
-          <p className="flex items-center gap-2 font-semibold"><Trophy size={18} aria-hidden="true" /> {t("Desafio bloqueado", "Challenge locked")}</p>
+        <div role="status" className="rounded border border-dashed border-line-strong bg-bg p-5 text-ink">
+          <p className="k k-muted flex items-center gap-2"><Lock size={14} aria-hidden="true" /> {t("Desafio bloqueado", "Challenge locked")}</p>
           <p className="mt-1 text-sm">
             {t("Domine um resultado de aprendizagem deste módulo (chegue a 80%) para liberar as questões-desafio.",
                "Master a learning outcome in this module (reach 80%) to unlock the challenge questions.")}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingQuestions) {
+    return (
+      // O toggle continua no mesmo lugar: trocar o "Modo desafio" não joga o foco no <body>.
+      <div className="space-y-5">
+        {challengeToggle}
+        <div className="flex min-h-[20vh] items-center justify-center">
+          <RelevoLoader size={36} hint={t("Carregando questões", "Loading questions")} />
+        </div>
+      </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="space-y-5">
+        {challengeToggle}
+        <div role="alert" className="space-y-3 border-l-2 border-trail py-2 pl-4 text-trail-text">
+          <p>{t("Não foi possível carregar as questões. Verifique a conexão.", "Couldn't load the questions. Check your connection.")}</p>
+          <button onClick={() => setReloadKey((k) => k + 1)} className="btn btn-gh btn-sm">
+            {t("Tentar de novo", "Try again")}
+          </button>
         </div>
       </div>
     );
@@ -180,29 +233,30 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
         return (
           <div
             key={question.question_id}
-            className={`rounded-[8px] border bg-white p-5 ${
-              graded === undefined ? "border-line" : graded ? "border-emerald-300" : "border-rose-300"
+            className={`rounded border bg-surface p-5 ${
+              graded === undefined ? "border-line" : graded ? "border-mata" : "border-trail"
             }`}
           >
-            <h4 id={`q-${question.question_id}-label`} className="font-bold text-ink">
-              {index + 1}. {question.statement}
+            <p className="k k-muted">{t(`Questão ${index + 1} de ${questions.length}`, `Question ${index + 1} of ${questions.length}`)}</p>
+            <h4 id={`q-${question.question_id}-label`} className="mt-1.5 text-[17px] font-semibold leading-snug text-ink">
+              {question.statement}
             </h4>
             <div
               role="radiogroup"
               aria-labelledby={`q-${question.question_id}-label`}
-              className="mt-3 grid gap-2 sm:grid-cols-2"
+              className="mt-4 grid gap-2 sm:grid-cols-2"
             >
               {question.alternatives.map((option, optionIndex) => (
                 <label
                   key={option}
-                  className={`flex cursor-pointer items-center rounded-[8px] border px-4 py-2.5 text-sm transition ${
+                  className={`flex cursor-pointer items-center rounded border px-4 py-3 text-[15px] transition-colors duration-rapido ${
                     answers[question.question_id] === optionIndex
-                      ? "border-brand bg-indigo-50"
-                      : "border-line bg-white hover:border-slate-300"
+                      ? "border-ink bg-surface-2"
+                      : "border-line-strong/40 bg-surface hover:border-ink"
                   }`}
                 >
                   <input
-                    className="mr-3"
+                    className="mr-3 accent-[rgb(var(--ink))]"
                     type="radio"
                     name={`q-${question.question_id}`}
                     checked={answers[question.question_id] === optionIndex}
@@ -210,7 +264,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
                       setAnswers((current) => ({ ...current, [question.question_id]: optionIndex }))
                     }
                   />
-                  <span className="mr-1.5 font-bold text-muted">{LETTERS[optionIndex]})</span>
+                  <span className="num mr-2 text-[12px] font-semibold text-muted">{LETTERS[optionIndex]}</span>
                   {option}
                 </label>
               ))}
@@ -218,12 +272,10 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
             {graded !== undefined && (
               <p
                 role="status"
-                className={`mt-3 flex items-center gap-2 font-semibold ${
-                  graded ? "text-emerald-700" : "text-rose-700"
-                }`}
+                className={`tag mt-4 ${graded ? "tag-ok" : "tag-low"}`}
               >
-                {graded ? <CheckCircle2 size={18} aria-hidden="true" /> : <XCircle size={18} aria-hidden="true" />}
-                {graded ? t("Correta!", "Correct!") : t("Incorreta.", "Incorrect.")}
+                <StatusIcon kind={graded ? "ok" : "low"} />
+                {graded ? t("Correta", "Correct") : t("Incorreta", "Incorrect")}
               </p>
             )}
           </div>
@@ -235,7 +287,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
           onClick={verify}
           disabled={submitting || answeredCount < questions.length}
           aria-describedby={answeredCount < questions.length ? `quiz-remaining-${ovaId}` : undefined}
-          className="h-12 rounded-[8px] bg-coral px-6 font-bold text-white transition disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="btn btn-pri btn-lg"
         >
           {submitting ? t("Corrigindo…", "Checking your answers…") : t("Verificar respostas", "Check answers")}
         </button>
@@ -243,7 +295,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
             AUDITORIA P4: id escopado por ovaId — se um OVA tiver mais de uma seção com
             quiz (hasQuiz vem do HTML-fonte), evita colisão entre instâncias na mesma página. */}
         {answeredCount < questions.length && (
-          <p id={`quiz-remaining-${ovaId}`} className="text-sm text-muted">
+          <p id={`quiz-remaining-${ovaId}`} className="num text-[12px] text-muted">
             {questions.length - answeredCount === 1
               ? t("Falta 1 questão para poder verificar.", "1 question left before you can check.")
               : t(`Faltam ${questions.length - answeredCount} questões para poder verificar.`, `${questions.length - answeredCount} questions left before you can check.`)}
@@ -253,25 +305,30 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
 
       {/* Plano 6 (C3.6): o resultado traz o próximo passo ali mesmo. */}
       {result && (
-        <div className={`rounded-[8px] border p-5 ${result.correct === result.total ? "border-emerald-200 bg-emerald-50" : "border-indigo-200 bg-indigo-50"}`}>
-          <p className="text-lg font-bold text-ink">
+        <div className="card flex items-start gap-4 p-5">
+          <Explorador estado={result.correct === result.total ? "meta" : "encorajando"} size={72} />
+          <div className="min-w-0">
+          <p className="k">{t("Resultado", "Result")}</p>
+          <p className="h-sec mt-1 text-ink">
             {t(`Você acertou ${result.correct} de ${result.total}.`, `You got ${result.correct} out of ${result.total} right.`)}
           </p>
           {result.correct < result.total ? (
             <>
-              <p className="mt-1 text-sm text-slate-700">
-                {t("O Engage-Agent pode montar uma prática curta com o que você errou.",
-                   "Engage-Agent can build a short practice set around what you missed.")}
+              <p className="mt-1 text-sm text-ink">
+                {t("A Learnia pode montar uma prática curta com o que você errou.",
+                   "Learnia can build a short practice set around what you missed.")}
               </p>
               {onOpenPractice && (
-                <button onClick={onOpenPractice} className="mt-3 h-10 rounded-[8px] bg-brand px-4 text-sm font-semibold text-white transition hover:bg-indigo-600">
-                  {t("Praticar o que errei", "Practice what I missed")}
+                <button onClick={onOpenPractice} className="btn btn-acc btn-sm mt-3">
+                  {t("Ver trilha de reforço", "See practice path")}
+                  <ArrowRight size={16} className="arw" aria-hidden="true" />
                 </button>
               )}
             </>
           ) : (
-            <p className="mt-1 text-sm text-slate-700">{t("Excelente! Você dominou este módulo.", "Excellent! You've nailed this module.")}</p>
+            <p className="mt-1 text-sm text-ink">{t("Excelente! Você dominou este módulo.", "Excellent! You've nailed this module.")}</p>
           )}
+          </div>
         </div>
       )}
 

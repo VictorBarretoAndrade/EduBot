@@ -67,3 +67,10 @@ demo/
 # somente-leitura vivem no config.local.php, que NUNCA é comitado.
 integracoes/php/config.local.php
 integracoes/php/.cursor_eventos
+
+# Fora do git, só nesta máquina: documentos de processo arquivados (planos,
+# roteiros, material do hackathon, diário de decisões) e configuração de agentes.
+/_arquivo/
+/CLAUDE.md
+/AGENTS.md
+/.claude/

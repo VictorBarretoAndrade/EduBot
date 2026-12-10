@@ -119,6 +119,10 @@ def edubot_recommendation():
 # resolvido do banco (validando o ova_id); o material (context) é o texto do
 # conteúdo que o aluno consumiu, enviado pelo frontend. O "cérebro" está mockado
 # (ver edubot_agent/tutor.py) — o contrato já é o da LLM real.
+MAX_CHAT_MESSAGE_CHARS = 2000
+MAX_CHAT_MESSAGES = 20
+
+
 @app_edubot.route("/edubot/tutor-chat", methods=["POST"])
 @cross_origin()
 @require_auth
@@ -134,12 +138,21 @@ def edubot_tutor_chat():
         return json.dumps({"Error": "Unknown ova_id"}), 400
 
     # Aceita apenas papéis válidos e mensagens não vazias (sanitização básica).
+    # Tetos de tamanho: o front aceitava 24 mil caracteres numa pergunta, e com a
+    # LLM real ligada isso vira custo (e contexto estourado) por mensagem.
     messages = []
     for m in (data.get("messages") or []):
+        if not isinstance(m, dict):
+            continue
         role = m.get("role")
-        content = (m.get("content") or "").strip()
+        content = str(m.get("content") or "").strip()[:MAX_CHAT_MESSAGE_CHARS]
         if role in ("user", "assistant") and content:
             messages.append({"role": role, "content": content})
+    messages = messages[-MAX_CHAT_MESSAGES:]
+    # O corte pode deixar o histórico começando pela fala do tutor; a conversa
+    # mandada à LLM começa sempre pelo aluno (o front já tira a saudação por isso).
+    while messages and messages[0]["role"] != "user":
+        messages.pop(0)
     if not messages or messages[-1]["role"] != "user":
         return json.dumps({"Error": "A última mensagem deve ser do aluno (user)."}), 400
 

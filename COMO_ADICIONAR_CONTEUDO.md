@@ -5,8 +5,7 @@ Guia prático para cadastrar conteúdo na plataforma **pelo banco de dados**
 conteúdo é inserido por SQL. Este documento mostra como fazer isso passo a passo,
 incluindo onde colocar os arquivos de vídeo/áudio.
 
-> Para abrir/rodar o projeto, veja [README.md](README.md) e
-> [COMO_ABRIR_FRONTEND_NOVO.md](COMO_ABRIR_FRONTEND_NOVO.md).
+> Para abrir/rodar o projeto, veja o [README.md](README.md#rodar-localmente).
 
 ---
 
