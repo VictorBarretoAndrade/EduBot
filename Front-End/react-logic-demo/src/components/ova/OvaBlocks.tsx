@@ -96,18 +96,21 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
             : block.variant === "dica"
               ? t("Dica", "Tip")
               : t("Nota", "Note");
+      // Título igual ao rótulo da variante ("Exemplo · Exemplo") não se repete.
+      const calloutTitle =
+        block.title && block.title.trim().toLowerCase() !== variantLabel.toLowerCase() ? block.title : undefined;
       return (
         <aside
-          aria-label={block.title ? `${variantLabel}: ${block.title}` : variantLabel}
+          aria-label={calloutTitle ? `${variantLabel}: ${calloutTitle}` : variantLabel}
           className={`rounded-[8px] border border-l-4 p-5 ${style.boxClass}`}
         >
           <div className={`mb-2 flex flex-wrap items-center gap-2 text-sm font-bold ${style.headerClass}`}>
             <Icon size={18} aria-hidden="true" className="shrink-0" />
             <span className="uppercase tracking-wide">{variantLabel}</span>
-            {block.title && (
+            {calloutTitle && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-base font-bold normal-case tracking-normal">{block.title}</span>
+                <span className="text-base font-bold normal-case tracking-normal">{calloutTitle}</span>
               </>
             )}
           </div>
