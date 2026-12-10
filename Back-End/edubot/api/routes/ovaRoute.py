@@ -3,7 +3,7 @@
 # Import necessary libraries
 from flask import Blueprint, request
 from flask_cors import cross_origin
-from peewee import PeeweeException # ORM library
+from peewee import Case, PeeweeException # ORM library
 import json
 from collections import defaultdict
 
@@ -11,6 +11,9 @@ from collections import defaultdict
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.subjects import Subjects
 from edubot.data.models.ovas import OVAs
+from edubot.api.auth import require_auth
+from edubot.api.http import get_lang
+from edubot.services.ova_content import get_content
 
 # Create a route blueprint as a reusable component
 app_ova = Blueprint("ova", __name__)
@@ -28,7 +31,8 @@ def show_course_OVAs(course_id):
             o = OVAs.alias()
             
             # Query all OVAs for the specified course, joining the tables by their IDs and filtering by course ID
-            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link).join(s).join(of).where(of.course_id == course_id)
+            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where(of.course_id == course_id).order_by(
+                s.subject_id, Case(None, [(o.position.is_null(), 1)], 0), o.position, o.ova_id)
             
             # Initialize a defaultdict to handle missing keys automatically
             result = defaultdict(lambda: {"subject_id": -1, "ovas": []})
@@ -41,7 +45,8 @@ def show_course_OVAs(course_id):
                 result[subject.subject_name]["ovas"].append({
                     "ova_id": ova.ova_id,
                     "ova_name": ova.ova_name,
-                    "link": ova.link
+                    "link": ova.link,
+                    "content_source": ova.content_source
                 })
             return json.dumps(result)
         # Handle errors and return the error description
@@ -58,13 +63,16 @@ def show_subject_OVAs(subject_id):
     if request.method == "GET":
         try:
             # Retrieve all OVAs for the specified subject
-            ovas = OVAs.select().where(OVAs.subject_id == subject_id)
+            ovas = (OVAs.select().where(OVAs.subject_id == subject_id)
+                    .order_by(Case(None, [(OVAs.position.is_null(), 1)], 0),
+                              OVAs.position, OVAs.ova_id))
             ova_list = []
             # For each OVA, append its ID and name to the list
             for ova in ovas:
                 ova_dict = {
                     "ova_id": ova.ova_id,
-                    "ova_name": ova.ova_name
+                    "ova_name": ova.ova_name,
+                    "content_source": ova.content_source
                 }
                 ova_list.append(ova_dict.copy())
             # Return the resulting array
@@ -75,3 +83,18 @@ def show_subject_OVAs(subject_id):
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
+
+
+# Conteúdo do OVA gravado no banco (OVAs gerados na autoria). ?lang=en cai no PT
+# quando não há tradução. 404 para OVA antigo (em HTML) ou inexistente.
+@app_ova.route("/ova/<int:ova_id>/content", methods=["GET"])
+@cross_origin()
+@require_auth
+def show_ova_content(ova_id):
+    try:
+        content = get_content(ova_id, get_lang())
+    except PeeweeException as err:
+        return json.dumps({"Error": f"{err}"}), 500
+    if content is None:
+        return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
+    return json.dumps(content), 200, {"Content-Type": "application/json"}

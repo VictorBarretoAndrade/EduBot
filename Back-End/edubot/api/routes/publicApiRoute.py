@@ -175,6 +175,7 @@ def catalog_ovas():
         query = (OVAs
                  .select(OVAs.ova_id, OVAs.ova_name, OVAs.ova_name_en,
                          OVAs.subject_id, OVAs.num_interactions, OVAs.link,
+                         OVAs.content_source,
                          OVAs.quiz_gate_perc,
                          Subjects.subject_name.alias("subject_name"))
                  .join(Subjects, JOIN.LEFT_OUTER,

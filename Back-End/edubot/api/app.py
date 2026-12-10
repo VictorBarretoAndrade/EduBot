@@ -41,6 +41,8 @@ from edubot.api.routes.collectRoute import app_collect
 from edubot.api.routes.certificateRoute import app_certificate
 # Migration 026: login com Google + workspace DEMO (visão aluno/coordenador).
 from edubot.api.routes.demoRoute import app_demo
+# Geração de OVAs por IA: autoria do professor (rascunho -> publicação).
+from edubot.api.routes.authoringRoute import app_authoring
 
 # Create the Flask app and configure CORS
 # A.3: CORS restrito à(s) origem(ns) do frontend por env (antes liberava
@@ -112,6 +114,7 @@ app.register_blueprint(app_public_api)
 app.register_blueprint(app_collect)
 app.register_blueprint(app_certificate)
 app.register_blueprint(app_demo)
+app.register_blueprint(app_authoring)
 
 # Start the application
 if __name__ == "__main__":
