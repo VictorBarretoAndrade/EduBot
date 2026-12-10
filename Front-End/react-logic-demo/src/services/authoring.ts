@@ -51,6 +51,10 @@ export interface CarouselItem {
   text: string;
 }
 
+// Botão "Criar OVA com IA" da página da matéria: guarda a matéria escolhida para o
+// assistente abrir direto no passo 1 com ela selecionada (consumida uma vez).
+export const NEW_OVA_SUBJECT_KEY = "edubot.authoring.newSubject";
+
 export type AuthoringBlock =
   | { kind: "paragraph"; text: string }
   | { kind: "image"; src: string; alt?: string }

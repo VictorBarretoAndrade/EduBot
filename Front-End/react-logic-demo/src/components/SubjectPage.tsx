@@ -3,7 +3,9 @@ Plano 6 (B.1) — página da MATÉRIA (#/materia/:id), 2º nível do modelo Canv
 os módulos da matéria em ordem, com o estado de cada um, os resultados de
 aprendizagem (competências) da matéria e o atalho para a prática personalizada.
 */
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleDashed, ListChecks, Stars } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, CircleDashed, ListChecks, Sparkles, Stars } from "lucide-react";
+import { NEW_OVA_SUBJECT_KEY } from "../services/authoring";
+import { safeSet } from "../services/storage";
 import { OvaState, StudentProfile } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { competencyStatusLabel } from "../services/labels";
@@ -20,6 +22,8 @@ interface SubjectPageProps {
 export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPractice }: SubjectPageProps) => {
   const t = useT();
   const { lang } = useLanguage();
+  // Professor/coordenador: atalho para gerar um módulo desta matéria a partir do plano de aula.
+  const isStaff = profile.estudante.role === "tutor" || profile.estudante.role === "admin";
   const group = groupBySubject(profile, profile.estudante.curso ?? "").find((g) => g.subject_id === subjectId);
   const outcomes = profile.competencias.filter((c) => (c.subject_id ?? 0) === subjectId);
   const needsPractice = outcomes.some((c) => c.status !== "desenvolvida" && (c.tentativas ?? 0) > 0);
@@ -47,6 +51,19 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
           <p className="font-semibold text-brand">{t("Matéria", "Course")}</p>
           <h1 className="text-3xl font-bold text-ink">{group.nome}</h1>
         </div>
+        {isStaff && (
+          <button
+            type="button"
+            onClick={() => {
+              safeSet("session", NEW_OVA_SUBJECT_KEY, String(subjectId));
+              window.location.hash = "#/criar-ova";
+            }}
+            className="ml-auto flex min-h-11 items-center gap-2 rounded-[8px] bg-brand px-4 font-semibold text-white transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            <Sparkles size={18} aria-hidden="true" />
+            {t("Criar OVA com IA", "Create module with AI")}
+          </button>
+        )}
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">

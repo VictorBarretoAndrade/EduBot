@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowRight, LoaderCircle, Sparkles } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
+import { safeGet, safeRemove } from "../../services/storage";
 import {
   AuthoringPlan,
   AuthoringStrategy,
@@ -9,7 +10,8 @@ import {
   ParsedAuthoringError,
   createAuthoringDraft,
   generateDraftOutline,
-  parseAuthoringError
+  parseAuthoringError,
+  NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
 
@@ -39,7 +41,14 @@ export const PlanStep = ({
   const toast = useToast();
 
   const [subjectId, setSubjectId] = useState<number>(
-    () => draft?.subject_id ?? subjects[0]?.subject_id ?? 0
+    () => {
+      if (draft?.subject_id) return draft.subject_id;
+      const fromSubjectPage = Number(safeGet("session", NEW_OVA_SUBJECT_KEY));
+      safeRemove("session", NEW_OVA_SUBJECT_KEY);
+      return subjects.some((s) => s.subject_id === fromSubjectPage)
+        ? fromSubjectPage
+        : subjects[0]?.subject_id ?? 0;
+    }
   );
   const [title, setTitle] = useState<string>(() => draft?.plan?.title ?? "");
   const [lessonDate, setLessonDate] = useState<string>(

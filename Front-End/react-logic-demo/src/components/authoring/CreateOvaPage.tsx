@@ -1,12 +1,14 @@
 import { AlertTriangle, ArrowLeft, Check, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
+import { safeGet } from "../../services/storage";
 import {
   AuthoringSubject,
   Draft,
   getAuthoringDraft,
   getAuthoringSubjects,
-  parseAuthoringError
+  parseAuthoringError,
+  NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
 import { ContentStep } from "./ContentStep";
 import { DraftList } from "./DraftList";
@@ -37,7 +39,9 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   const [subjects, setSubjects] = useState<AuthoringSubject[]>([]);
   const [subjectsLoaded, setSubjectsLoaded] = useState(false);
 
-  const [creatingNew, setCreatingNew] = useState(false);
+  const [creatingNew, setCreatingNew] = useState(
+    () => draftId == null && safeGet("session", NEW_OVA_SUBJECT_KEY) != null
+  );
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
