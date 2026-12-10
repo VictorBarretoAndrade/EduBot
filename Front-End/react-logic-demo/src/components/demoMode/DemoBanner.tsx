@@ -51,7 +51,9 @@ export const DemoBanner = ({ kind, onSwitched }: DemoBannerProps) => {
           "Click a student to see detailed performance, or use “Add student” to create one (with or without a sample history)."),
         t("Troque para a visão de aluno, estude um módulo e responda o quiz.", "Switch to the student view, study a module and take the quiz."),
         t("Volte e clique em “Analisar turma”: a Learnia reavalia o seu aluno de teste e o alerta aparece aqui.",
-          "Come back and click “Analyze class”: Learnia re-evaluates your test student and the alert shows up here.")
+          "Come back and click “Analyze class”: Learnia re-evaluates your test student and the alert shows up here."),
+        t("Em “Criar OVA com IA”, cole o plano de uma aula: a IA monta o módulo (resumo, questões, vídeos e links) e você revisa e publica para a sua turma.",
+          "In “Create module with AI”, paste a lesson plan: the AI builds the module (summary, questions, videos and links); you review it and publish it to your class.")
       ]
     : [
         t("Você é o aluno de teste da sua turma de demonstração — começa sem nenhum histórico.",
@@ -96,7 +98,7 @@ export const DemoBanner = ({ kind, onSwitched }: DemoBannerProps) => {
         </button>
       </div>
       {open && (
-        <ol id="demo-guide" className="mx-auto grid max-w-[1400px] gap-2 px-5 pb-3 text-sm text-ink sm:grid-cols-2 lg:grid-cols-4 lg:px-10">
+        <ol id="demo-guide" className={`mx-auto grid max-w-[1400px] gap-2 px-5 pb-3 text-sm text-ink sm:grid-cols-2 lg:px-10 ${steps.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           {steps.map((step, i) => (
             <li key={i} className="flex gap-2 card p-2.5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-2 text-xs font-bold text-ink" aria-hidden="true">
