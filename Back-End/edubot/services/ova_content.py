@@ -13,6 +13,7 @@ from edubot.data.models.base import db
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.ova_content import OvaContent
 from edubot.data.models.ova_draft import OvaDraft
+from edubot.data.models.offerings import Offerings
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.questions import Questions
 from edubot.data.models.resources import Resources
@@ -96,6 +97,35 @@ def _en_alternatives(en_question):
     return None
 
 
+def visible_in_course(course_id):
+    """Expressão peewee: OVAs visíveis para um curso (globais ou do próprio curso)."""
+    if course_id is None:
+        return OVAs.course_id.is_null()
+    return OVAs.course_id.is_null() | (OVAs.course_id == course_id)
+
+
+def ova_visible_to(student, ova):
+    """O usuário do token pode ver este OVA?
+
+    - OVA de um curso (course_id preenchido): só quem é desse curso; admin sem
+      curso (coordenação geral) vê tudo.
+    - OVA global: staff vê; aluno só se a matéria é oferecida no curso dele."""
+    if ova is None:
+        return False
+    data = getattr(student, "__data__", {}) or {}
+    course_id = data.get("course_id")
+    role = data.get("role")
+    is_admin = role == "admin" or bool(data.get("is_admin"))
+    owner = ova.__data__.get("course_id")
+    if owner is not None:
+        return owner == course_id or (is_admin and course_id is None)
+    if role in ("tutor", "admin") or is_admin:
+        return True
+    return course_id is not None and Offerings.select().where(
+        (Offerings.course_id == course_id) &
+        (Offerings.subject_id == ova.__data__["subject_id"])).exists()
+
+
 def publish_draft(draft, author):
     """Publica o rascunho como OVA. Devolve o ova_id.
 
@@ -163,7 +193,9 @@ def publish_draft(draft, author):
             quiz_gate_perc=DEFAULT_QUIZ_GATE if gate is None else gate,
             content_source="db",
             created_by=author_id,
-            position=last_pos + 1)
+            position=last_pos + 1,
+            # visível só no curso em que o rascunho foi criado (demo isolada)
+            course_id=draft.__data__.get("course_id"))
 
         # 5) conteúdo PT sempre; EN só com tradução pronta
         OvaContent.create(ova_id=ova.ova_id, lang="pt", version=1,

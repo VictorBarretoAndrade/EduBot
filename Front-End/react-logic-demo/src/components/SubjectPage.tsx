@@ -7,8 +7,10 @@ Identidade "Relevo": os módulos são marcos de uma trilha (concluído ✓, em c
 não iniciado em pontilhado); as competências são o TERRENO da matéria — morros com
 a cota do professor (DomainMountains).
 */
-import { ArrowLeft, ArrowRight, ListChecks } from "lucide-react";
+import { ArrowLeft, ArrowRight, ListChecks, Sparkles } from "lucide-react";
 import { OvaState, StudentProfile } from "../services/api";
+import { NEW_OVA_SUBJECT_KEY } from "../services/authoring";
+import { safeSet } from "../services/storage";
 import { useLanguage, useT } from "../i18n";
 import { plural } from "../services/format";
 import { groupBySubject, moduleProgress } from "./CoursesHome";
@@ -32,6 +34,8 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
   const outcomes = profile.competencias.filter((c) => (c.subject_id ?? 0) === subjectId);
   const needsPractice = outcomes.some((c) => c.status !== "desenvolvida" && (c.tentativas ?? 0) > 0);
   const atGoal = outcomes.filter((c) => kindOf(c) === "ok").length;
+  // Professor/coordenador: atalho para gerar um módulo desta matéria a partir do plano de aula.
+  const isStaff = profile.estudante.role === "tutor" || profile.estudante.role === "admin";
 
   if (!group) {
     return (
@@ -69,6 +73,19 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
               </p>
             </div>
           </div>
+          {isStaff && (
+            <button
+              type="button"
+              onClick={() => {
+                safeSet("session", NEW_OVA_SUBJECT_KEY, String(subjectId));
+                window.location.hash = "#/criar-ova";
+              }}
+              className="btn btn-acc"
+            >
+              <Sparkles size={18} aria-hidden="true" />
+              {t("Criar OVA com IA", "Create module with AI")}
+            </button>
+          )}
         </div>
       </div>
 

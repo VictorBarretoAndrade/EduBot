@@ -27,3 +27,7 @@ class OVAs(BaseModel):
     created_by = IntegerField(null=True)
     # Ordem do OVA dentro da matéria; NULL vai para o fim.
     position = IntegerField(null=True)
+    # Curso dono do OVA: o publicado pela autoria só aparece para o curso em que
+    # foi criado (a matéria é compartilhada entre cursos via Offerings, e a demo
+    # tem curso-sandbox próprio). NULL = todos os cursos que oferecem a matéria.
+    course_id = IntegerField(null=True)

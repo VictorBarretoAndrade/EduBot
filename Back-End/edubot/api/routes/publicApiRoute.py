@@ -183,6 +183,8 @@ def catalog_ovas():
         subject_id = _int_arg("subject_id")
         if subject_id is not None:
             query = query.where(OVAs.subject_id == subject_id)
+        # API de parceiros: só OVAs globais (os de um curso/demo ficam de fora).
+        query = query.where(OVAs.course_id.is_null())
         rows = list(query.order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
     except PeeweeException as err:

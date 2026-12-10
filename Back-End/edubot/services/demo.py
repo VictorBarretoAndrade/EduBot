@@ -260,9 +260,10 @@ def create_student(coordinator, name, profile=None, kind=KIND_CREATED):
 
 
 def _course_content(course_id):
+    from edubot.services.ova_content import visible_in_course
     ovas = list(OVAs.select()
                 .join(Offerings, on=(OVAs.subject_id == Offerings.subject_id))
-                .where(Offerings.course_id == course_id)
+                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
                 .order_by(OVAs.ova_id))
     ova_ids = [o.ova_id for o in ovas]
     questions = list(Questions.select().where(Questions.ova_id.in_(ova_ids))

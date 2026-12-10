@@ -24,6 +24,7 @@ from edubot.i18n import tr
 from edubot.data.models.students import Students
 from edubot.data.models.courses import Courses
 from edubot.data.models.ovas import OVAs
+from edubot.services.ova_content import visible_in_course
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
@@ -285,7 +286,7 @@ def build_student_profile(student, lang="pt"):
                 .join(OVAProgress, JOIN.LEFT_OUTER,
                       on=((OVAProgress.ova_id == OVAs.ova_id) &
                           (OVAProgress.student_id == sid)))
-                .where(Offerings.course_id == course_id)
+                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
                 # Plano 6: agrupado por matéria (modelo Canvas) e, dentro dela, na
                 # ordem de cadastro dos módulos.
                 .order_by(Subjects.subject_id,
@@ -323,7 +324,7 @@ def build_student_profile(student, lang="pt"):
                 .join(ResourceProgress, JOIN.LEFT_OUTER,
                       on=((ResourceProgress.resource_id == Resources.resource_id) &
                           (ResourceProgress.student_id == sid)))
-                .where(Offerings.course_id == course_id)
+                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
                 .order_by(Resources.ova_id, Resources.resource_id)
                 .dicts())
     resources_by_ova = {}

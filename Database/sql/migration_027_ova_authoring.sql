@@ -10,7 +10,8 @@
 --                GET /ova/<id>/content. Substitui o HTML quando
 --                ovas.content_source = 'db'.
 --   ovas         + content_source ('html' | 'db'; NULL = html),
---                + created_by (professor autor), + position (ordem na matéria).
+--                + created_by (professor autor), + position (ordem na matéria),
+--                + course_id (curso dono; NULL = todos os cursos da matéria).
 --
 -- Contrato: docs/geracao-ova/CONTRATO.md (seção 3).
 --
@@ -37,6 +38,14 @@ SET @stmt = (SELECT IF(COUNT(*) = 0,
   'ALTER TABLE ovas ADD COLUMN position INT NULL', 'SELECT 1')
   FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA='ova_db' AND TABLE_NAME='ovas' AND COLUMN_NAME='position');
+PREPARE s FROM @stmt; EXECUTE s; DEALLOCATE PREPARE s;
+
+-- course_id: curso dono do OVA publicado pela autoria (NULL = todos os cursos que
+-- oferecem a matéria). Isola o OVA criado num curso-sandbox da demo.
+SET @stmt = (SELECT IF(COUNT(*) = 0,
+  'ALTER TABLE ovas ADD COLUMN course_id INT NULL', 'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA='ova_db' AND TABLE_NAME='ovas' AND COLUMN_NAME='course_id');
 PREPARE s FROM @stmt; EXECUTE s; DEALLOCATE PREPARE s;
 
 -- --- ova_content: conteúdo publicado, por idioma e versão ------------------
