@@ -198,9 +198,9 @@ export const PlanStep = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 rounded-[8px] border border-line bg-white p-6 shadow-soft">
+    <form onSubmit={handleSubmit} className="card space-y-6 p-6">
       <div>
-        <h2 className="text-xl font-bold text-ink">
+        <h2 className="h-sec text-ink">
           {t("1. Plano da aula", "1. Lesson plan")}
         </h2>
         <p className="mt-1 text-sm text-muted">
@@ -212,7 +212,7 @@ export const PlanStep = ({
       </div>
 
       {draft && (
-        <div className="rounded-[8px] border border-indigo-200 bg-indigo-50/60 p-4 text-sm text-indigo-900">
+        <div className="rounded border border-line bg-surface-2 p-4 text-sm text-ink">
           {t(
             `Rascunho #${draft.draft_id} salvo. Você pode avançar para o esboço ou gerar um novo esboço a partir deste plano.`,
             `Draft #${draft.draft_id} saved. You can proceed to the outline or regenerate the outline from this plan.`
@@ -223,7 +223,7 @@ export const PlanStep = ({
       {error && (
         <div
           role="alert"
-          className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
         >
           <div className="flex items-start gap-2 font-bold">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -250,7 +250,7 @@ export const PlanStep = ({
             disabled={isLocked || busy || subjects.length === 0}
             onChange={(e) => setSubjectId(Number(e.target.value))}
             required
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
             {subjects.length === 0 && (
               <option value={0}>
@@ -277,7 +277,7 @@ export const PlanStep = ({
             onChange={(e) => setTitle(e.target.value)}
             required
             placeholder={t("Ex.: Limites laterais e continuidade", "E.g., One-sided limits and continuity")}
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
 
@@ -291,7 +291,7 @@ export const PlanStep = ({
             value={lessonDate}
             disabled={isLocked || busy}
             onChange={(e) => setLessonDate(e.target.value)}
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
 
@@ -308,7 +308,7 @@ export const PlanStep = ({
             disabled={isLocked || busy}
             onChange={(e) => setWorkloadHours(e.target.value)}
             placeholder="2"
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
       </div>
@@ -327,7 +327,7 @@ export const PlanStep = ({
             "O que o estudante deve compreender ou ser capaz de realizar ao final desta aula?",
             "What should the student understand or be able to do by the end of this lesson?"
           )}
-          className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
@@ -343,7 +343,7 @@ export const PlanStep = ({
           onChange={(e) => setTopicsText(e.target.value)}
           required
           placeholder={t("Limites laterais\nContinuidade em um ponto", "One-sided limits\nContinuity at a point")}
-          className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
@@ -359,7 +359,7 @@ export const PlanStep = ({
             disabled={isLocked || busy}
             onChange={(e) => setCapacitiesText(e.target.value)}
             placeholder={t("Calcular limites laterais em funções reais", "Compute one-sided limits of real functions")}
-            className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
 
@@ -374,7 +374,7 @@ export const PlanStep = ({
             disabled={isLocked || busy}
             onChange={(e) => setSocioemotionalText(e.target.value)}
             placeholder={t("Trabalho em equipe\nPensamento analítico", "Teamwork\nAnalytical thinking")}
-            className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
       </div>
@@ -389,7 +389,7 @@ export const PlanStep = ({
             value={strategy}
             disabled={isLocked || busy}
             onChange={(e) => setStrategy(e.target.value as AuthoringStrategy | "")}
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
             <option value="">{t("Selecione (opcional)", "Select (optional)")}</option>
             <option value="situacao_problema">{t("Situação-problema", "Problem situation")}</option>
@@ -410,7 +410,7 @@ export const PlanStep = ({
             disabled={isLocked || busy}
             onChange={(e) => setAssessment(e.target.value)}
             placeholder={t("Resolução comentada de casos práticos", "Annotated solution of practical cases")}
-            className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
       </div>
@@ -426,7 +426,7 @@ export const PlanStep = ({
           disabled={isLocked || busy}
           onChange={(e) => setInstructions(e.target.value)}
           placeholder={t("Ex.: Foque em exemplos de chão de fábrica", "E.g., Focus on shop-floor manufacturing examples")}
-          className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
@@ -444,11 +444,11 @@ export const PlanStep = ({
             "Cole aqui apostilas, notas de aula ou trechos de referência que devem embasar o conteúdo gerado...",
             "Paste handouts, lecture notes, or reference excerpts that should ground the generated content..."
           )}
-          className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
-      <div className="rounded-[8px] border border-line bg-slate-50 p-4">
+      <div className="rounded border border-line bg-surface-2 p-4">
         <label htmlFor="plan-rights-ack" className="flex cursor-pointer items-start gap-3 text-sm text-ink">
           <input
             id="plan-rights-ack"
@@ -457,7 +457,7 @@ export const PlanStep = ({
             disabled={isLocked || busy}
             required={hasMaterial}
             onChange={(e) => setRightsAck(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand focus:ring-2 focus:ring-brand"
+            className="mt-0.5 h-4 w-4 rounded border-line-strong bg-surface accent-ink"
           />
           <span>
             <strong className="font-bold">
@@ -480,7 +480,7 @@ export const PlanStep = ({
             type="button"
             onClick={onGoToOutline}
             disabled={busy}
-            className="inline-flex h-11 items-center gap-2 rounded-[8px] border border-line bg-white px-5 text-sm font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className="btn btn-gh"
           >
             {t("Ver esboço atual", "View current outline")}
             <ArrowRight size={16} aria-hidden="true" />
@@ -490,7 +490,7 @@ export const PlanStep = ({
           type="submit"
           disabled={busy || subjects.length === 0}
           aria-busy={busy}
-          className="inline-flex h-11 items-center gap-2 rounded-[8px] bg-brand px-6 text-sm font-bold text-white transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:bg-slate-300"
+          className="btn btn-acc"
         >
           {busy ? (
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />

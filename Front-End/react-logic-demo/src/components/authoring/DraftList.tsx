@@ -62,18 +62,18 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
 
   return (
     <section aria-labelledby="authoring-list-heading" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[8px] border border-line bg-white p-6 shadow-soft">
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-6">
         <div>
-          <div className="flex items-center gap-2 text-brand">
-            <Sparkles size={22} aria-hidden="true" />
-            <span className="text-xs font-bold uppercase tracking-wider">
-              {t("Autoria assistida · Engage-Agent", "Assisted authoring · Engage-Agent")}
+          <div className="k flex items-center gap-2">
+            <Sparkles size={16} aria-hidden="true" />
+            <span>
+              {t("Autoria assistida · Learnia", "Assisted authoring · Learnia")}
             </span>
           </div>
-          <h1 id="authoring-list-heading" className="mt-1 text-2xl font-bold text-ink">
+          <h1 id="authoring-list-heading" className="h-display mt-1.5 text-ink">
             {t("Criar OVA com IA", "Create module with AI")}
           </h1>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-2 max-w-[65ch] text-sm text-muted">
             {t(
               "Transforme o plano de uma aula em um módulo completo com resumo, questões e materiais reais revisados por você.",
               "Turn a single lesson plan into a complete module with summary, questions, and real resources reviewed by you."
@@ -83,7 +83,7 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
         <button
           type="button"
           onClick={onStartNew}
-          className="flex h-11 items-center gap-2 rounded-[8px] bg-brand px-5 text-sm font-bold text-white transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+          className="btn btn-acc"
         >
           <Plus size={18} aria-hidden="true" />
           {t("Novo OVA", "New module")}
@@ -91,23 +91,23 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
       </div>
 
       {loadError && (
-        <div role="alert" className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+        <div role="alert" className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text">
           {loadError}
         </div>
       )}
 
-      <div className="rounded-[8px] border border-line bg-white p-6 shadow-soft">
-        <h2 className="text-lg font-bold text-ink">
+      <div className="card p-6">
+        <h2 className="h-sec text-ink">
           {t("Seus rascunhos", "Your drafts")}
         </h2>
 
         {drafts === null ? (
           <div className="flex items-center justify-center gap-3 py-10 text-muted">
-            <LoaderCircle className="animate-spin text-brand" size={22} aria-hidden="true" />
+            <LoaderCircle className="animate-spin text-trail-text" size={22} aria-hidden="true" />
             <span>{t("Carregando rascunhos...", "Loading drafts...")}</span>
           </div>
         ) : drafts.length === 0 ? (
-          <div className="mt-4 rounded-[8px] border border-dashed border-line bg-slate-50 p-8 text-center">
+          <div className="mt-4 rounded border border-dashed border-line-strong bg-surface-2 p-8 text-center">
             <p className="text-sm text-muted">
               {t(
                 "Nenhum rascunho encontrado. Clique em “Novo OVA” para iniciar a partir de um plano de aula.",
@@ -133,14 +133,14 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-ink">{title}</span>
+                      <span className="font-semibold text-ink">{title}</span>
                       {isPublished ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                        <span className="tag tag-ok">
                           <CheckCircle2 size={13} aria-hidden="true" />
                           {t("Publicado", "Published")}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                        <span className="tag tag-mid">
                           <FileText size={13} aria-hidden="true" />
                           {t("Rascunho", "Draft")}
                         </span>
@@ -149,11 +149,11 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted">
                       <span>{subjectLabel(item.subject_id)}</span>
                       {dateText && (
-                        <span>
+                        <span className="num">
                           · {t("Aula:", "Lesson:")} {dateText}
                         </span>
                       )}
-                      <span>· #{item.draft_id}</span>
+                      <span className="num">· #{item.draft_id}</span>
                     </div>
                   </div>
 
@@ -161,7 +161,7 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
                     {item.published_ova_id != null && (
                       <a
                         href={`#/modulo/${item.published_ova_id}`}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[8px] border border-line bg-white px-3.5 text-sm font-semibold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        className="btn btn-gh btn-sm"
                       >
                         <ExternalLink size={15} aria-hidden="true" />
                         {t("Ver módulo", "View module")}
@@ -171,7 +171,7 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
                       type="button"
                       onClick={() => onOpenDraft(item.draft_id)}
                       disabled={isDeleting}
-                      className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-indigo-50 px-4 text-sm font-bold text-indigo-800 transition hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                      className="btn btn-pri btn-sm"
                     >
                       {t("Continuar", "Continue")}
                     </button>
@@ -182,7 +182,7 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
                         disabled={isDeleting}
                         aria-busy={isDeleting}
                         aria-label={t(`Descartar rascunho ${title}`, `Discard draft ${title}`)}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[8px] border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+                        className="btn btn-gh btn-sm text-trail-text hover:border-trail"
                       >
                         {isDeleting ? (
                           <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />

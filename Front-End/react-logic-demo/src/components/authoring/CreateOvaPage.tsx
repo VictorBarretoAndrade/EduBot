@@ -130,7 +130,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   if (!subjectsLoaded) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center gap-3 text-muted">
-        <LoaderCircle className="animate-spin text-brand" size={28} aria-hidden="true" />
+        <LoaderCircle className="animate-spin text-trail-text" size={28} aria-hidden="true" />
         <span>{t("Carregando...", "Loading...")}</span>
       </div>
     );
@@ -154,7 +154,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   if (loadingDraft) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center gap-3 text-muted">
-        <LoaderCircle className="animate-spin text-brand" size={28} aria-hidden="true" />
+        <LoaderCircle className="animate-spin text-trail-text" size={28} aria-hidden="true" />
         <span>{t("Carregando rascunho...", "Loading draft...")}</span>
       </div>
     );
@@ -166,14 +166,14 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
         <button
           type="button"
           onClick={handleBackToDraftList}
-          className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-slate-50"
+          className="btn btn-gh btn-sm"
         >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("Voltar aos rascunhos", "Back to drafts")}
         </button>
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800"
+          className="flex items-start gap-2 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text"
         >
           <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{draftError}</span>
@@ -200,14 +200,14 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
         <button
           type="button"
           onClick={handleBackToDraftList}
-          className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-white px-3.5 text-sm font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="btn btn-gh btn-sm"
         >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("Todos os rascunhos", "All drafts")}
         </button>
 
         {draft && (
-          <div className="text-xs font-semibold text-muted">
+          <div className="num text-xs font-medium text-muted">
             {t(`Rascunho #${draft.draft_id}`, `Draft #${draft.draft_id}`)} ·{" "}
             {draft.plan?.title ?? ""}
           </div>
@@ -217,7 +217,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
       {/* Assistente em 4 passos com aria-current="step" no passo ativo */}
       <nav
         aria-label={t("Etapas de criação do OVA", "Module creation steps")}
-        className="rounded-[8px] border border-line bg-white p-4 shadow-soft"
+        className="card p-3"
       >
         <ol className="grid gap-2 sm:grid-cols-4">
           {steps.map((step) => {
@@ -229,22 +229,25 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
                   type="button"
                   disabled={!step.enabled}
                   aria-current={isActive ? "step" : undefined}
+                  aria-label={`${step.num}. ${t(step.pt, step.en)}${
+                    isCompleted ? t(" (concluída)", " (done)") : !step.enabled ? t(" (bloqueada)", " (locked)") : ""
+                  }`}
                   onClick={() => setActiveStep(step.num)}
-                  className={`flex w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  className={`flex w-full items-center gap-3 rounded border px-3.5 py-2.5 text-left text-sm font-semibold transition-colors duration-rapido ${
                     isActive
-                      ? "border-brand bg-indigo-50 text-indigo-900"
+                      ? "border-ink bg-surface-2 text-ink"
                       : step.enabled
-                        ? "border-line bg-white text-ink hover:bg-slate-50"
-                        : "cursor-not-allowed border-line bg-slate-50 text-muted opacity-60"
+                        ? "border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2"
+                        : "cursor-not-allowed border-line bg-surface-2 text-muted opacity-60"
                   }`}
                 >
                   <span
-                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    className={`num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
                       isActive
-                        ? "bg-brand text-white"
+                        ? "border-ink bg-ink text-on-ink"
                         : isCompleted
-                          ? "bg-emerald-100 text-emerald-900"
-                          : "bg-slate-200 text-slate-700"
+                          ? "border-mata text-mata"
+                          : "border-line-strong text-muted"
                     }`}
                   >
                     {isCompleted ? <Check size={13} aria-hidden="true" /> : step.num}

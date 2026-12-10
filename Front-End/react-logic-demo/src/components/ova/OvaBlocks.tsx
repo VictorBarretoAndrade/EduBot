@@ -23,23 +23,23 @@ interface CalloutStyle {
 const CALLOUT_STYLES: Record<CalloutVariant, CalloutStyle> = {
   atencao: {
     icon: AlertTriangle,
-    boxClass: "border-amber-300 bg-amber-50 text-amber-950",
-    headerClass: "text-amber-900"
+    boxClass: "border-l-2 border-trail py-2 pl-4 text-ink",
+    headerClass: "text-trail-text"
   },
   exemplo: {
     icon: BookOpenText,
-    boxClass: "border-indigo-200 bg-indigo-50/70 text-slate-800",
-    headerClass: "text-indigo-900"
+    boxClass: "rounded border border-line border-l-2 border-l-ink bg-surface-2 p-5 text-ink",
+    headerClass: "text-ink"
   },
   dica: {
     icon: Lightbulb,
-    boxClass: "border-emerald-200 bg-emerald-50/70 text-slate-800",
-    headerClass: "text-emerald-900"
+    boxClass: "rounded border border-line border-l-2 border-l-mata bg-surface-2 p-5 text-ink",
+    headerClass: "text-mata"
   },
   nota: {
     icon: Info,
-    boxClass: "border-slate-300 bg-slate-50 text-slate-800",
-    headerClass: "text-slate-800"
+    boxClass: "rounded border border-line border-l-2 border-l-line-strong bg-surface-2 p-5 text-ink",
+    headerClass: "text-muted"
   }
 };
 
@@ -52,7 +52,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
 
   switch (block.kind) {
     case "paragraph":
-      return <p className="leading-relaxed text-slate-700">{block.text}</p>;
+      return <p className="max-w-[70ch] text-[17px] leading-[1.65] text-ink">{block.text}</p>;
 
     case "image":
       return (
@@ -60,7 +60,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
           src={block.src}
           alt={block.alt ?? ""}
           loading="lazy"
-          className="mx-auto max-h-[420px] w-full rounded-[8px] object-contain"
+          className="mx-auto max-h-[420px] w-full rounded object-contain"
         />
       );
 
@@ -76,7 +76,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
         <ListTag
           className={`${
             block.ordered ? "list-decimal" : "list-disc"
-          } space-y-2 pl-6 leading-relaxed text-slate-700`}
+          } max-w-[70ch] space-y-2 pl-6 text-[17px] leading-[1.65] text-ink`}
         >
           {block.items.map((item, idx) => (
             <li key={idx}>{item}</li>
@@ -102,34 +102,34 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
       return (
         <aside
           aria-label={calloutTitle ? `${variantLabel}: ${calloutTitle}` : variantLabel}
-          className={`rounded-[8px] border border-l-4 p-5 ${style.boxClass}`}
+          className={style.boxClass}
         >
           <div className={`mb-2 flex flex-wrap items-center gap-2 text-sm font-bold ${style.headerClass}`}>
             <Icon size={18} aria-hidden="true" className="shrink-0" />
-            <span className="uppercase tracking-wide">{variantLabel}</span>
+            <span className="font-mono text-[11.5px] font-medium uppercase tracking-[0.1em]">{variantLabel}</span>
             {calloutTitle && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-base font-bold normal-case tracking-normal">{calloutTitle}</span>
+                <span className="text-base font-bold normal-case tracking-normal text-ink">{calloutTitle}</span>
               </>
             )}
           </div>
-          <p className="leading-relaxed">{block.text}</p>
+          <p className="max-w-[70ch] text-[16px] leading-[1.65] text-ink">{block.text}</p>
         </aside>
       );
     }
 
     case "code":
       return (
-        <div className="overflow-hidden rounded-[8px] border border-slate-800 bg-slate-900 text-slate-100">
+        <div className="overflow-hidden rounded border border-line-strong bg-surface-2 text-ink">
           {block.language && (
-            <div className="border-b border-slate-800 bg-slate-950/60 px-4 py-1.5 font-mono text-xs text-slate-300">
+            <div className="border-b border-line bg-surface px-4 py-1.5 font-mono text-xs text-muted">
               {block.language}
             </div>
           )}
           <pre
             tabIndex={0}
-            className="overflow-x-auto p-4 font-mono text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="overflow-x-auto p-4 font-mono text-sm leading-relaxed text-ink"
           >
             <code>{block.text}</code>
           </pre>
@@ -138,7 +138,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
 
     case "formula":
       return (
-        <div className="overflow-x-auto rounded-[8px] border border-line bg-slate-50 px-4 py-3 text-center">
+        <div className="overflow-x-auto rounded border border-line bg-surface-2 px-4 py-3 text-center">
           <code
             aria-label={t(`Fórmula: ${block.latex}`, `Formula: ${block.latex}`)}
             className="font-mono text-base text-ink"

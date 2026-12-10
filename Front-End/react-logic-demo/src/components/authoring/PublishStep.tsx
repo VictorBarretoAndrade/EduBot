@@ -135,7 +135,7 @@ export const PublishStep = ({
   const enStatusBadge = () => {
     if (enStatus === "pronto") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-900">
+        <span className="tag tag-ok">
           <CheckCircle2 size={14} aria-hidden="true" />
           {t("Pronto", "Ready")}
         </span>
@@ -143,14 +143,14 @@ export const PublishStep = ({
     }
     if (enStatus === "desatualizado") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-950">
+        <span className="tag tag-low">
           <AlertTriangle size={14} aria-hidden="true" />
           {t("Desatualizado", "Outdated")}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+      <span className="tag tag-mid">
         <Info size={14} aria-hidden="true" />
         {t("Pendente", "Pending")}
       </span>
@@ -158,9 +158,9 @@ export const PublishStep = ({
   };
 
   return (
-    <div className="space-y-6 rounded-[8px] border border-line bg-white p-6 shadow-soft">
+    <div className="card space-y-6 p-6">
       <div>
-        <h2 className="text-xl font-bold text-ink">
+        <h2 className="h-sec text-ink">
           {t("4. Checklist e publicação", "4. Checklist and publishing")}
         </h2>
         <p className="mt-1 text-sm text-muted">
@@ -174,13 +174,13 @@ export const PublishStep = ({
       {publishedOvaId != null && (
         <div
           role="status"
-          className="rounded-[8px] border border-emerald-300 bg-emerald-50 p-5 text-emerald-950"
+          className="rounded border border-line border-l-2 border-l-mata bg-surface-2 p-5 text-ink"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <CheckCircle2
                 size={22}
-                className="mt-0.5 shrink-0 text-emerald-700"
+                className="mt-0.5 shrink-0 text-mata"
                 aria-hidden="true"
               />
               <div>
@@ -190,7 +190,7 @@ export const PublishStep = ({
                     "Module published successfully and available to students!"
                   )}
                 </div>
-                <p className="mt-0.5 text-sm">
+                <p className="mt-0.5 text-sm text-muted">
                   {t(
                     `Identificador do módulo publicado: #${publishedOvaId}.`,
                     `Published module ID: #${publishedOvaId}.`
@@ -201,7 +201,7 @@ export const PublishStep = ({
 
             <a
               href={`#/modulo/${publishedOvaId}`}
-              className="inline-flex h-10 items-center gap-2 rounded-[8px] bg-emerald-700 px-4 text-sm font-bold text-white transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
+              className="btn btn-pri btn-sm"
             >
               <ExternalLink size={16} aria-hidden="true" />
               {t("Abrir módulo publicado", "Open published module")}
@@ -213,7 +213,7 @@ export const PublishStep = ({
       {error && (
         <div
           role="alert"
-          className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
         >
           <div className="flex items-start gap-2 font-bold">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -230,22 +230,22 @@ export const PublishStep = ({
       )}
 
       {/* Checklist */}
-      <div className="space-y-4 rounded-[8px] border border-line bg-slate-50/70 p-5">
+      <div className="space-y-4 rounded border border-line bg-surface-2 p-5">
         <h3 className="text-base font-bold text-ink">
           {t("Checklist de validação", "Validation checklist")}
         </h3>
 
         <ul className="space-y-3 text-sm">
           {/* Seções */}
-          <li className="flex items-start gap-3 rounded-[8px] border border-line bg-white p-3.5">
+          <li className="flex items-start gap-3 rounded border border-line bg-surface p-3.5">
             {allSectionsGenerated ? (
               <CheckCircle2
                 size={19}
-                className="mt-0.5 shrink-0 text-emerald-600"
+                className="mt-0.5 shrink-0 text-mata"
                 aria-hidden="true"
               />
             ) : (
-              <XCircle size={19} className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
+              <XCircle size={19} className="mt-0.5 shrink-0 text-trail-text" aria-hidden="true" />
             )}
             <div>
               <div className="font-bold text-ink">
@@ -260,7 +260,7 @@ export const PublishStep = ({
                     )}
               </div>
               {missingSections.length > 0 && (
-                <p className="mt-1 text-xs text-rose-700">
+                <p className="mt-1 text-xs text-trail-text">
                   {t("Faltando:", "Missing:")}{" "}
                   {missingSections.map((s) => s.heading).join(", ")}
                 </p>
@@ -272,23 +272,23 @@ export const PublishStep = ({
           {competencyChecks.map((chk) => (
             <li
               key={chk.comp.ref}
-              className="flex items-start gap-3 rounded-[8px] border border-line bg-white p-3.5"
+              className="flex items-start gap-3 rounded border border-line bg-surface p-3.5"
             >
               {chk.ok ? (
                 <CheckCircle2
                   size={19}
-                  className="mt-0.5 shrink-0 text-emerald-600"
+                  className="mt-0.5 shrink-0 text-mata"
                   aria-hidden="true"
                 />
               ) : (
-                <XCircle size={19} className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
+                <XCircle size={19} className="mt-0.5 shrink-0 text-trail-text" aria-hidden="true" />
               )}
               <div className="flex-1">
                 <div className="font-bold text-ink">
                   [{chk.comp.ref}] {chk.label} —{" "}
                   {chk.ok ? t("Cobertura OK", "Coverage OK") : t("Cobertura insuficiente", "Insufficient coverage")}
                 </div>
-                <div className="mt-1 text-xs text-muted">
+                <div className="num mt-1 text-xs text-muted">
                   {t(
                     `Aceitas: ${chk.total}/3 · Fáceis/médias: ${chk.easyMed}/2 · Difíceis: ${chk.hard}/1`,
                     `Accepted: ${chk.total}/3 · Easy/medium: ${chk.easyMed}/2 · Hard: ${chk.hard}/1`
@@ -299,17 +299,17 @@ export const PublishStep = ({
           ))}
 
           {/* Aviso do juiz (não bloqueia) */}
-          <li className="flex items-start gap-3 rounded-[8px] border border-line bg-white p-3.5">
+          <li className="flex items-start gap-3 rounded border border-line bg-surface p-3.5">
             {unreviewedDisagreedCount === 0 ? (
               <CheckCircle2
                 size={19}
-                className="mt-0.5 shrink-0 text-emerald-600"
+                className="mt-0.5 shrink-0 text-mata"
                 aria-hidden="true"
               />
             ) : (
               <AlertTriangle
                 size={19}
-                className="mt-0.5 shrink-0 text-amber-600"
+                className="mt-0.5 shrink-0 text-trail-text"
                 aria-hidden="true"
               />
             )}
@@ -331,7 +331,7 @@ export const PublishStep = ({
       </div>
 
       {/* Tradução EN */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[8px] border border-line bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded border border-line bg-surface p-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-ink">
@@ -352,12 +352,12 @@ export const PublishStep = ({
           onClick={handleTranslate}
           disabled={busy}
           aria-busy={busyAction === "translate"}
-          className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+          className="btn btn-gh btn-sm"
         >
           {busyAction === "translate" ? (
             <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
           ) : (
-            <Languages size={16} className="text-brand" aria-hidden="true" />
+            <Languages size={16} aria-hidden="true" />
           )}
           {t("Traduzir para inglês", "Translate to English")}
         </button>
@@ -380,7 +380,7 @@ export const PublishStep = ({
           value={quizGatePerc}
           disabled={busy}
           onChange={(e) => setQuizGatePerc(e.target.value)}
-          className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
         <p className="mt-1 text-xs text-muted">
           {t("Padrão: 70%. Use 0 para liberar sem trava.", "Default: 70%. Use 0 for no lock.")}
@@ -393,7 +393,7 @@ export const PublishStep = ({
           type="button"
           onClick={onBackToContent}
           disabled={busy}
-          className="inline-flex h-11 items-center gap-2 rounded-[8px] border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+          className="btn btn-gh"
         >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("Voltar ao conteúdo", "Back to content")}
@@ -404,7 +404,7 @@ export const PublishStep = ({
           onClick={handlePublish}
           disabled={busy}
           aria-busy={busyAction === "publish"}
-          className="inline-flex h-11 items-center gap-2 rounded-[8px] bg-emerald-600 px-6 text-sm font-bold text-white transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:bg-slate-300"
+          className="btn btn-acc"
         >
           {busyAction === "publish" ? (
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />

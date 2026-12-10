@@ -362,7 +362,7 @@ export const ContentStep = ({
       {error && (
         <div
           role="alert"
-          className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
         >
           <div className="flex items-start gap-2 font-bold">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -380,8 +380,8 @@ export const ContentStep = ({
 
       {/* 1. Seções de conteúdo */}
       <section aria-labelledby="content-sections-heading" className="space-y-4">
-        <div className="rounded-[8px] border border-line bg-white p-6 shadow-soft">
-          <h2 id="content-sections-heading" className="text-xl font-bold text-ink">
+        <div className="card p-6">
+          <h2 id="content-sections-heading" className="h-sec text-ink">
             {t("3. Revisão de conteúdo, questões e mídias", "3. Review content, questions, and media")}
           </h2>
           <p className="mt-1 text-sm text-muted">
@@ -403,19 +403,19 @@ export const ContentStep = ({
           return (
             <div
               key={sec.id}
-              className="rounded-[8px] border border-line bg-white p-6 shadow-soft"
+              className="card p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <span className="font-bold uppercase text-brand">
+                    <span className="k">
                       {t(`Seção ${secIdx + 1}`, `Section ${secIdx + 1}`)}
                     </span>
-                    <span>· {sec.competency_ref}</span>
-                    <span>· Bloom: {sec.bloom}</span>
+                    <span className="num">· {sec.competency_ref}</span>
+                    <span className="num">· Bloom: {sec.bloom}</span>
                   </div>
-                  <h3 className="mt-1 text-lg font-bold text-ink">{sec.heading}</h3>
-                  {sec.goal && <p className="text-xs text-muted">{sec.goal}</p>}
+                  <h3 className="h-sec mt-1 text-ink">{sec.heading}</h3>
+                  {sec.goal && <p className="mt-1 text-xs text-muted">{sec.goal}</p>}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -424,7 +424,7 @@ export const ContentStep = ({
                     onClick={() => handleRegenerateSection(sec.id)}
                     disabled={busy}
                     aria-busy={isRegenBusy}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-line bg-white px-3 text-xs font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                    className="btn btn-gh btn-sm"
                   >
                     {isRegenBusy ? (
                       <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -438,7 +438,7 @@ export const ContentStep = ({
                       type="button"
                       onClick={() => startEditSection(sec.id)}
                       disabled={busy}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-indigo-50 px-3 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+                      className="btn btn-gh btn-sm"
                     >
                       <Pencil size={14} aria-hidden="true" />
                       {t("Editar", "Edit")}
@@ -448,12 +448,12 @@ export const ContentStep = ({
               </div>
 
               {warnings.length > 0 && (
-                <div className="mt-4 rounded-[8px] border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950">
+                <div className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm text-ink">
                   <div className="flex items-center gap-2 font-bold">
-                    <AlertTriangle size={16} className="shrink-0 text-amber-700" aria-hidden="true" />
+                    <AlertTriangle size={16} className="shrink-0 text-trail-text" aria-hidden="true" />
                     <span>{t("Avisos da geração", "Generation warnings")}</span>
                   </div>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-6 text-xs">
+                  <ul className="mt-1.5 list-disc space-y-1 pl-6 text-xs text-muted">
                     {warnings.map((w, wIdx) => (
                       <li key={wIdx}>{w}</li>
                     ))}
@@ -486,7 +486,7 @@ export const ContentStep = ({
                             onChange={(e) =>
                               updateEditedBlock(bIdx, { ...b, text: e.target.value })
                             }
-                            className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           />
                         </div>
                       );
@@ -511,7 +511,7 @@ export const ContentStep = ({
                                 items: e.target.value.split(/\r?\n/)
                               })
                             }
-                            className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           />
                         </div>
                       );
@@ -520,7 +520,7 @@ export const ContentStep = ({
                       return (
                         <div
                           key={bIdx}
-                          className="space-y-2 rounded-[8px] border border-line bg-slate-50 p-3"
+                          className="space-y-2 rounded border border-line bg-surface-2 p-3"
                         >
                           <div>
                             <label
@@ -543,7 +543,7 @@ export const ContentStep = ({
                                   title: e.target.value || undefined
                                 })
                               }
-                              className="mt-1 h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink focus:border-brand focus:outline-none"
+                              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                             />
                           </div>
                           <div>
@@ -558,7 +558,7 @@ export const ContentStep = ({
                               onChange={(e) =>
                                 updateEditedBlock(bIdx, { ...b, text: e.target.value })
                               }
-                              className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 text-sm text-ink focus:border-brand focus:outline-none"
+                              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                             />
                           </div>
                         </div>
@@ -578,7 +578,7 @@ export const ContentStep = ({
                             onChange={(e) =>
                               updateEditedBlock(bIdx, { ...b, text: e.target.value })
                             }
-                            className="mt-1 w-full rounded-[8px] border border-line bg-slate-900 p-2.5 font-mono text-xs text-slate-100 focus:border-brand focus:outline-none"
+                            className="field mt-1 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-60"
                           />
                         </div>
                       );
@@ -597,7 +597,7 @@ export const ContentStep = ({
                             onChange={(e) =>
                               updateEditedBlock(bIdx, { ...b, latex: e.target.value })
                             }
-                            className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 font-mono text-sm text-ink focus:border-brand focus:outline-none"
+                            className="field mt-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           />
                         </div>
                       );
@@ -619,7 +619,7 @@ export const ContentStep = ({
                             onChange={(e) =>
                               updateEditedBlock(bIdx, { ...b, alt: e.target.value })
                             }
-                            className="mt-1 h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink focus:border-brand focus:outline-none"
+                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           />
                         </div>
                       );
@@ -628,7 +628,7 @@ export const ContentStep = ({
                       return (
                         <div
                           key={bIdx}
-                          className="space-y-2 rounded-[8px] border border-line bg-slate-50 p-3"
+                          className="space-y-2 rounded border border-line bg-surface-2 p-3"
                         >
                           <div className="text-xs font-bold text-ink">
                             {t(`Carrossel #${bIdx + 1}`, `Carousel #${bIdx + 1}`)}
@@ -654,7 +654,7 @@ export const ContentStep = ({
                                     )
                                   })
                                 }
-                                className="mt-1 w-full rounded-[8px] border border-line bg-white p-2 text-sm text-ink"
+                                className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                               />
                             </div>
                           ))}
@@ -664,7 +664,7 @@ export const ContentStep = ({
                     return (
                       <div
                         key={bIdx}
-                        className="space-y-2 rounded-[8px] border border-line bg-slate-50 p-3"
+                        className="space-y-2 rounded border border-line bg-surface-2 p-3"
                       >
                         <div className="text-xs font-bold text-ink">
                           {t(`Acordeão #${bIdx + 1}`, `Accordion #${bIdx + 1}`)}
@@ -690,7 +690,7 @@ export const ContentStep = ({
                                   )
                                 })
                               }
-                              className="h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink"
+                              className="field text-sm disabled:cursor-not-allowed disabled:opacity-60"
                             />
                             <label
                               htmlFor={`${fieldId}-acc-body-${aIdx}`}
@@ -711,7 +711,7 @@ export const ContentStep = ({
                                   )
                                 })
                               }
-                              className="w-full rounded-[8px] border border-line bg-white p-2 text-sm text-ink"
+                              className="field text-sm disabled:cursor-not-allowed disabled:opacity-60"
                             />
                           </div>
                         ))}
@@ -724,7 +724,7 @@ export const ContentStep = ({
                       type="button"
                       onClick={() => setEditingSectionId(null)}
                       disabled={busy}
-                      className="h-9 rounded-[8px] border border-line bg-white px-4 text-xs font-bold text-ink transition hover:bg-slate-50"
+                      className="btn btn-gh btn-sm"
                     >
                       {t("Cancelar", "Cancel")}
                     </button>
@@ -733,7 +733,7 @@ export const ContentStep = ({
                       onClick={() => handleSaveSection(sec.id)}
                       disabled={busy}
                       aria-busy={isSaveBusy}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-brand px-4 text-xs font-bold text-white transition hover:opacity-95 disabled:bg-slate-300"
+                      className="btn btn-pri btn-sm"
                     >
                       {isSaveBusy && (
                         <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -758,15 +758,15 @@ export const ContentStep = ({
       {/* 2. Questões agrupadas por competência */}
       <section
         aria-labelledby="content-questions-heading"
-        className="space-y-4 rounded-[8px] border border-line bg-white p-6 shadow-soft"
+        className="card space-y-4 p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div>
-            <h3 id="content-questions-heading" className="text-lg font-bold text-ink">
+            <h3 id="content-questions-heading" className="h-sec text-ink">
               {t("Questões do quiz por competência", "Quiz questions by learning outcome")} (
               {questions.length})
             </h3>
-            <p className="text-xs text-muted">
+            <p className="mt-1 text-xs text-muted">
               {t(
                 "Para publicar, cada competência exige ao menos 3 questões aceitas (≥ 2 fáceis/médias e ≥ 1 difícil).",
                 "To publish, each learning outcome requires at least 3 accepted questions (≥ 2 easy/medium and ≥ 1 hard)."
@@ -779,7 +779,7 @@ export const ContentStep = ({
             onClick={handleRegenerateQuestions}
             disabled={busy}
             aria-busy={busyKey === "regen-questions"}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-line bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className="btn btn-gh btn-sm"
           >
             {busyKey === "regen-questions" ? (
               <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -799,7 +799,7 @@ export const ContentStep = ({
             {groupedQuestions.map((group) => (
               <div key={group.ref} className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded bg-indigo-100 px-2 py-0.5 font-mono text-xs font-bold text-indigo-900">
+                  <span className="chip">
                     {group.ref}
                   </span>
                   <h4 className="text-sm font-bold text-ink">{group.title}</h4>
@@ -823,30 +823,30 @@ export const ContentStep = ({
                       return (
                         <li
                           key={idx}
-                          className="rounded-[8px] border border-line bg-slate-50/60 p-4"
+                          className="rounded border border-line bg-surface-2 p-4"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="rounded-[8px] border border-line bg-white px-2.5 py-0.5 text-xs font-bold text-ink">
+                              <span className="chip">
                                 {difficultyLabel(q.difficulty)}
                               </span>
 
                               {judgeDisagrees ? (
-                                <span className="inline-flex items-center gap-1 rounded-[8px] border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                                <span className="tag tag-low">
                                   {t("⚠ Conferir", "⚠ Check")}
                                   {q.judge?.answer
                                     ? ` (${t("juiz:", "judge:")} ${q.judge.answer.toUpperCase()})`
                                     : ""}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-[8px] border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+                                <span className="tag tag-ok">
                                   <CheckCircle2 size={13} aria-hidden="true" />
                                   {t("Confere", "Verified")}
                                 </span>
                               )}
 
                               {judgeDisagrees && isReviewed && (
-                                <span className="inline-flex items-center gap-1 rounded-[8px] border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-900">
+                                <span className="tag tag-mid">
                                   <Check size={12} aria-hidden="true" />
                                   {t("Revisada", "Reviewed")}
                                 </span>
@@ -859,7 +859,7 @@ export const ContentStep = ({
                                   type="button"
                                   onClick={() => onMarkQuestionReviewed(idx)}
                                   disabled={busy}
-                                  className="text-xs font-bold text-indigo-800 underline hover:text-indigo-950"
+                                  className="text-xs font-bold text-trail-text underline underline-offset-[3px] hover:text-ink"
                                 >
                                   {t("Marcar como conferida", "Mark as reviewed")}
                                 </button>
@@ -870,7 +870,7 @@ export const ContentStep = ({
                                   type="button"
                                   onClick={() => startEditQuestion(idx)}
                                   disabled={busy}
-                                  className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-line bg-white px-2.5 text-xs font-bold text-ink transition hover:bg-slate-50"
+                                  className="btn btn-gh btn-sm"
                                 >
                                   <Pencil size={13} aria-hidden="true" />
                                   {t("Editar", "Edit")}
@@ -889,7 +889,7 @@ export const ContentStep = ({
                                   onChange={(e) =>
                                     handleToggleQuestionAccepted(idx, e.target.checked)
                                   }
-                                  className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-2 focus:ring-brand"
+                                  className="h-4 w-4 rounded border-line-strong bg-surface accent-ink"
                                 />
                                 {t("Aceitar", "Accept")}
                               </label>
@@ -916,7 +916,7 @@ export const ContentStep = ({
                                       statement: e.target.value
                                     })
                                   }
-                                  className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 text-sm text-ink"
+                                  className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                               </div>
 
@@ -945,7 +945,7 @@ export const ContentStep = ({
                                           alternatives: { alternatives: copy }
                                         });
                                       }}
-                                      className="mt-1 h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink"
+                                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                                     />
                                   </div>
                                 ))}
@@ -969,7 +969,7 @@ export const ContentStep = ({
                                         answer: e.target.value as AnswerLetter
                                       })
                                     }
-                                    className="mt-1 h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink"
+                                    className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     {LETTERS.map((l) => (
                                       <option key={l} value={l}>
@@ -996,7 +996,7 @@ export const ContentStep = ({
                                         difficulty: Number(e.target.value)
                                       })
                                     }
-                                    className="mt-1 h-9 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink"
+                                    className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     <option value={1}>{t("1 — Fácil", "1 — Easy")}</option>
                                     <option value={2}>{t("2 — Média", "2 — Medium")}</option>
@@ -1023,7 +1023,7 @@ export const ContentStep = ({
                                       rationale: e.target.value
                                     })
                                   }
-                                  className="mt-1 w-full rounded-[8px] border border-line bg-white p-2.5 text-sm text-ink"
+                                  className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                                 />
                               </div>
 
@@ -1035,7 +1035,7 @@ export const ContentStep = ({
                                     setQuestionForm(null);
                                   }}
                                   disabled={busy}
-                                  className="h-9 rounded-[8px] border border-line bg-white px-3.5 text-xs font-bold text-ink"
+                                  className="btn btn-gh btn-sm"
                                 >
                                   {t("Cancelar", "Cancel")}
                                 </button>
@@ -1044,7 +1044,7 @@ export const ContentStep = ({
                                   onClick={handleSaveEditedQuestion}
                                   disabled={busy}
                                   aria-busy={busyKey === `save-q-${idx}`}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-brand px-4 text-xs font-bold text-white disabled:bg-slate-300"
+                                  className="btn btn-pri btn-sm"
                                 >
                                   {busyKey === `save-q-${idx}` && (
                                     <LoaderCircle
@@ -1067,10 +1067,10 @@ export const ContentStep = ({
                                   return (
                                     <li
                                       key={letter}
-                                      className={`flex flex-wrap items-center justify-between gap-2 rounded-[8px] border px-3 py-2 text-sm ${
+                                      className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-sm ${
                                         isCorrect
-                                          ? "border-emerald-300 bg-emerald-50 text-emerald-950"
-                                          : "border-line bg-white text-slate-700"
+                                          ? "border-mata bg-mata/10 text-ink"
+                                          : "border-line bg-surface text-ink"
                                       }`}
                                     >
                                       <span>
@@ -1078,7 +1078,7 @@ export const ContentStep = ({
                                         {alts[aIdx] ?? ""}
                                       </span>
                                       {isCorrect && (
-                                        <span className="inline-flex items-center gap-1 rounded bg-emerald-200/80 px-2 py-0.5 text-xs font-bold text-emerald-950">
+                                        <span className="tag tag-ok">
                                           <Check size={13} aria-hidden="true" />
                                           ✔ {t("correta", "correct")}
                                         </span>
@@ -1110,15 +1110,15 @@ export const ContentStep = ({
       {/* 3. Mídias complementares */}
       <section
         aria-labelledby="content-media-heading"
-        className="space-y-4 rounded-[8px] border border-line bg-white p-6 shadow-soft"
+        className="card space-y-4 p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div>
-            <h3 id="content-media-heading" className="text-lg font-bold text-ink">
+            <h3 id="content-media-heading" className="h-sec text-ink">
               {t("Mídias e materiais complementares", "Supplementary media and resources")} (
               {mediaList.length})
             </h3>
-            <p className="text-xs text-muted">
+            <p className="mt-1 text-xs text-muted">
               {t(
                 "Selecione vídeos, leituras e links verificados ou adicione um link próprio.",
                 "Select verified videos, readings, and links, or paste your own link."
@@ -1131,7 +1131,7 @@ export const ContentStep = ({
             onClick={handleSearchMedia}
             disabled={busy}
             aria-busy={busyKey === "search-media"}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-line bg-white px-3.5 text-xs font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className="btn btn-gh btn-sm"
           >
             {busyKey === "search-media" ? (
               <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -1157,7 +1157,7 @@ export const ContentStep = ({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-bold uppercase text-slate-700">
+                      <span className="tag tag-mid">
                         {item.kind}
                       </span>
                       <span className="text-xs font-semibold text-muted">
@@ -1171,7 +1171,7 @@ export const ContentStep = ({
                         href={href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-bold text-brand underline hover:opacity-80"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-trail-text underline underline-offset-[3px] hover:text-ink"
                       >
                         <ExternalLink size={13} aria-hidden="true" />
                         {href}
@@ -1189,7 +1189,7 @@ export const ContentStep = ({
                       checked={item.accepted}
                       disabled={busy}
                       onChange={(e) => handleToggleMediaAccepted(mIdx, e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-2 focus:ring-brand"
+                      className="h-4 w-4 rounded border-line-strong bg-surface accent-ink"
                     />
                     {t("Aceitar", "Accept")}
                   </label>
@@ -1202,7 +1202,7 @@ export const ContentStep = ({
         {/* Formulário para link próprio do professor */}
         <form
           onSubmit={handleAddCustomMedia}
-          className="grid gap-3 rounded-[8px] border border-dashed border-line bg-slate-50 p-4 md:grid-cols-12"
+          className="grid gap-3 rounded border border-dashed border-line-strong bg-surface-2 p-4 md:grid-cols-12"
         >
           <div className="md:col-span-5">
             <label htmlFor="custom-media-url" className="block text-xs font-bold text-ink">
@@ -1215,7 +1215,7 @@ export const ContentStep = ({
               disabled={busy}
               onChange={(e) => setCustomUrl(e.target.value)}
               placeholder="https://..."
-              className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none"
+              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
@@ -1230,7 +1230,7 @@ export const ContentStep = ({
               disabled={busy}
               onChange={(e) => setCustomTitle(e.target.value)}
               placeholder={t("Ex.: Vídeo de apoio", "E.g., Reference video")}
-              className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none"
+              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
 
@@ -1245,7 +1245,7 @@ export const ContentStep = ({
               onChange={(e) =>
                 setCustomKind(e.target.value as "link" | "video" | "leitura" | "podcast")
               }
-              className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-2.5 text-sm text-ink focus:border-brand focus:outline-none"
+              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
             >
               <option value="link">{t("Link", "Link")}</option>
               <option value="video">{t("Vídeo", "Video")}</option>
@@ -1259,7 +1259,7 @@ export const ContentStep = ({
               type="submit"
               disabled={busy || !customUrl.trim()}
               aria-busy={busyKey === "add-custom-media"}
-              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] bg-indigo-50 px-3 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+              className="btn btn-gh w-full"
             >
               {busyKey === "add-custom-media" ? (
                 <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -1277,7 +1277,7 @@ export const ContentStep = ({
           type="button"
           onClick={onGoToPublish}
           disabled={busy}
-          className="inline-flex h-11 items-center gap-2 rounded-[8px] bg-brand px-6 text-sm font-bold text-white transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50"
+          className="btn btn-pri"
         >
           {t("Ir para Publicar", "Proceed to Publish")}
           <ArrowRight size={17} aria-hidden="true" />

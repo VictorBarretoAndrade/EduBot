@@ -287,10 +287,10 @@ export const OutlineStep = ({
   };
 
   return (
-    <div className="space-y-6 rounded-[8px] border border-line bg-white p-6 shadow-soft">
+    <div className="card space-y-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-ink">
+          <h2 className="h-sec text-ink">
             {t("2. Esboço do módulo", "2. Module outline")}
           </h2>
           <p className="mt-1 text-sm text-muted">
@@ -306,7 +306,7 @@ export const OutlineStep = ({
           onClick={handleRegenerate}
           disabled={busy}
           aria-busy={busyAction === "regenerate"}
-          className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+          className="btn btn-gh btn-sm"
         >
           {busyAction === "regenerate" ? (
             <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
@@ -323,18 +323,18 @@ export const OutlineStep = ({
         role="status"
         className={
           progressText
-            ? "flex items-center gap-3 rounded-[8px] border border-indigo-200 bg-indigo-50 p-4 text-sm font-bold text-indigo-900"
+            ? "flex items-center gap-3 rounded border border-line bg-surface-2 p-4 text-sm font-bold text-ink"
             : "sr-only"
         }
       >
-        {progressText && <LoaderCircle size={18} className="animate-spin text-brand" aria-hidden="true" />}
+        {progressText && <LoaderCircle size={18} className="animate-spin text-trail-text" aria-hidden="true" />}
         <span>{progressText}</span>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-[8px] border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
         >
           <div className="flex items-start gap-2 font-bold">
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -362,7 +362,7 @@ export const OutlineStep = ({
             value={outline.title}
             disabled={busy}
             onChange={(e) => setOutline((prev) => ({ ...prev, title: e.target.value }))}
-            className="mt-1.5 h-11 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
 
@@ -376,7 +376,7 @@ export const OutlineStep = ({
             value={outline.intro}
             disabled={busy}
             onChange={(e) => setOutline((prev) => ({ ...prev, intro: e.target.value }))}
-            className="mt-1.5 w-full rounded-[8px] border border-line bg-white p-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
       </div>
@@ -399,19 +399,19 @@ export const OutlineStep = ({
               return (
                 <li
                   key={comp.ref}
-                  className="rounded-[8px] border border-line bg-slate-50/70 p-4"
+                  className="rounded border border-line bg-surface-2 p-4"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-xs font-bold text-ink">
+                    <span className="chip">
                       {comp.ref}
                     </span>
                     {isExisting ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-xs font-bold text-slate-700">
+                      <span className="tag tag-mid">
                         <BookOpen size={12} aria-hidden="true" />
                         {t("Competência existente", "Existing learning outcome")}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
+                      <span className="tag tag-low">
                         <Sparkles size={12} aria-hidden="true" />
                         {t("Nova competência", "New learning outcome")}
                       </span>
@@ -431,7 +431,7 @@ export const OutlineStep = ({
                         value={comp.new ?? ""}
                         disabled={busy}
                         onChange={(e) => updateCompetencyNew(comp.ref, e.target.value)}
-                        className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+                        className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </div>
                   )}
@@ -452,10 +452,10 @@ export const OutlineStep = ({
           {outline.sections.map((sec, idx) => {
             const knownBloom = BLOOM_LEVELS.some((b) => b.value === sec.bloom);
             return (
-              <li key={sec.id} className="rounded-[8px] border border-line bg-slate-50/50 p-4">
+              <li key={sec.id} className="rounded border border-line bg-surface-2 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-900">
+                    <span className="num inline-flex h-6 w-6 items-center justify-center rounded-full border border-line-strong bg-surface text-xs font-semibold text-ink">
                       {idx + 1}
                     </span>
                     <span className="font-mono text-xs text-muted">id: {sec.id}</span>
@@ -467,7 +467,7 @@ export const OutlineStep = ({
                       onClick={() => moveSection(idx, -1)}
                       disabled={busy || idx === 0}
                       aria-label={t(`Subir seção ${idx + 1}`, `Move section ${idx + 1} up`)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded border border-line-strong bg-surface text-ink transition-colors duration-rapido hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowUp size={15} aria-hidden="true" />
                     </button>
@@ -476,7 +476,7 @@ export const OutlineStep = ({
                       onClick={() => moveSection(idx, 1)}
                       disabled={busy || idx === outline.sections.length - 1}
                       aria-label={t(`Descer seção ${idx + 1}`, `Move section ${idx + 1} down`)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-ink transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded border border-line-strong bg-surface text-ink transition-colors duration-rapido hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowDown size={15} aria-hidden="true" />
                     </button>
@@ -485,7 +485,7 @@ export const OutlineStep = ({
                       onClick={() => removeSection(idx)}
                       disabled={busy || outline.sections.length <= 1}
                       aria-label={t(`Remover seção ${idx + 1}`, `Remove section ${idx + 1}`)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-rose-200 bg-white text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-40"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded border border-line-strong bg-surface text-trail-text transition-colors duration-rapido hover:border-trail hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Trash2 size={15} aria-hidden="true" />
                     </button>
@@ -506,7 +506,7 @@ export const OutlineStep = ({
                       value={sec.heading}
                       disabled={busy}
                       onChange={(e) => updateSection(idx, { heading: e.target.value })}
-                      className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                     />
                   </div>
 
@@ -520,7 +520,7 @@ export const OutlineStep = ({
                       value={sec.goal}
                       disabled={busy}
                       onChange={(e) => updateSection(idx, { goal: e.target.value })}
-                      className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                     />
                   </div>
 
@@ -536,7 +536,7 @@ export const OutlineStep = ({
                       value={sec.bloom}
                       disabled={busy}
                       onChange={(e) => updateSection(idx, { bloom: e.target.value })}
-                      className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {!knownBloom && sec.bloom && (
                         <option value={sec.bloom}>{sec.bloom}</option>
@@ -558,7 +558,7 @@ export const OutlineStep = ({
                       value={sec.competency_ref}
                       disabled={busy}
                       onChange={(e) => updateSection(idx, { competency_ref: e.target.value })}
-                      className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {outline.competencies.map((comp) => (
                         <option key={comp.ref} value={comp.ref}>
@@ -574,7 +574,7 @@ export const OutlineStep = ({
         </ol>
 
         {/* Adicionar nova seção */}
-        <div className="flex flex-wrap items-end gap-3 rounded-[8px] border border-dashed border-line bg-slate-50 p-4">
+        <div className="flex flex-wrap items-end gap-3 rounded border border-dashed border-line-strong bg-surface-2 p-4">
           <div className="min-w-[220px] flex-1">
             <label htmlFor="new-section-heading" className="block text-xs font-bold text-ink">
               {t("Título da nova seção", "New section heading")}
@@ -586,14 +586,14 @@ export const OutlineStep = ({
               disabled={busy}
               onChange={(e) => setNewSectionHeading(e.target.value)}
               placeholder={t("Ex.: Aplicações industriais", "E.g., Industrial applications")}
-              className="mt-1 h-10 w-full rounded-[8px] border border-line bg-white px-3 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100"
+              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
           <button
             type="button"
             onClick={addSection}
             disabled={busy}
-            className="inline-flex h-10 items-center gap-2 rounded-[8px] border border-line bg-white px-4 text-sm font-bold text-ink transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            className="btn btn-gh"
           >
             <Plus size={16} aria-hidden="true" />
             {t("Adicionar seção", "Add section")}
@@ -608,7 +608,7 @@ export const OutlineStep = ({
           onClick={handleApproveAndGenerate}
           disabled={busy}
           aria-busy={busyAction === "approve"}
-          className="inline-flex h-11 items-center gap-2 rounded-[8px] bg-emerald-600 px-6 text-sm font-bold text-white transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:bg-slate-300"
+          className="btn btn-acc"
         >
           {busyAction === "approve" ? (
             <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
