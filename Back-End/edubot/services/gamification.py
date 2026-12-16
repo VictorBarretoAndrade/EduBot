@@ -196,6 +196,11 @@ def update_streak(student_id, today=None):
 def streak_state(student_id, today=None):
     today = today or datetime.date.today()
     row = StudentStreak.get_or_none(StudentStreak.student_id == student_id)
+    return streak_state_from_row(row, today)
+
+
+def streak_state_from_row(row, today):
+    """Regra de `streak_state` a partir da linha já carregada (ou None)."""
     if row is None:
         return {"current_days": 0, "best_days": 0, "shield_available": True}
     last = row.last_activity_date
@@ -212,6 +217,35 @@ def streak_state(student_id, today=None):
         "best_days": row.best_days or 0,
         "shield_available": shield_available,
     }
+
+
+def streaks_batch(student_ids):
+    """{student_id: StudentStreak} dos alunos que têm linha (1 query — B6)."""
+    ids = list(student_ids)
+    if not ids:
+        return {}
+    # __data__ guarda o id cru da FK (acessar `r.student_id` dispararia 1 query por linha).
+    return {r.__data__["student_id"]: r
+            for r in StudentStreak.select().where(StudentStreak.student_id.in_(ids))}
+
+
+def xp_week_batch(student_ids, week_start=None):
+    """{student_id: xp da semana} em 1 query agregada (mesma regra de `xp_week`)."""
+    ids = list(student_ids)
+    if not ids:
+        return {}
+    week_start = week_start or _week_start()
+    week_end = week_start + datetime.timedelta(days=6)
+    rows = (XpEvents
+            .select(XpEvents.student_id, fn.COALESCE(fn.SUM(XpEvents.points), 0))
+            .where((XpEvents.student_id.in_(ids)) &
+                   (XpEvents.awarded_on >= week_start) &
+                   (XpEvents.awarded_on <= week_end))
+            .group_by(XpEvents.student_id)
+            .tuples())
+    out = {sid: 0 for sid in ids}  # aluno sem XP na semana vale 0, como em xp_week
+    out.update({sid: int(total or 0) for sid, total in rows})
+    return out
 
 
 def register_daily_activity(student_id, today=None):

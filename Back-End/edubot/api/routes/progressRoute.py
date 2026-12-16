@@ -11,6 +11,7 @@
 # Todas exigem o token emitido no login (@require_auth) — o aluno é resolvido
 # do token (g.student), nunca do payload, para impedir escrita em nome de outro.
 
+import logging
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from edubot.api.http import get_payload
@@ -93,8 +94,9 @@ def ova_resources(ova_id):
                 "last_position_seconds": (rp.last_position_seconds if rp else None)
             })
         return json.dumps(resource_list), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # Upserts the per-OVA reading progress.
@@ -198,8 +200,9 @@ def save_ova_progress():
         except Exception:
             pass
         return json.dumps("Progress saved"), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # Upserts the consumption of one resource:
@@ -298,8 +301,9 @@ def save_resource_progress():
                     (ResourceProgress.resource_id == resource))
              .execute())
         return json.dumps("Resource progress saved"), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # Máximo de seções aceitas num lote — um OVA real tem poucas dezenas; o limite
@@ -381,5 +385,6 @@ def save_ova_section_progress():
 
 
         return json.dumps({"saved": saved}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

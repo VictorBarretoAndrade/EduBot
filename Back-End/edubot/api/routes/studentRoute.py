@@ -1,4 +1,5 @@
 # Import necessary libraries
+import logging
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from peewee import PeeweeException # ORM library
@@ -31,8 +32,9 @@ def student_me():
     try:
         # Fase 4 (A12): conteúdo (OVAs, recursos, competências) no idioma pedido
         return json.dumps(build_student_profile(g.student, lang=get_lang()), default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 # AV.2 (Plano 3): grava a persona do companheiro de estudo do aluno logado. A
 # escolha antes vivia só no localStorage; agora é atributo do aluno (segue entre
@@ -52,8 +54,9 @@ def set_persona():
         g.student.persona = persona
         g.student.save()
         return json.dumps({"persona": persona}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # Given a course id, return all the students of this course
@@ -82,8 +85,9 @@ def student_by_course(course_id):
                 student_list.append(student_dict.copy())
             return json.dumps(student_list)
         # Handle the error by returning the description of the error
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return this if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405

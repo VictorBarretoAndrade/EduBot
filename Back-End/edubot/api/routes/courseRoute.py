@@ -1,6 +1,7 @@
 
 
 # Import necessary libraries
+import logging
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from peewee import PeeweeException # ORM library
@@ -38,8 +39,9 @@ def get_courses():
             # Return a list of courses as a JSON array
             return json.dumps(course_list)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -75,8 +77,9 @@ def get_course_subjects(course_id):
             # Return a list of subjects as a JSON array
             return json.dumps(subject_list)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405

@@ -1,4 +1,5 @@
 # Import necessary libraries
+import logging
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from edubot.api.http import get_payload
@@ -101,9 +102,10 @@ def show_all_questions():
                 question_list.append(question_dict.copy())
             # Return the result array
             return json.dumps(question_list)
-        except PeeweeException as err:
+        except PeeweeException:
             # Handle the error by returning the description of the error
-            return json.dumps({"Error": f"{err}"}), 500
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return this if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -176,9 +178,10 @@ def show_ova_questions():
                 question_list.append(question_dict.copy())
             # Return the result array
             return json.dumps(question_list)
-        except PeeweeException as err:
+        except PeeweeException:
             # Handle the error by returning the description of the error
-            return json.dumps({"Error": f"{err}"}), 500
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return this if the HTTP method is not POST
         return "Wrong Request Methods. Only POST Allowed", 405
@@ -308,9 +311,10 @@ def answer_question():
 
             # The frontend uses this flag to show "Correct!"/"Incorrect."
             return json.dumps({"is_correct": is_correct, "gamification": gami}), 200
-        except PeeweeException as err:
+        except PeeweeException:
             # Handle the error by returning the description of the error
-            return json.dumps({"Error": f"{err}"}), 500
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return this if the HTTP method is not POST
         return "Wrong Request Methods. Only POST Allowed", 405

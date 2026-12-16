@@ -22,6 +22,7 @@ Convenções do contrato (estáveis — o `v1` do caminho é o compromisso):
                    `student_id`, nome e RA só aparecem com o escopo
                    `students:pii`.
 """
+import logging
 import datetime
 import json
 
@@ -163,8 +164,9 @@ def catalog_courses():
                     .where(Courses.is_demo == False)  # noqa: E712
                     .order_by(Courses.course_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/catalog/ovas", methods=["GET"])
@@ -187,8 +189,9 @@ def catalog_ovas():
         query = query.where(OVAs.course_id.is_null())
         rows = list(query.order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/catalog/competencies", methods=["GET"])
@@ -205,8 +208,9 @@ def catalog_competencies():
                           on=(Competencies.subject_id == Subjects.subject_id))
                     .order_by(Competencies.competency_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/catalog/questions", methods=["GET"])
@@ -239,8 +243,9 @@ def catalog_questions():
             query = query.where(Questions.competency_id == competency_id)
         rows = list(query.order_by(Questions.question_id).dicts())
         return _ok({"data": rows, "count": len(rows), "gabarito_incluido": include_answer})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -312,8 +317,9 @@ def tracking_events():
                 "occurred_at": ev.occurred_at,
             })
         return _ok(_paged(rows, "event_id", limit))
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/tracking/progress", methods=["GET"])
@@ -346,8 +352,9 @@ def tracking_progress():
                 "last_access": p.last_access,
             })
         return _ok(_paged(rows, "progress_id", limit))
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/tracking/sections", methods=["GET"])
@@ -383,8 +390,9 @@ def tracking_sections():
                 "last_access": s.last_access,
             })
         return _ok(_paged(rows, "section_progress_id", limit))
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -418,8 +426,9 @@ def metrics_mastery():
         } for r in rows]
         out.sort(key=lambda x: x["dominio_medio"])
         return _ok({"data": out, "count": len(out)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/metrics/questions", methods=["GET"])
@@ -446,8 +455,9 @@ def metrics_questions():
             })
         out.sort(key=lambda x: (x["taxa_acerto"] is None, x["taxa_acerto"]))
         return _ok({"data": out, "count": len(out)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/metrics/coverage", methods=["GET"])
@@ -459,8 +469,9 @@ def metrics_coverage():
     reimplementada aqui."""
     try:
         return _ok({"data": competency_coverage(_int_arg("course_id"))})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 @app_public_api.route("/metrics/engagement", methods=["GET"])
@@ -487,8 +498,9 @@ def metrics_engagement():
         rows = list(query.group_by(LearningEvents.verb).dicts())
         rows.sort(key=lambda r: -r["eventos"])
         return _ok({"data": rows, "count": len(rows)})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -531,5 +543,6 @@ def students_list():
                 row["ra"] = s.ra
             rows.append(row)
         return _ok({"data": rows, "count": len(rows), "pii_incluido": pii})
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500

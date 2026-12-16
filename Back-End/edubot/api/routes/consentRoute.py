@@ -8,6 +8,7 @@
 #
 # O aluno vem SEMPRE do token. `tracking_pedagogico` é informado/execução de
 # contrato: aceito, mas não revogável (o serviço É o rastreamento).
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException
@@ -28,8 +29,9 @@ app_consent = Blueprint("consent", __name__)
 def get_consents():
     try:
         return json.dumps({"consents": current_consents(g.student)}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_consent.route("/consents", methods=["POST"])
@@ -46,8 +48,9 @@ def post_consent():
         set_consent(g.student, purpose, granted)
         # Devolve o estado completo — o front atualiza a tela "Meus dados" de uma vez.
         return json.dumps({"consents": current_consents(g.student)}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_consent.route("/student/me/delete-request", methods=["POST"])
@@ -72,5 +75,6 @@ def request_deletion():
                 message=f"{student.student_name} solicitou a exclusão dos seus dados (LGPD).",
                 severity="alta", created_at=datetime.datetime.now(), read=False)
         return json.dumps({"ok": True, "status": "pendente"}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

@@ -6,6 +6,7 @@
 #
 # Rota barata e SEPARADA do /student/me de propósito: o perfil é o caminho quente
 # (<= 8 queries, teste de contrato); a tendência só é pedida na tela de desempenho.
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException
@@ -41,5 +42,6 @@ def get_mastery_trend():
         # mais movimento primeiro (maior |delta|)
         out.sort(key=lambda x: -abs(x["delta"]))
         return json.dumps({"trend": out}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

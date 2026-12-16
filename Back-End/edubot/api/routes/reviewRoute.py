@@ -4,6 +4,7 @@
 #
 # Alimenta a seção "Revisões desta semana" em "Meu desempenho". O aluno vem do
 # token; as competências vêm traduzidas conforme ?lang= (A12).
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException, fn
@@ -53,5 +54,6 @@ def get_reviews():
             "interval_days": r.interval_days,
         } for r in rows]
         return json.dumps({"reviews": out}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

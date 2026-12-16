@@ -108,6 +108,38 @@ def _days_without_access(student):
     return (datetime.date.today() - max(dates)).days
 
 
+def days_without_access_batch(student_ids):
+    """{student_id: dias | None} para vários alunos de uma vez (B6).
+
+    Mesma regra de `_days_without_access` (5 fontes, sem `received_intervention`),
+    mas em 5 consultas agregadas com GROUP BY em vez de 1 UNION por aluno — o
+    painel do tutor deixa de fazer N+1."""
+    ids = [getattr(s, "student_id", s) for s in student_ids]
+    if not ids:
+        return {}
+    fontes = [
+        (Interactions.student_id, fn.MAX(Interactions.interaction_date),
+         Interactions.student_id.in_(ids)),
+        (OVAProgress.student_id, fn.MAX(OVAProgress.last_access),
+         OVAProgress.student_id.in_(ids)),
+        (ResourceProgress.student_id, fn.MAX(ResourceProgress.last_access),
+         ResourceProgress.student_id.in_(ids)),
+        (Attempts.student_id, fn.MAX(Attempts.attempt_time),
+         Attempts.student_id.in_(ids)),
+        (LearningEvents.student_id, fn.MAX(LearningEvents.occurred_at),
+         LearningEvents.student_id.in_(ids) &
+         LearningEvents.verb.not_in(SYSTEM_EMITTED_VERBS)),
+    ]
+    ultima = {}
+    for col, mx, cond in fontes:
+        for sid, valor in col.model.select(col, mx).where(cond).group_by(col).tuples():
+            d = _as_date(valor)
+            if d is not None and (sid not in ultima or d > ultima[sid]):
+                ultima[sid] = d
+    hoje = datetime.date.today()
+    return {sid: ((hoje - ultima[sid]).days if sid in ultima else None) for sid in ids}
+
+
 def _competency_rows(student, course_id, lang="pt"):
     """Status por competência do curso do aluno, em UMA query agregada.
 

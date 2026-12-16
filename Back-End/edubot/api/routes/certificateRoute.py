@@ -6,6 +6,7 @@
 #
 # O aluno vem do token (g.student). O PDF não é guardado: só o resultado e o sha256.
 
+import logging
 import datetime
 import hashlib
 import json
@@ -80,8 +81,9 @@ def external_courses():
                 "certificado": _submission_dict(_latest_submission(g.student, r.resource_id), lang),
             })
         return json.dumps(out, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_certificate.route("/resource/<int:resource_id>/certificate", methods=["POST"])
@@ -131,5 +133,6 @@ def submit_certificate(resource_id):
                        kind="certificate")
 
         return json.dumps(_submission_dict(sub, lang), default=str), 201
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

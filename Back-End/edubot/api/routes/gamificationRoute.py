@@ -10,6 +10,7 @@
 #
 # O aluno vem SEMPRE do token. Ranking é opt-in (LGPD): expor apelido/XP aos
 # colegas é finalidade nova de consentimento; revogar (em "Meus dados") esconde.
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException
@@ -30,8 +31,9 @@ app_gamification = Blueprint("gamification", __name__)
 def gamification_me():
     try:
         return json.dumps(G.me_state(g.student, get_lang()), default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_gamification.route("/gamification/leaderboard", methods=["GET"])
@@ -44,8 +46,9 @@ def gamification_leaderboard():
         data = G.leaderboard(g.student)
         data["enabled"] = True
         return json.dumps(data, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_gamification.route("/gamification/title", methods=["POST"])
@@ -60,8 +63,9 @@ def gamification_title():
         if title_id and label is None:
             return json.dumps({"error": "Título não conquistado."}), 400
         return json.dumps({"ok": True, "title": label}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_gamification.route("/gamification/participate", methods=["POST"])
@@ -98,5 +102,6 @@ def gamification_participate():
             set_consent(student, "ranking_turma", True)
         return json.dumps({"ok": True, "nickname": nickname,
                            "participando": True}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

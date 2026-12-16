@@ -1,6 +1,7 @@
 
 
 # Import necessary libraries
+import logging
 from flask import Blueprint, g, request
 from flask_cors import cross_origin
 from peewee import PeeweeException, fn # ORM library
@@ -64,8 +65,9 @@ def show_course_OVAs(course_id):
                 })
             return json.dumps(result)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -94,9 +96,10 @@ def show_subject_OVAs(subject_id):
                 ova_list.append(ova_dict.copy())
             # Return the resulting array
             return json.dumps(ova_list)
-        except PeeweeException as err:
+        except PeeweeException:
             # Handle errors and return the error description
-            return json.dumps({"Error": f"{err}"}), 500
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -115,8 +118,9 @@ def show_ova_content(ova_id):
         if not ova_visible_to(g.student, OVAs.get_or_none(OVAs.ova_id == ova_id)):
             return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
         content = get_content(ova_id, get_lang())
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
     if content is None:
         return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
     return json.dumps(content), 200, {"Content-Type": "application/json"}

@@ -1,6 +1,7 @@
 
 
 # Import necessary libraries
+import logging
 from flask import Blueprint, request
 from flask_cors import cross_origin
 from edubot.api.http import get_payload
@@ -92,8 +93,9 @@ def login():
                 body["demo"] = demo_kind
             return json.dumps(body), 200
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not POST
         return "Wrong Request Methods. Only POST Allowed", 405
@@ -143,5 +145,6 @@ def forgot_password():
                 message_en=f"{student.student_name} (ID {student.ra}) asked to reset their password.",
                 created_at=datetime.datetime.now(), read=False)
         return generic
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
