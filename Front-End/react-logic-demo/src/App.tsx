@@ -17,7 +17,7 @@ import { OnboardingModal, ONBOARDING_FLAG } from "./components/OnboardingModal";
 import { DemoBanner } from "./components/demoMode/DemoBanner";
 import { LearniaLogo } from "./components/brand/LearniaLogo";
 import { RelevoLoader } from "./components/brand/RelevoLoader";
-import { OvaState, Session, StudentProfile, clearSession, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
+import { OvaState, Session, StudentProfile, clearSession, SESSION_EXPIRED_EVENT, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
 import { syncPersonaFromProfile } from "./services/persona";
 import { useLanguage, useT } from "./i18n";
 import { safeGet, safeSet, safeRemove } from "./services/storage";
@@ -83,7 +83,9 @@ const parseHash = (): Route => {
   if (c) return { view: "criar-ova", draftId: c[1] ? Number(c[1]) : undefined };
   const raw = window.location.hash.replace(/^#\/?/, "");
   if (LEGACY_VIEWS[raw]) return { view: LEGACY_VIEWS[raw] };
-  return { view: KNOWN_VIEWS.includes(raw) ? raw : HOME };
+  // Hash vazio -> home; hash desconhecido -> tela "Página não encontrada".
+  if (!raw) return { view: HOME };
+  return { view: KNOWN_VIEWS.includes(raw) ? raw : "notfound" };
 };
 
 const App = () => {
@@ -175,12 +177,38 @@ const App = () => {
       initial.view === "module" ||
       initial.view === "materia" ||
       initial.view === "aluno" ||
+      initial.view === "notfound" ||
       (initial.view === "criar-ova" && initial.draftId != null)
         ? window.location.hash
         : `#/${initial.view}`;
     if (window.location.hash !== canonical) window.history.replaceState(null, "", canonical);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  // Sessão expirada (401 com token): volta ao login com aviso.
+  const [expiredNotice, setExpiredNotice] = useState(false);
+  useEffect(() => {
+    const onExpired = () => {
+      setSession(null);
+      setProfile(null);
+      setError(null);
+      landedRef.current = false;
+      setExpiredNotice(true);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  // A cada troca de rota, o foco vai para o conteúdo principal (leitores de tela).
+  const routeKey = JSON.stringify(route);
+  const firstRouteRef = useRef(true);
+  useEffect(() => {
+    if (firstRouteRef.current) {
+      firstRouteRef.current = false;
+      return;
+    }
+    document.getElementById("conteudo")?.focus({ preventScroll: true });
+  }, [routeKey]);
 
   const logout = () => {
     clearSession();
@@ -226,7 +254,7 @@ const App = () => {
       return;
     }
     if (isStaff) {
-      if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno"].includes(view)) changeView(STAFF_HOME);
+      if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno", "notfound"].includes(view)) changeView(STAFF_HOME);
     } else if (view === "tutor" || view === "gestor" || view === "aluno" || view === "criar-ova") {
       changeView(HOME);
     }
@@ -247,7 +275,21 @@ const App = () => {
   const openSubject = (subjectId: number) => navigate(`#/materia/${subjectId}`);
 
   if (!session) {
-    return <Login onLogged={(logged) => setSession(logged)} />;
+    return (
+      <>
+        {expiredNotice && (
+          <div role="alert" className="border-b border-line bg-surface px-4 py-3 text-center text-sm font-semibold text-ink">
+            {t("Sua sessão expirou — entre de novo.", "Your session expired — please sign in again.")}
+          </div>
+        )}
+        <Login
+          onLogged={(logged) => {
+            setExpiredNotice(false);
+            setSession(logged);
+          }}
+        />
+      </>
+    );
   }
 
   if (!profile) {
@@ -325,6 +367,19 @@ const App = () => {
           onOpenModule={(ova) => openModule(ova)}
           onOpenPractice={() => changeView("pratica")}
         />
+      );
+    }
+    if (route.view === "notfound") {
+      return (
+        <div className="card p-6">
+          <h1 className="text-xl font-bold text-ink">{t("Página não encontrada", "Page not found")}</h1>
+          <p className="mt-2 text-muted">
+            {t("O endereço que você abriu não existe ou foi movido.", "The address you opened doesn't exist or was moved.")}
+          </p>
+          <button onClick={() => changeView(isStaff ? STAFF_HOME : HOME)} className="btn btn-pri mt-4">
+            {t("Ir para o início", "Go to home")}
+          </button>
+        </div>
       );
     }
     if (route.view === "pratica") return <Reforco profile={profile} onTracked={refreshProfile} />;

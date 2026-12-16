@@ -4,6 +4,9 @@ Segue estritamente o contrato em docs/geracao-ova/CONTRATO.md (§1, §2, §4, §
 */
 import { ApiError, request } from "./api";
 
+// Cada etapa de geração com IA real pode levar até ~3 min: timeout de 5 min.
+const IA_TIMEOUT_MS = 300_000;
+
 export type AuthoringStrategy =
   | "situacao_problema"
   | "estudo_de_caso"
@@ -207,7 +210,8 @@ export const updateDraftPlan = (
 
 export const generateDraftOutline = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}/outline`, {
-    method: "POST"
+    method: "POST",
+    timeoutMs: IA_TIMEOUT_MS
   });
 
 export const updateDraftOutline = (
@@ -221,7 +225,8 @@ export const updateDraftOutline = (
 
 export const generateDraftSection = (draftId: number, sectionId: string) =>
   request<Draft>(`/authoring/drafts/${draftId}/sections/${encodeURIComponent(sectionId)}/generate`, {
-    method: "POST"
+    method: "POST",
+    timeoutMs: IA_TIMEOUT_MS
   });
 
 export const updateDraftSection = (
@@ -236,7 +241,8 @@ export const updateDraftSection = (
 
 export const generateDraftQuestions = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}/questions/generate`, {
-    method: "POST"
+    method: "POST",
+    timeoutMs: IA_TIMEOUT_MS
   });
 
 export const updateDraftQuestions = (draftId: number, questions: DraftQuestion[]) =>
@@ -247,7 +253,8 @@ export const updateDraftQuestions = (draftId: number, questions: DraftQuestion[]
 
 export const searchDraftMedia = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}/media/search`, {
-    method: "POST"
+    method: "POST",
+    timeoutMs: IA_TIMEOUT_MS
   });
 
 export const updateDraftMedia = (draftId: number, media: DraftMedia[]) =>
@@ -258,7 +265,8 @@ export const updateDraftMedia = (draftId: number, media: DraftMedia[]) =>
 
 export const translateAuthoringDraft = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}/translate`, {
-    method: "POST"
+    method: "POST",
+    timeoutMs: IA_TIMEOUT_MS
   });
 
 export const publishAuthoringDraft = (draftId: number, quizGatePerc?: number) =>
@@ -281,7 +289,7 @@ export function parseAuthoringError(
     let backendError = "";
     let details: string[] = [];
     try {
-      const parsed = JSON.parse(err.message) as { error?: unknown; details?: unknown };
+      const parsed = JSON.parse(err.body ?? "") as { error?: unknown; details?: unknown };
       if (typeof parsed.error === "string") backendError = parsed.error;
       if (Array.isArray(parsed.details)) {
         details = parsed.details.map((item) => String(item));
@@ -289,6 +297,7 @@ export function parseAuthoringError(
     } catch {
       backendError = err.message;
     }
+    if (!backendError) backendError = err.message;
 
     if (err.status === 429) {
       return {

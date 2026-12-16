@@ -48,13 +48,8 @@ export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
       })
       .catch((err) => {
         let msg = t("Não foi possível criar o aluno agora.", "Couldn't create the student right now.");
-        if (err instanceof ApiError && err.status === 400) {
-          try {
-            msg = JSON.parse(err.message).Error ?? msg;
-          } catch {
-            /* corpo não-JSON */
-          }
-        }
+        // O ApiError já traz o campo Error/error do backend em `message`.
+        if (err instanceof ApiError && err.status === 400 && err.message) msg = err.message;
         setError(msg);
       })
       .finally(() => setBusy(false));
