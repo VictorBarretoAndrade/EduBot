@@ -11,6 +11,7 @@ Identidade "Relevo": cartão "Próximo passo" com régua de elevação, rastro d
 semana em dados mono, cartões de matéria em Folha com borda de 1 px (sem
 gradiente), o Explorador como tutor.
 */
+import { useInterventions } from "../hooks/useInterventions";
 import { ArrowRight, CalendarClock, Square, Volume2, X } from "lucide-react";
 import { ReactNode, useEffect, useState } from "react";
 import {
@@ -19,10 +20,8 @@ import {
   ReviewItem,
   StudentProfile,
   UnreadIntervention,
-  ackIntervention,
   getEdubotRecommendation,
   getGamificationMe,
-  getInterventions,
   getReviews
 } from "../services/api";
 import { useLanguage, useT } from "../i18n";
@@ -94,27 +93,15 @@ const NextSteps = ({ persona, onOpenPractice }: { persona: string; onOpenPractic
   const t = useT();
   const { lang } = useLanguage();
   const { speak, stop, speaking, supported } = useSpeech();
-  const [items, setItems] = useState<UnreadIntervention[] | null>(null);
+  // U19: mesma fonte do sino (store compartilhado): dispensar aqui apaga o badge.
+  const { items: shared, loaded, dismiss, reload: load } = useInterventions();
+  const items: UnreadIntervention[] | null = loaded ? shared : null;
   const [speakingId, setSpeakingId] = useState<number | null>(null);
   const [asking, setAsking] = useState(false);
-
-  const load = () =>
-    getInterventions()
-      .then((r) => setItems(r.interventions))
-      .catch(() => setItems([]));
-
-  useEffect(() => {
-    void load();
-  }, [lang]);
 
   useEffect(() => {
     if (!speaking) setSpeakingId(null);
   }, [speaking]);
-
-  const dismiss = (id: number) => {
-    setItems((cur) => (cur ?? []).filter((i) => i.intervention_id !== id));
-    ackIntervention(id).catch(() => undefined);
-  };
 
   const listen = (item: UnreadIntervention) => {
     if (speakingId === item.intervention_id) {
