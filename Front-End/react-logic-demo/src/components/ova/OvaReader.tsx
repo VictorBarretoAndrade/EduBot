@@ -744,6 +744,7 @@ export const OvaReader = ({
                       resourceId={resource.resource_id}
                       initialCoverageBitmap={resource.coverage_bitmap}
                       initialCoveragePerc={resource.coverage_perc}
+                      initialPositionSeconds={resource.last_position_seconds}
                       onProgress={trackMedia(resource)}
                     />
                   ))}
