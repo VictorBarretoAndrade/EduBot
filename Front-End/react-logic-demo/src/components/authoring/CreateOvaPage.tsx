@@ -10,6 +10,7 @@ import {
   parseAuthoringError,
   NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
+import { BatchFromMaterial } from "./BatchFromMaterial";
 import { ContentStep } from "./ContentStep";
 import { DraftList } from "./DraftList";
 import { OutlineStep } from "./OutlineStep";
@@ -44,6 +45,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   const [creatingNew, setCreatingNew] = useState(
     () => draftId == null && safeGet("session", NEW_OVA_SUBJECT_KEY) != null
   );
+  const [batchMode, setBatchMode] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
@@ -85,6 +87,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     }
 
     setCreatingNew(false);
+    setBatchMode(false);
 
     if (skipNextFetchIdRef.current === draftId) {
       skipNextFetchIdRef.current = null;
@@ -127,6 +130,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
 
   const handleBackToDraftList = () => {
     setCreatingNew(false);
+    setBatchMode(false);
     setDraft(null);
     setDraftError(null);
     onNavigate("#/criar-ova");
@@ -162,6 +166,16 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     );
   }
 
+  if (draftId == null && batchMode) {
+    return (
+      <BatchFromMaterial
+        subjects={subjects}
+        onCancel={() => setBatchMode(false)}
+        onDone={() => setBatchMode(false)}
+      />
+    );
+  }
+
   // Passo 0: sem draftId e sem clique em "Novo OVA" → lista de rascunhos
   if (draftId == null && !creatingNew) {
     return (
@@ -172,6 +186,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
           setActiveStep(1);
           setCreatingNew(true);
         }}
+        onStartBatch={() => setBatchMode(true)}
         onOpenDraft={(id) => onNavigate(`#/criar-ova/${id}`)}
       />
     );

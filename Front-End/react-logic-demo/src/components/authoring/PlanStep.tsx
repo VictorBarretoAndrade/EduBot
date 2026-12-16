@@ -15,6 +15,7 @@ import {
   NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
+import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton } from "./PdfUploadButton";
 
 interface PlanStepProps {
   subjects: AuthoringSubject[];
@@ -76,6 +77,8 @@ export const PlanStep = ({
   const [assessment, setAssessment] = useState<string>(() => draft?.plan?.assessment ?? "");
   const [instructions, setInstructions] = useState<string>(() => draft?.plan?.instructions ?? "");
   const [sourceText, setSourceText] = useState<string>(() => draft?.source_text ?? "");
+  const [pdfMeta, setPdfMeta] = useState<PdfExtractedMeta | null>(null);
+  const [appendTruncated, setAppendTruncated] = useState(false);
   const [rightsAck, setRightsAck] = useState<boolean>(() => Boolean(draft?.plan?.rights_ack));
 
   const [busy, setBusy] = useState(false);
@@ -102,6 +105,8 @@ export const PlanStep = ({
     setAssessment(draft.plan?.assessment ?? "");
     setInstructions(draft.plan?.instructions ?? "");
     setSourceText(draft.source_text ?? "");
+    setPdfMeta(null);
+    setAppendTruncated(false);
     setRightsAck(Boolean(draft.plan?.rights_ack));
   }, [draft]);
 
@@ -109,6 +114,20 @@ export const PlanStep = ({
   const isLocked = draft != null;
   const planLocked = draft != null && draft.status !== "rascunho";
   const hasMaterial = sourceText.trim().length > 0;
+
+  const handlePdfExtracted = (extracted: string, meta: PdfExtractedMeta) => {
+    setSourceText((prev) => {
+      const combined =
+        prev.trim().length === 0 ? extracted : `${prev.trimEnd()}\n\n${extracted}`;
+      if (combined.length > MAX_SOURCE_TEXT_CHARS) {
+        setAppendTruncated(true);
+        return combined.slice(0, MAX_SOURCE_TEXT_CHARS);
+      }
+      setAppendTruncated(false);
+      return combined;
+    });
+    setPdfMeta(meta);
+  };
 
   const validateAndBuildPlan = (): AuthoringPlan | null => {
     if (!subjectId) {
@@ -470,21 +489,62 @@ export const PlanStep = ({
       </div>
 
       <div>
-        <label htmlFor="plan-source-text" className="block text-sm font-bold text-ink">
-          {t("Material de apoio (texto-base da aula)", "Supporting material (lesson source text)")}
-        </label>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <label htmlFor="plan-source-text" className="block text-sm font-bold text-ink">
+            {t("Material de apoio (texto-base da aula)", "Supporting material (lesson source text)")}
+          </label>
+          <PdfUploadButton
+            disabled={planLocked || busy}
+            onText={handlePdfExtracted}
+          />
+        </div>
         <textarea
           id="plan-source-text"
           rows={8}
+          maxLength={MAX_SOURCE_TEXT_CHARS}
           value={sourceText}
           disabled={planLocked || busy}
-          onChange={(e) => setSourceText(e.target.value)}
+          aria-describedby="plan-source-text-footer"
+          onChange={(e) => {
+            setSourceText(e.target.value);
+            if (appendTruncated && e.target.value.length < MAX_SOURCE_TEXT_CHARS) {
+              setAppendTruncated(false);
+            }
+          }}
           placeholder={t(
             "Cole aqui apostilas, notas de aula ou trechos de referência que devem embasar o conteúdo gerado...",
             "Paste handouts, lecture notes, or reference excerpts that should ground the generated content..."
           )}
           className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
         />
+        <div
+          id="plan-source-text-footer"
+          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted"
+        >
+          <span>
+            {pdfMeta
+              ? t(
+                  `Texto extraído de ${pdfMeta.fileName} (${
+                    pdfMeta.pagesRead === 1 ? "1 página" : `${pdfMeta.pagesRead} páginas`
+                  }).`,
+                  `Text extracted from ${pdfMeta.fileName} (${
+                    pdfMeta.pagesRead === 1 ? "1 page" : `${pdfMeta.pagesRead} pages`
+                  }).`
+                )
+              : ""}
+            {appendTruncated
+              ? ` ${t(
+                  "Limite de 200.000 caracteres atingido; o restante foi cortado.",
+                  "200,000-character limit reached; excess text was truncated."
+                )}`
+              : ""}
+          </span>
+          <span className="num">
+            {lang === "en"
+              ? `${sourceText.length.toLocaleString("en-US")} / 200,000`
+              : `${sourceText.length.toLocaleString("pt-BR")} / 200.000`}
+          </span>
+        </div>
       </div>
 
       <div className="rounded border border-line bg-surface-2 p-4">

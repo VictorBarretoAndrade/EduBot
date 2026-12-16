@@ -136,3 +136,24 @@ def test_real_json_invalido_duas_vezes_502(client, auth, monkeypatch):
     calls = _real(monkeypatch, [{"modules": []}])
     r = _post(client, auth(9), {**BODY, "source_text": AULAS})
     assert r.status_code == 502 and len(calls) == 2
+
+
+def test_mock_topicos_de_texto_de_pdf_uma_ideia_por_linha():
+    """PDF vira linhas sem linha em branco: os tópicos são as linhas depois do cabeçalho."""
+    from edubot.agent import authoring
+    texto = ("Ementa - Calculo I\nAula 1 - Limites\nNocao intuitiva de limite.\nLimites no infinito.\n"
+             "Aula 2 - Continuidade\nFuncao continua em um ponto.\nTeorema do valor intermediario.")
+    mods = authoring._mock_plan_modules(texto, 6, "pt")
+    assert [m["title"] for m in mods] == ["Aula 1 - Limites", "Aula 2 - Continuidade"]
+    assert mods[0]["topics"] == ["Nocao intuitiva de limite", "Limites no infinito"]
+    assert mods[1]["topics"] == ["Funcao continua em um ponto", "Teorema do valor intermediario"]
+
+
+def test_trecho_do_modulo_filtra_mesmo_com_material_curto():
+    """Revisão (caçador): com material curto, cada módulo recebia o material inteiro."""
+    from edubot.agent import authoring
+    t = ("Aula 1 - Limites\n\nTexto sobre limites laterais.\n\n"
+         "Aula 2 - Derivadas\n\nTexto sobre derivadas e taxas.\n\nAula 3 - Integrais\n\nIntegrais e áreas.")
+    trecho = authoring._module_excerpt("Limites limites laterais", t)
+    assert "limites laterais" in trecho and "derivadas" not in trecho and "Integrais" not in trecho
+    assert authoring._module_excerpt("xyz", t).startswith("Aula 1")  # sem casamento: material inteiro

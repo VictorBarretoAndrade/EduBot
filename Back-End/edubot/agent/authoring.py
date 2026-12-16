@@ -508,9 +508,21 @@ def _block_topics(body, head):
             topics.append(t)
 
     lines = [ln.strip() for ln in body.splitlines()]
+    # Só o que vem DEPOIS do cabeçalho do módulo (o 1º bloco leva o preâmbulo junto).
+    for i, ln in enumerate(lines):
+        if head and ln.strip(" #").startswith(head.strip(" #")[:40]):
+            lines = lines[i + 1:]
+            break
     for ln in lines:
         if re.match(r"^#{2,4}\s+\S", ln):
             add(re.sub(r"^#+\s+", "", ln))
+    if not topics:
+        # Texto vindo de PDF: uma ideia por linha, sem linha em branco entre elas.
+        for ln in lines:
+            if 8 <= len(ln) <= 120 and not ln.endswith((":", ",", ";")) and not _heading_of(ln):
+                add(ln.rstrip("."))
+            if len(topics) >= 5:
+                break
     if not topics:
         for i, ln in enumerate(lines):
             if (3 <= len(ln) <= 80 and not ln.endswith((".", ";", ",", ":")) and not _heading_of(ln)
@@ -596,6 +608,30 @@ def _modules_errors(raw, max_modules):
     return errors
 
 
+def _module_excerpt(query, source_text):
+    """Trecho do material de UM módulo: os chunks que casam com as palavras-chave do módulo,
+    na ordem do material. Diferente de _retrieve, filtra mesmo quando o material é curto
+    (senão cada rascunho recebia o material inteiro e o esboço da aula 1 cobria a aula 3).
+    Sem nenhum chunk com palavra em comum, devolve o material inteiro (melhor que nada)."""
+    chunks = _chunks(source_text)
+    qk = _keywords(query)
+    picked, used = [], 0
+    if qk:
+        ranked = sorted(((len(qk & _keywords(c)), i, c) for i, c in enumerate(chunks)),
+                        key=lambda t: (-t[0], t[1]))
+        for score, idx, chunk in ranked:
+            if score <= 0:
+                break
+            if used + len(chunk) > MODULE_EXCERPT_CHARS:
+                continue
+            picked.append((idx, chunk))
+            used += len(chunk)
+    if not picked:
+        return "\n\n".join(chunks)[:MODULE_EXCERPT_CHARS]
+    picked.sort()
+    return "\n\n".join(c for _, c in picked)[:MODULE_EXCERPT_CHARS]
+
+
 def _sample_material(source_text):
     clean = _clean_material(source_text).strip()
     if len(clean) <= _PLAN_PROMPT_CHARS:
@@ -634,7 +670,7 @@ def plan_modules(source_text, subject, max_modules=6, instructions=None, lang="p
         caps = [" ".join(str(c).split()) for c in (m.get("capacities") or [])
                 if isinstance(c, str) and c.strip()]
         query = " ".join([title, *topics, str(m.get("anchor") or "")])
-        excerpt = "\n\n".join(_retrieve(query, source_text, MODULE_EXCERPT_CHARS))[:MODULE_EXCERPT_CHARS]
+        excerpt = _module_excerpt(query, source_text)
         out.append({"title": title, "objective": " ".join(str(m.get("objective") or "").split())[:1000],
                     "topics": topics, "capacities": caps[:MAX_COMPETENCIES * 2],
                     "source_excerpt": excerpt})
