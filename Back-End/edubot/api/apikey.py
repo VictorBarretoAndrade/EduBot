@@ -61,6 +61,7 @@ READ_SCOPES = {s for s in SCOPES if s != "events:write"}
 RATE_LIMIT = int(os.environ.get("EDUBOT_APIKEY_RATE_LIMIT", "120"))
 RATE_WINDOW = int(os.environ.get("EDUBOT_APIKEY_RATE_WINDOW", "60"))
 _hits = defaultdict(deque)
+_HITS_MAX_KEYS = 5_000  # teto de entradas no dicionário de contadores
 
 # Pseudonimização (LGPD art. 12): o parceiro recebe um identificador estável e
 # opaco no lugar do student_id. Estável porque ele precisa correlacionar eventos
@@ -113,6 +114,10 @@ def rate_limited(key_id, limit=None, bucket=""):
     que a leitura de um parceiro."""
     limit = RATE_LIMIT if limit is None else limit
     now = time.time()
+    if len(_hits) > _HITS_MAX_KEYS:
+        # Limpeza: descarta chaves vazias/expiradas e aplica teto de entradas.
+        from edubot.api.auth import prune_hits
+        prune_hits(_hits, RATE_WINDOW, now, _HITS_MAX_KEYS)
     hits = _hits[(bucket, key_id)]
     while hits and now - hits[0] > RATE_WINDOW:
         hits.popleft()

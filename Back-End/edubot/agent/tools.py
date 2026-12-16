@@ -172,10 +172,33 @@ def listar_competencias_fracas(ctx, **_):
     return {"competencias": rows}
 
 
+def _visible_rows(student, rows):
+    """Só itens de OVAs que o aluno pode ver (mesma regra das rotas: ova_visible_to).
+
+    A competência sozinha não basta: o curso de demo copia as ofertas do curso
+    base e a autoria publica questões/recursos com competências da matéria
+    compartilhada, então filtrar só por competency_id misturava conteúdo de
+    outros cursos (inclusive o escrito por visitantes da demo) na trilha."""
+    if student is None:
+        return []
+    from edubot.data.models.ovas import OVAs
+    from edubot.services.ova_content import ova_visible_to
+    cache = {}
+    out = []
+    for row in rows:
+        ova_id = row.__data__.get("ova_id")
+        if ova_id not in cache:
+            cache[ova_id] = ova_visible_to(student, OVAs.get_or_none(OVAs.ova_id == ova_id))
+        if cache[ova_id]:
+            out.append(row)
+    return out
+
+
 def listar_recursos_remediacao(ctx, competency_id=None, tipo=None, **_):
     query = Resources.select().where(Resources.competency_id == competency_id)
     if tipo:
         query = query.where(Resources.resource_type == tipo)
+    query = _visible_rows(ctx.get("student"), query)
     recursos = [{
         "resource_id": r.resource_id,
         "titulo": r.resource_title,
@@ -211,7 +234,8 @@ def listar_questoes_reforco(ctx, competency_id=None, **_):
     questoes = [{
         "question_id": q.question_id,
         "enunciado": q.statement,
-    } for q in Questions.select().where(Questions.competency_id == competency_id)]
+    } for q in _visible_rows(ctx.get("student"),
+                             Questions.select().where(Questions.competency_id == competency_id))]
     return {"competency_id": competency_id, "questoes": questoes}
 
 
@@ -226,14 +250,14 @@ def criar_ova_personalizada(ctx, target_competency_id=None, titulo="OVA de refor
     # VALIDAÇÃO: só persiste itens que existem E pertencem à competência-alvo,
     # para o agente não conseguir inventar IDs nem misturar assuntos.
     valid_resources = [
-        r.resource_id for r in Resources.select(Resources.resource_id).where(
+        r.resource_id for r in _visible_rows(student, Resources.select(Resources.resource_id, Resources.ova_id).where(
             (Resources.resource_id.in_(resource_ids)) &
-            (Resources.competency_id == target_competency_id))
+            (Resources.competency_id == target_competency_id)))
     ] if resource_ids else []
     valid_questions = [
-        q.question_id for q in Questions.select(Questions.question_id).where(
+        q.question_id for q in _visible_rows(student, Questions.select(Questions.question_id, Questions.ova_id).where(
             (Questions.question_id.in_(question_ids)) &
-            (Questions.competency_id == target_competency_id))
+            (Questions.competency_id == target_competency_id)))
     ] if question_ids else []
 
     if not valid_resources and not valid_questions:

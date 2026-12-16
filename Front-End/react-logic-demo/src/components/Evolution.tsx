@@ -8,7 +8,7 @@ Plano 6 (B.2): absorve as métricas do antigo Dashboard e o histórico de
 sugestões do antigo Professor Mediador, organizados em 3 abas internas para a
 página deixar de ser uma pilha de 7 blocos.
 */
-import { useEffect, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ClipboardCheck, Timer, TrendingDown, TrendingUp, Trophy } from "lucide-react";
 import { MasteryTrendItem, StudentProfile, getMasteryTrend } from "../services/api";
@@ -63,6 +63,19 @@ export const Evolution = ({ profile }: EvolutionProps) => {
     { id: "materias", pt: "Por matéria", en: "By course" },
     { id: "conquistas", pt: "Conquistas", en: "Achievements" }
   ];
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    setTab(tabs[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   return (
     <section>
@@ -71,21 +84,27 @@ export const Evolution = ({ profile }: EvolutionProps) => {
       <p className="mt-2 text-muted">{t("Como você está indo em cada matéria.", "How you're doing in each course.")}</p>
 
       <div role="tablist" aria-label={t("Seções de Meu progresso", "My progress sections")} className="mt-6 flex flex-wrap gap-2 border-b border-line">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            role="tab"
-            id={`tab-${item.id}`}
-            aria-selected={tab === item.id}
-            aria-controls={`panel-${item.id}`}
-            onClick={() => setTab(item.id)}
-            className={`-mb-px border-b-2 px-4 py-2.5 font-semibold transition-colors duration-rapido ${
-              tab === item.id ? "border-trail text-ink" : "border-transparent text-muted hover:text-ink"
-            }`}
-          >
-            {t(item.pt, item.en)}
-          </button>
-        ))}
+        {tabs.map((item, index) => {
+          const ativa = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(el) => { tabRefs.current[index] = el; }}
+              role="tab"
+              id={`tab-${item.id}`}
+              aria-selected={ativa}
+              aria-controls={`panel-${item.id}`}
+              tabIndex={ativa ? 0 : -1}
+              onClick={() => setTab(item.id)}
+              onKeyDown={(e) => onTabKeyDown(e, index)}
+              className={`-mb-px border-b-2 px-4 py-2.5 font-semibold transition-colors duration-rapido ${
+                ativa ? "border-trail text-ink" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              {t(item.pt, item.en)}
+            </button>
+          );
+        })}
       </div>
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="mt-6 space-y-6">

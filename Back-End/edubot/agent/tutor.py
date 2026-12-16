@@ -178,7 +178,7 @@ def _text_envelope(text):
 _client = _MockTutorClient()
 
 
-def tutor_reply(titulo, context, messages, lang="pt", persona=None):
+def tutor_reply(titulo, context, messages, lang="pt", persona=None, allow_llm=True):
     """Ponto de entrada do tutor: título + material do OVA + histórico de chat
     -> resposta do tutor (texto).
 
@@ -187,6 +187,7 @@ def tutor_reply(titulo, context, messages, lang="pt", persona=None):
     messages: [{"role": "user"|"assistant", "content": str}, ...]
     lang: idioma da resposta (Fase 4 — A12), no mock e na LLM real.
     persona: CP.4 — muda só o TOM (estilo do personagem); grounding inalterado.
+    allow_llm: False força o caminho sem LLM (sem consentimento ou teto estourado).
     """
     context = (context or "")[:MAX_CONTEXT_CHARS]
     passages, headings = _parse_context(context)
@@ -215,7 +216,7 @@ def tutor_reply(titulo, context, messages, lang="pt", persona=None):
     # MATERIAL DO OVA já está no system prompt, então o tutor real responde
     # preso ao conteúdo do mesmo jeito que o mock. Se a chamada falhar
     # (credencial/rede), cai no mock para o chat não quebrar.
-    if llm.is_real():
+    if allow_llm and llm.is_real():
         try:
             import time
             started = time.time()

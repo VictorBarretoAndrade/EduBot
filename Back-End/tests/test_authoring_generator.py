@@ -141,7 +141,7 @@ def test_llm_esboco_valido_forca_tool_e_registra_decisao(fake):
     assert out["competencies"][0]["existing_id"] == 4 and out["competencies"][1]["new"]
     call = f.calls[0]
     assert call["tool_choice"] == {"type": "tool", "name": "registrar_esboco"}
-    assert call["breaker"] == "authoring" and call["timeout"] == 90
+    assert call["breaker"] == "authoring" and call["timeout"] == authoring.TIMEOUT_S
     row = AgentDecisions.get()
     assert row.trigger_type == "authoring" and row.mock is False and row.student_id is None
     assert row.input_digest == {"etapa": "esboco", "secao": None}
@@ -237,18 +237,18 @@ def test_llm_traducao_valida_quatro_letras(fake):
          "answer": "c", "difficulty": 1, "accepted": True}
     pkg = {"outline": outline, "sections": {"a": {"blocks": [{"kind": "paragraph", "text": "Texto"}]}}, "questions": [q]}
     meta = {"title": "Lesson", "intro": "Hi", "competencies": [{"ref": "c1", "text": "Calculate x"}],
-            "headings": [{"id": "a", "heading": "A"}],
-            "questions": [{"index": 0, "statement": "Q?", "alternatives": {"a": "1", "b": "2", "c": "3"}}]}
-    f = fake({"registrar_traducao_meta": meta,
+            "headings": [{"id": "a", "heading": "A"}]}
+    qen = {"questions": [{"index": 0, "statement": "Q?", "alternatives": {"a": "1", "b": "2", "c": "3"}}]}
+    f = fake({"registrar_traducao_meta": meta, "registrar_traducao_questoes": qen,
               "registrar_traducao_blocos": {"blocks": [{"kind": "paragraph", "text": "Text"}]}})
     with pytest.raises(authoring.AuthoringError):  # só 3 letras: inválido nas duas tentativas
         authoring.translate_package(pkg)
-    meta["questions"][0]["alternatives"]["d"] = "4"
+    qen["questions"][0]["alternatives"]["d"] = "4"
     en = authoring.translate_package(pkg)
     assert en["status"] == "pronto" and en["competencies"] == {"c1": "Calculate x"}
     assert list(en["questions"]["0"]["alternatives"]) == ["a", "b", "c", "d"]
     assert en["sections"]["a"]["blocks"][0]["text"] == "Text"
-    assert f.calls[-1]["tool"] == "registrar_traducao_blocos"
+    assert [c["tool"] for c in f.calls][-2:] == ["registrar_traducao_blocos", "registrar_traducao_questoes"]
 
 
 def test_llm_suggest_media_so_ids_dos_resultados(fake, monkeypatch):
@@ -264,3 +264,302 @@ def test_llm_suggest_media_so_ids_dos_resultados(fake, monkeypatch):
     media = authoring.suggest_media(PLAN, outline)
     assert [m["url"] for m in media] == ["https://pt.wikipedia.org/wiki/A", "https://www.youtube.com/watch?v=abc"]
     assert [m["id"] for m in media] == ["m1", "m2"] and all(m["section_id"] == "a" for m in media)
+
+
+# ---------------------------------------------------------------- revisão: itens 1 a 10
+OUT_A = {"title": "T", "competencies": [{"ref": "c1", "new": "Calcular x"}],
+         "sections": [{"id": "a", "heading": "A", "goal": "objetivo de A", "competency_ref": "c1"},
+                      {"id": "resumo", "heading": "Resumo", "goal": "g"}]}
+
+
+def _qpkg(n_questions, intro="Oi"):
+    outline = dict(OUT_A, intro=intro)
+    qs = [{"competency_ref": "c1", "statement": f"Q{i}?", "alternatives": {"alternatives": ["1", "2", "3", "4"]},
+           "answer": "a", "difficulty": 1, "accepted": True} for i in range(n_questions)]
+    return {"outline": outline, "sections": {}, "questions": qs}
+
+
+def _meta_ok():
+    return {"title": "Lesson", "intro": "Hi", "competencies": [{"ref": "c1", "text": "Calculate x"}],
+            "headings": [{"id": "a", "heading": "A"}, {"id": "resumo", "heading": "Summary"}]}
+
+
+def _qen(idx):
+    return {"questions": [{"index": i, "statement": f"Q{i}?", "alternatives": {k: k for k in "abcd"}} for i in idx]}
+
+
+def test_item1_secao_limpa_campos_ociosos_antes_de_validar(fake):
+    blocks = [{"kind": "paragraph", "text": "Ok", "title": "", "variant": None, "ordered": False, "items": []},
+              {"kind": "list", "items": [{"text": "um"}, "dois"], "ordered": False},
+              {"kind": "formula", "latex": "$$x^2$$", "language": ""}]
+    f = fake({"registrar_secao": {"blocks": blocks}})
+    sec = authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert len(f.calls) == 1  # não reprovou a saída boa
+    assert sec["blocks"] == [{"kind": "paragraph", "text": "Ok"}, {"kind": "list", "items": ["um", "dois"]},
+                             {"kind": "formula", "latex": "x^2"}]
+    assert authoring._clean_blocks([{"kind": "formula", "latex": "$a$"}])[0]["latex"] == "a"
+    assert authoring._clean_blocks(["lixo"]) == ["lixo"]  # não-dict passa para o validador reprovar
+
+
+def test_item2_traducao_de_blocos_limpa_enum_e_prompt(fake):
+    pkg = _qpkg(0)
+    pkg["sections"] = {"a": {"blocks": [{"kind": "callout", "variant": "dica", "text": "T"}]}}
+    translated = {"blocks": [{"kind": "callout", "variant": "dica", "text": "Tip", "title": "", "ordered": False}]}
+    f = fake({"registrar_traducao_meta": _meta_ok(), "registrar_traducao_blocos": translated})
+    en = authoring.translate_package(pkg)
+    assert en["sections"]["a"]["blocks"] == [{"kind": "callout", "variant": "dica", "text": "Tip"}]
+    call = next(c for c in f.calls if c["tool"] == "registrar_traducao_blocos")
+    assert "NÃO traduza os valores de 'kind', 'variant' e 'language'" in call["user"]
+    props = authoring._BLOCK_ANY["properties"]
+    assert set(props["kind"]["enum"]) >= {"paragraph", "list", "callout", "code", "formula", "image"}
+    assert props["variant"]["enum"] == list(ova_schema.CALLOUT_VARIANTS)
+
+
+def test_item3_questoes_traduzidas_em_lotes_de_10(fake):
+    pkg = _qpkg(25)
+    answers = iter([_qen(range(0, 10)), _qen(range(10, 20)), _qen(range(20, 25))])
+    f = fake({"registrar_traducao_meta": _meta_ok(), "registrar_traducao_questoes": lambda calls: next(answers)})
+    en = authoring.translate_package(pkg)
+    assert sorted(en["questions"], key=int) == [str(i) for i in range(25)]
+    assert [c["tool"] for c in f.calls].count("registrar_traducao_questoes") == 3
+    secoes = [r.input_digest["secao"] for r in AgentDecisions.select() if r.input_digest["etapa"] == "traducao"]
+    assert [s for s in secoes if str(s).startswith("questoes-")] == ["questoes-1", "questoes-2", "questoes-3"]
+
+
+def test_item3_lote_sem_as_quatro_alternativas_reprova(fake):
+    bad = _qen([0])
+    del bad["questions"][0]["alternatives"]["d"]
+    f = fake({"registrar_traducao_meta": _meta_ok(), "registrar_traducao_questoes": bad})
+    with pytest.raises(authoring.AuthoringError):
+        authoring.translate_package(_qpkg(1))
+    assert [c["tool"] for c in f.calls].count("registrar_traducao_questoes") == 2
+
+
+def test_item3_meta_schema_e_intro_obrigatoria(fake):
+    req = authoring._META_TOOL["input_schema"]["required"]
+    assert "intro" in req and "competencies" in req and "questions" not in req
+    meta = dict(_meta_ok(), intro="")
+    f = fake({"registrar_traducao_meta": meta})
+    with pytest.raises(authoring.AuthoringError):
+        authoring.translate_package(_qpkg(0, intro="Oi"))
+    assert len(f.calls) == 2
+    # intro original vazia + lista de competências vazia (sem competência nova) é válida
+    pkg = _qpkg(0, intro="")
+    pkg["outline"]["competencies"] = [{"ref": "c1", "existing_id": 4}]
+    fake({"registrar_traducao_meta": dict(_meta_ok(), intro="", competencies=[])})
+    assert authoring.translate_package(pkg)["competencies"] == {}
+
+
+def _install(monkeypatch, steps):
+    """messages_create que segue `steps` (exceção, ou (stop_reason, payload)); guarda chamadas."""
+    calls = []
+
+    def create(system=None, messages=None, tools=None, max_tokens=None, model=None, tool_choice=None,
+               timeout=None, breaker="default"):
+        calls.append({"user": messages[0]["content"], "max_tokens": max_tokens})
+        step = steps[min(len(calls), len(steps)) - 1]
+        if isinstance(step, Exception):
+            raise step
+        stop, payload = step
+        return llm.LLMResponse([llm.Block(type="tool_use", id="t", name=tools[0]["name"], input=payload)],
+                               model="m", id="r", stop_reason=stop, input_tokens=1, output_tokens=1)
+    monkeypatch.setattr(llm, "messages_create", create)
+    return calls
+
+
+OK_SEC = {"blocks": [{"kind": "paragraph", "text": "Ok"}]}
+
+
+def test_item4_falha_da_api_espera_e_nao_cola_a_excecao_no_prompt(fake, monkeypatch):
+    fake({})
+    sleeps = []
+    monkeypatch.setattr(authoring.time, "sleep", lambda s: sleeps.append(s))
+    calls = _install(monkeypatch, [RuntimeError("SEGREDO-do-provider 503"), ("tool_use", OK_SEC)])
+    sec = authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert sec["blocks"] == OK_SEC["blocks"] and len(calls) == 2
+    assert sleeps == [authoring.RETRY_WAIT_S] and 1 <= authoring.RETRY_WAIT_S <= 2
+    assert "SEGREDO" not in calls[1]["user"] and calls[1]["user"] == calls[0]["user"]
+
+
+def test_item4_falha_da_api_duas_vezes_levanta(fake, monkeypatch):
+    fake({})
+    monkeypatch.setattr(authoring.time, "sleep", lambda s: None)
+    calls = _install(monkeypatch, [RuntimeError("x")])
+    with pytest.raises(authoring.AuthoringError) as err:
+        authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert len(calls) == 2 and "Falha na chamada da LLM" in str(err.value)
+
+
+def test_item4_truncamento_sobe_tokens_e_pede_concisao(fake, monkeypatch):
+    fake({})
+    monkeypatch.setattr(authoring.time, "sleep", lambda s: pytest.fail("truncamento não espera"))
+    calls = _install(monkeypatch, [("max_tokens", {"blocks": []}), ("tool_use", OK_SEC)])
+    authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert calls[0]["max_tokens"] == authoring.SECTION_MAX_TOKENS
+    assert calls[1]["max_tokens"] == int(authoring.SECTION_MAX_TOKENS * 1.5)
+    assert "CONCISO" in calls[1]["user"] and "Erros:" not in calls[1]["user"]
+    assert authoring.MAX_TOKENS_CAP == 8000
+
+
+def test_item4_truncamento_com_teto(fake, monkeypatch):
+    fake({})
+    calls = _install(monkeypatch, [("max_tokens", {}), ("tool_use", OK_SEC)])
+    authoring._structured("x", None, "s", "u", authoring._SECTION_TOOL, lambda d: [], None, 7000)
+    assert calls[1]["max_tokens"] == 8000
+
+
+def test_item4_saida_invalida_mantem_erros_no_prompt(fake, monkeypatch):
+    fake({})
+    calls = _install(monkeypatch, [("tool_use", {"blocks": []}), ("tool_use", OK_SEC)])
+    authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert "Erros:" in calls[1]["user"] and calls[1]["max_tokens"] == authoring.SECTION_MAX_TOKENS
+
+
+def test_item4_timeout_coerente():
+    assert authoring.TIMEOUT_S >= 150
+
+
+def test_item4_orcamento_nao_repete(fake, monkeypatch):
+    f = fake({"registrar_secao": OK_SEC})
+    monkeypatch.setattr(decisions, "authoring_budget_exceeded", lambda *a, **k: True)
+    with pytest.raises(authoring.AuthoringBudgetExceeded):
+        authoring.generate_section(PLAN, OUT_A, "a", None)
+    assert f.calls == []
+
+
+def _q_handlers(judge, rationale=None):
+    return {"registrar_questoes": _q_payload(), "responder_questoes": judge,
+            "registrar_justificativas": rationale or {"items": [{"index": i, "justificativa": "j"} for i in range(3)]}}
+
+
+def test_item5_indices_completos_e_schema_base_zero(fake):
+    for tool in (authoring._RATIONALE_TOOL, authoring._JUDGE_TOOL):
+        desc = tool["input_schema"]["properties"]["items"]["items"]["properties"]["index"]["description"]
+        assert "começando em 0" in desc and "colchetes" in desc
+    props = authoring._JUDGE_TOOL["input_schema"]["properties"]["items"]["items"]
+    assert list(props["properties"]).index("raciocinio") < list(props["properties"]).index("answer")
+    assert "raciocinio" not in props["required"]
+    check = authoring._items_complete(3)
+    assert check({"items": [{"index": 0}, {"index": 1}, {"index": 2}]}) == []
+    assert check({"items": [{"index": 1}, {"index": 2}, {"index": 3}]})  # falta o 0
+    assert check({"items": "x"})
+
+
+def test_item5_juiz_incompleto_tenta_de_novo_com_contexto_e_plano(fake):
+    answers = iter([{"items": [{"index": 1, "answer": "a"}]},
+                    {"items": [{"index": i, "raciocinio": "r", "answer": "a"} for i in range(3)]}])
+    f = fake(_q_handlers(lambda calls: next(answers)))
+    sections = {"a": {"blocks": [{"kind": "formula", "latex": "E=mc^2", "title": "Famosa"}]}}
+    qs = authoring.generate_questions(PLAN, OUT_A, sections, None)
+    juiz = [c for c in f.calls if c["tool"] == "responder_questoes"]
+    assert len(juiz) == 2 and "Erros:" in juiz[1]["user"] and "[0]" in juiz[1]["user"]
+    assert all("E=mc^2" in c["user"] and "Famosa" in c["user"] for c in juiz)  # contexto do conteúdo
+    gen = next(c for c in f.calls if c["tool"] == "registrar_questoes")
+    assert PLAN["title"] in gen["user"] and "Assuntos:" in gen["user"]  # _plan_brief
+    assert [q["judge"]["agrees"] for q in qs] == [q["answer"] == "a" for q in qs]
+
+
+def test_item5_block_text_inclui_latex_e_titulo():
+    txt = authoring._block_text([{"kind": "formula", "latex": "a+b"}, {"kind": "callout", "title": "Dica", "text": "t"},
+                                 {"kind": "accordion", "items": [{"title": "Ti", "body": "Bo"}]}])
+    assert "a+b" in txt and "Dica" in txt and "Ti" in txt and "Bo" in txt
+
+
+def test_item6_prompt_de_questoes_exige_situacao_problema_e_proibe_pistas(fake):
+    f = fake(_q_handlers({"items": [{"index": i, "answer": "a"} for i in range(3)]}))
+    authoring.generate_questions(PLAN, OUT_A, {}, None)
+    user = next(c for c in f.calls if c["tool"] == "registrar_questoes")["user"]
+    assert "situações-problema" in user and "pistas gramaticais" in user and "'sempre' e 'nunca'" in user
+
+
+def test_item7_resumo_recebe_os_objetivos_das_secoes(fake):
+    f = fake({"registrar_secao": OK_SEC})
+    authoring.generate_section(PLAN, OUT_A, "resumo", None)
+    assert "- A: objetivo de A" in f.calls[0]["user"]
+
+
+def test_item8_material_que_cabe_volta_inteiro_na_ordem():
+    text = "Primeiro parágrafo sobre gatos.\n\nSegundo sobre nada relacionado.\n\nTerceiro sobre cães."
+    assert authoring._retrieve("limites", text) == [
+        "Primeiro parágrafo sobre gatos.", "Segundo sobre nada relacionado.", "Terceiro sobre cães."]
+    assert authoring._retrieve("limites", text, 20) == []  # não cabe: volta o filtro por palavras
+
+
+def test_item8_resumo_com_material_nao_avisa_sem_apoio(fake):
+    fake({"registrar_secao": OK_SEC})
+    assert authoring.generate_section(PLAN, OUT_A, "resumo", "Texto qualquer da aula.")["warnings"] == []
+    # sem material, o aviso continua
+    assert authoring.generate_section(PLAN, OUT_A, "resumo", None)["warnings"]
+
+
+def _media_outline():
+    return {"title": "T", "competencies": [{"ref": "c1", "new": "x"}],
+            "sections": [{"id": "a", "heading": "A", "goal": "g", "competency_ref": "c1"},
+                         {"id": "resumo", "heading": "Resumo", "goal": "g"}]}
+
+
+def test_item9_sem_chave_do_youtube_pede_termos_enciclopedicos(fake, monkeypatch):
+    monkeypatch.delenv("EDUBOT_YOUTUBE_API_KEY", raising=False)
+    f = fake({"registrar_consultas": {"sections": [{"section_id": "a", "queries": ["a"]}]}})
+    authoring.suggest_media(PLAN, _media_outline())
+    user = f.calls[0]["user"]
+    assert "enciclopédicos" in user and "(vídeo-aula e leitura introdutória)" not in user
+    monkeypatch.setenv("EDUBOT_YOUTUBE_API_KEY", "chave-falsa")
+    authoring.suggest_media(PLAN, _media_outline())
+    assert "(vídeo-aula e leitura introdutória)" in f.calls[-1]["user"]
+
+
+def test_item9_wikipedia_pt_vazia_cai_para_en(monkeypatch):
+    monkeypatch.setenv("EDUBOT_CONTENT_SEARCH", "on")
+    seen = []
+
+    def get_json(url):
+        seen.append(url)
+        if "//pt." in url:
+            return {"pages": []}
+        return {"pages": [{"key": "Limit", "title": "Limit", "excerpt": "e"}]}
+    monkeypatch.setattr(content_search, "_get_json", get_json)
+    out = content_search._wikipedia("limit", "pt", 3)
+    assert [u.split("/")[2] for u in seen] == ["pt.wikipedia.org", "en.wikipedia.org"]
+    assert out and out[0]["url"] == "https://en.wikipedia.org/wiki/Limit"
+    seen.clear()
+    content_search._wikipedia("limit", "en", 3)
+    assert len(seen) == 1  # em inglês não repete
+
+
+def test_item10_esboco_com_limites_nas_listas():
+    props = authoring._OUTLINE_TOOL["input_schema"]["properties"]
+    assert props["competencies"]["minItems"] == 1 and props["competencies"]["maxItems"] == authoring.MAX_COMPETENCIES
+    assert props["sections"]["minItems"] == 1 and props["sections"]["maxItems"] == ova_schema.MAX_SECTIONS - 1
+
+
+# --- Revisão Opus (2026-12-16) ---------------------------------------------
+def test_strip_dollars_nao_corta_latex_com_varios_trechos():
+    assert authoring._strip_dollars("$a$ + $b$") == "$a$ + $b$"
+    assert authoring._strip_dollars("$$x^2$$") == "x^2"
+    assert authoring._strip_dollars(r"$\$5$") == r"\$5"
+
+
+def test_clean_blocks_junta_titulo_e_texto_dos_itens_de_lista():
+    out = authoring._clean_blocks([{"kind": "list", "items": [{"title": "Passo 1", "text": "faça X"}, "y"]}])
+    assert out[0]["items"] == ["Passo 1: faça X", "y"]
+
+
+def test_timeout_da_llm_nao_repete(monkeypatch):
+    class APITimeoutError(Exception):
+        pass
+
+    calls = []
+
+    def boom(**kw):
+        calls.append(kw)
+        raise APITimeoutError("lento")
+
+    monkeypatch.setattr(authoring.llm, "messages_create", boom)
+    monkeypatch.setattr(authoring.decisions, "authoring_budget_exceeded", lambda: False)
+    monkeypatch.setattr(authoring.time, "sleep", lambda s: None)
+    tool = {"name": "t", "description": "d", "input_schema": {"type": "object", "properties": {}}}
+    import pytest as _pytest
+    with _pytest.raises(authoring.AuthoringTimeout):
+        authoring._structured("x", "y", "s", "u", tool, lambda d: [], None)
+    assert len(calls) == 1

@@ -1,7 +1,8 @@
 
 
 # Import necessary libraries
-from flask import Blueprint, request
+import logging
+from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from peewee import PeeweeException # ORM library
 import json
@@ -10,6 +11,8 @@ import json
 from edubot.data.models.courses import Courses
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.subjects import Subjects
+from edubot.data.models.courses import Courses as _Courses
+from edubot.api.auth import require_auth
 
 # Create a route blueprint as a reusable component
 app_course = Blueprint("course", __name__)
@@ -36,8 +39,9 @@ def get_courses():
             # Return a list of courses as a JSON array
             return json.dumps(course_list)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -46,9 +50,15 @@ def get_courses():
 @app_course.route("/course/<int:course_id>/subjects", methods=["GET"])
 # Enable cross-origin requests from other domains
 @cross_origin()
+# Exige token e esconde cursos-sandbox da demo (nada sem login depende desta rota).
+@require_auth
 def get_course_subjects(course_id):
     if request.method == "GET":
         try:
+            course = _Courses.get_or_none(_Courses.course_id == course_id)
+            own = g.student.__data__.get("course_id")
+            if course is None or (course.is_demo and course_id != own):
+                return json.dumps({"Error": "Curso não encontrado"}), 404
             # Aliases for convenience in the query
             s = Subjects.alias()
             of = Offerings.alias()
@@ -67,8 +77,9 @@ def get_course_subjects(course_id):
             # Return a list of subjects as a JSON array
             return json.dumps(subject_list)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405

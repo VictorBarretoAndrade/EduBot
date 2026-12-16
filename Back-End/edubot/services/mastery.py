@@ -125,6 +125,53 @@ def snapshot_today(today=None):
     return n
 
 
+def mastery_trend_batch(student_ids, days=7, today=None):
+    """{student_id: mastery_trend(...)} para vários alunos em 2 consultas (B6).
+    Mesma regra de `mastery_trend`, sem a query por aluno."""
+    from edubot.data.models.student_mastery_history import StudentMasteryHistory
+    ids = list(student_ids)
+    if not ids:
+        return {}
+    today = today or datetime.date.today()
+    floor = today - datetime.timedelta(days=days)
+
+    baseline = {sid: {} for sid in ids}
+    for sid, cid, p in (StudentMasteryHistory
+                        .select(StudentMasteryHistory.student_id,
+                                StudentMasteryHistory.competency_id,
+                                StudentMasteryHistory.p_mastery)
+                        .where((StudentMasteryHistory.student_id.in_(ids)) &
+                               (StudentMasteryHistory.snapshot_date >= floor))
+                        .order_by(StudentMasteryHistory.snapshot_date)
+                        .tuples()):
+        baseline[sid].setdefault(cid, p)   # 1ª (mais antiga) por competência
+
+    atuais = {sid: {} for sid in ids}
+    for sid, cid, p in (StudentMastery
+                        .select(StudentMastery.student_id, StudentMastery.competency_id,
+                                StudentMastery.p_mastery)
+                        .where(StudentMastery.student_id.in_(ids))
+                        .tuples()):
+        atuais[sid][cid] = p
+
+    out = {}
+    for sid in ids:
+        trend = {}
+        for cid, atual in atuais[sid].items():
+            base = baseline[sid].get(cid)
+            if base is None:
+                continue
+            delta = round(atual - base, 2)
+            trend[cid] = {
+                "atual": round(atual, 2),
+                "anterior": round(base, 2),
+                "delta": delta,
+                "direcao": "up" if delta > 0.02 else "down" if delta < -0.02 else "flat",
+            }
+        out[sid] = trend
+    return out
+
+
 def mastery_trend(student_id, days=7, today=None):
     """{competency_id: {atual, anterior, delta, direcao}} — variação do domínio
     na janela. `anterior` = snapshot MAIS ANTIGO dentro dos últimos `days` dias;

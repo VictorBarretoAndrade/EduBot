@@ -43,7 +43,7 @@ export const ApprovalQueue = () => {
   if (fila !== null && fila.length === 0) return null; // nada pendente: não ocupa espaço
 
   return (
-    <div className="card-2/50 p-6">
+    <div className="card p-6">
       <div className="flex items-center gap-2">
         <Inbox size={20} className="text-ink" />
         <h2 className="lab">{t("Aguardando sua aprovação", "Awaiting your approval")}</h2>

@@ -55,43 +55,113 @@ export const clearSession = () => {
   LEGACY_KEYS.forEach((k) => safeRemove("local", k));
 };
 
+// Evento global disparado quando o backend recusa o token (401 com Bearer enviado).
+// O App escuta e leva o usuário ao login com um aviso.
+export const SESSION_EXPIRED_EVENT = "edubot:session-expired";
+
+const sessionExpiredMessage = () =>
+  currentLang() === "en" ? "Your session expired — please sign in again." : "Sua sessão expirou — entre de novo.";
+const unexpectedReplyMessage = () =>
+  currentLang() === "en"
+    ? "The server replied in an unexpected way. Please try again."
+    : "O servidor respondeu de um jeito inesperado. Tente de novo.";
+const timeoutMessage = () =>
+  currentLang() === "en" ? "The operation took too long. Please try again." : "A operação demorou demais. Tente de novo.";
+
+function expireSession(): ApiError {
+  clearSession();
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  return new ApiError(401, sessionExpiredMessage());
+}
+
+// Monta o ApiError de uma resposta HTTP de erro. `message` é o campo `error`/`Error`
+// do JSON quando houver; HTML/corpo vazio viram mensagem genérica com o status.
+// O corpo bruto fica em `body` (helpers como quizLockFromError leem dali).
+async function errorFromResponse(response: Response): Promise<ApiError> {
+  let text = "";
+  try {
+    text = await response.text();
+  } catch {
+    /* corpo ilegível */
+  }
+  let message = "";
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown; Error?: unknown };
+    const candidate = parsed?.error ?? parsed?.Error;
+    if (typeof candidate === "string") message = candidate;
+  } catch {
+    // Não-JSON: texto simples curto serve; HTML (página do proxy) não.
+    const trimmed = text.trim();
+    if (trimmed && !trimmed.startsWith("<")) message = trimmed;
+  }
+  if (!message) message = `${unexpectedReplyMessage()} (${response.status})`;
+  return new ApiError(response.status, message, text);
+}
+
+async function parseJsonBody<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new ApiError(response.status, unexpectedReplyMessage());
+  }
+}
+
+// fetch com timeout; estouro vira ApiError(0) amigável. Sem timeout quando `ms` é undefined.
+// Padrão de 90 s: rotas com LLM (tutor, avaliação da turma, trilha personalizada) passam de 30 s.
+async function fetchWithTimeout(url: string, init: RequestInit, ms?: number): Promise<Response> {
+  try {
+    return await fetch(url, ms ? { ...init, signal: AbortSignal.timeout(ms) } : init);
+  } catch (err) {
+    if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new ApiError(0, timeoutMessage());
+    }
+    throw err;
+  }
+}
+
+// Login e troca de credencial do Google devolvem 401 por senha/token errado: não é sessão expirada.
+const isCredentialPath = (path: string) => path.startsWith("/login") || path.startsWith("/auth/");
+
 export async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; keepalive?: boolean } = {}
+  options: { method?: string; body?: unknown; keepalive?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(BASE_URL + path, {
-    method: options.method ?? "GET",
-    headers,
-    // keepalive permite que o POST sobreviva ao fechamento da aba (usado no
-    // flush final do rastreio de leitura). Diferente do navigator.sendBeacon,
-    // o fetch keepalive mantém o header Authorization (aluno vem do token).
-    keepalive: options.keepalive,
-    // Contrato novo (A16): payload é o objeto JSON puro. O envelope [data]
-    // (herança do front jQuery) foi aposentado; o backend ainda o aceita por
-    // compatibilidade até o legado sair (Fase 5).
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined
-  });
+  const response = await fetchWithTimeout(
+    BASE_URL + path,
+    {
+      method: options.method ?? "GET",
+      headers,
+      // keepalive permite que o POST sobreviva ao fechamento da aba (usado no
+      // flush final do rastreio de leitura). Diferente do navigator.sendBeacon,
+      // o fetch keepalive mantém o header Authorization (aluno vem do token).
+      keepalive: options.keepalive,
+      // Contrato novo (A16): payload é o objeto JSON puro. O envelope [data]
+      // (herança do front jQuery) foi aposentado; o backend ainda o aceita por
+      // compatibilidade até o legado sair (Fase 5).
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+    },
+    // keepalive não leva timeout (o flush final precisa sobreviver ao unload).
+    options.keepalive ? undefined : (options.timeoutMs ?? 90_000)
+  );
 
-  if (response.status === 401) {
-    clearSession();
-    throw new ApiError(401, currentLang() === "en" ? "Your session expired — please sign in again." : "Sessão expirada — faça login novamente.");
-  }
-  if (!response.ok) {
-    const text = await response.text();
-    throw new ApiError(response.status, text || `Erro ${response.status}`);
-  }
-  return (await response.json()) as T;
+  if (response.status === 401 && token && !isCredentialPath(path)) throw expireSession();
+  if (!response.ok) throw await errorFromResponse(response);
+  return parseJsonBody<T>(response);
 }
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  // Corpo bruto da resposta de erro (JSON como texto), quando houver.
+  body?: string;
+  constructor(status: number, message: string, body?: string) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -104,12 +174,22 @@ export interface QuizLock {
 export function quizLockFromError(err: unknown): QuizLock | null {
   if (!(err instanceof ApiError) || err.status !== 403) return null;
   try {
-    const body = JSON.parse(err.message);
+    const body = JSON.parse(err.body ?? "");
     if (body?.error === "quiz_locked") return { gate: body.gate ?? 0, perc: body.perc ?? 0 };
   } catch {
     /* corpo não-JSON */
   }
   return null;
+}
+
+// C8: o desafio recusa com 403 + {error:"challenge_locked"} (sem material liberado).
+export function isChallengeLockedError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 403) return false;
+  try {
+    return JSON.parse(err.body ?? "")?.error === "challenge_locked";
+  } catch {
+    return false;
+  }
 }
 
 // Fase 4 (A12): idioma atual (mesma chave do i18n.tsx). As rotas de CONTEÚDO
@@ -337,7 +417,7 @@ export const ackIntervention = (interventionId: number) =>
 // message=null quando a IA não está disponível — o frontend usa o texto local.
 export const getCoachMessage = (lang: string) =>
   request<{ message: string | null; ai: boolean; model_id?: string }>(
-    `/edubot/coach-message?lang=${lang}`
+    `/edubot/coach-message?lang=${lang === "en" ? "en" : "pt"}`
   );
 
 // ---------------------------------------------------------------------------
@@ -384,7 +464,7 @@ export interface CreatedPersonalizedOVA {
 // (o aluno acabou de errar AQUELA competência), para a trilha ser sobre o que
 // ele estudou agora — sem ele, o agente escolhe a mais fraca do curso inteiro.
 export const createPersonalizedOVA = (competencyId?: number) =>
-  request<CreatedPersonalizedOVA>("/edubot/personalized-ova", {
+  request<CreatedPersonalizedOVA>(withLang("/edubot/personalized-ova"), {
     method: "POST",
     body: competencyId != null ? { competency_id: competencyId } : {}
   });
@@ -923,17 +1003,18 @@ export async function uploadCertificate(resourceId: number, file: File): Promise
   const form = new FormData();
   form.append("file", file);
   const token = getToken();
-  const response = await fetch(BASE_URL + withLang(`/resource/${resourceId}/certificate`), {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: form
-  });
-  if (response.status === 401) {
-    clearSession();
-    throw new ApiError(401, "session");
-  }
-  if (!response.ok) throw new ApiError(response.status, (await response.text()) || `Erro ${response.status}`);
-  return response.json();
+  const response = await fetchWithTimeout(
+    BASE_URL + withLang(`/resource/${resourceId}/certificate`),
+    {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form
+    },
+    60_000
+  );
+  if (response.status === 401 && token) throw expireSession();
+  if (!response.ok) throw await errorFromResponse(response);
+  return parseJsonBody<CertificateState>(response);
 }
 
 // Plano 6 — "Esqueci minha senha": o pedido vira um alerta para a coordenação da

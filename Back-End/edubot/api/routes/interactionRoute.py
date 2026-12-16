@@ -1,6 +1,7 @@
 
 
 # Import necessary libraries
+import logging
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from edubot.api.http import get_payload
@@ -55,5 +56,6 @@ def register_interaction():
         # Return a success message if the operation was completed
         return json.dumps("New interaction registered!"), 200
     # Handle errors and return the error description
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

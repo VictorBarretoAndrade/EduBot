@@ -64,3 +64,55 @@ def test_coordenador_da_demo_publica_ova_isolado_no_curso_dele(client, auth, mon
     assert all(o["ova_id"] != ova_id for o in _j(client.get(f"/ova/subject/{subject_id}")))
     # Professor do curso real também não vê (é de outro curso).
     assert client.get(f"/ova/{ova_id}/content", headers=auth(2)).status_code == 404
+
+
+def test_demo_com_ia_real_tem_cota_diaria_de_geracoes(client, auth, monkeypatch):
+    """Com provider real, a demo anônima tem cota diária por autor e global; em mock
+    (e para professores de cursos reais) não há cota."""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("EDUBOT_DEMO_SEM_LOGIN", "1")
+    monkeypatch.setenv("EDUBOT_CONTENT_SEARCH", "off")
+    monkeypatch.setenv("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY", "2")
+    authoringRoute.reset_generation_limit()
+    # Só a rota "acha" que a IA é real; o gerador segue em mock (sem rede).
+    monkeypatch.setattr(authoringRoute, "llm", SimpleNamespace(is_real=lambda breaker="default": True))
+
+    coord = _j(client.post("/auth/demo", json={}))
+    h = _h(coord["token"])
+    subjects = _j(client.get("/authoring/subjects", headers=h))
+    subjects = subjects.get("subjects", subjects) if isinstance(subjects, dict) else subjects
+    plan = {"title": "Cota da demo", "topics": ["A"], "rights_ack": True}
+    draft = _j(_post(client, h, "/authoring/drafts", {"subject_id": subjects[0]["subject_id"], "plan": plan}))
+    url = f"/authoring/drafts/{draft['draft_id']}/outline"
+    assert [_post(client, h, url).status_code for _ in range(3)] == [200, 200, 429]
+    assert "limite diário" in _j(_post(client, h, url))["error"]
+
+    # Em mock (sem custo) a cota não se aplica.
+    monkeypatch.setattr(authoringRoute, "llm", SimpleNamespace(is_real=lambda breaker="default": False))
+    assert _post(client, h, url).status_code == 200
+
+
+def test_coordenador_da_demo_nao_e_admin_global_na_autoria(client, auth, monkeypatch):
+    """Auditoria 2026-12-16: o coordenador da demo é role=admin só do sandbox dele."""
+    monkeypatch.setenv("EDUBOT_DEMO_SEM_LOGIN", "1")
+    monkeypatch.setenv("EDUBOT_CONTENT_SEARCH", "off")
+    authoringRoute.reset_generation_limit()
+    coord = _j(client.post("/auth/demo", json={}))
+    h = _h(coord["token"])
+    demo_course = coord["ids"]["course_id"]
+    subjects = _j(client.get("/authoring/subjects", headers=h))
+    subjects = subjects.get("subjects", subjects) if isinstance(subjects, dict) else subjects
+    sid = subjects[0]["subject_id"]
+    plan = {"title": "Tentativa", "topics": ["A"], "rights_ack": True}
+
+    # Pedir outro curso no corpo é ignorado: o rascunho fica no sandbox.
+    r = _post(client, h, "/authoring/drafts", {"subject_id": sid, "plan": plan, "course_id": 1})
+    assert r.status_code == 201 and _j(r)["course_id"] == demo_course
+
+    # Rascunho de outro autor (criado por um segundo visitante) não aparece nem abre.
+    other = _j(client.post("/auth/demo", json={}))
+    ho = _h(other["token"])
+    od = _j(_post(client, ho, "/authoring/drafts", {"subject_id": sid, "plan": plan}))
+    assert all(d["draft_id"] != od["draft_id"] for d in _j(client.get("/authoring/drafts", headers=h)))
+    assert client.get(f"/authoring/drafts/{od['draft_id']}", headers=h).status_code == 404

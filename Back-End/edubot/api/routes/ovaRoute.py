@@ -1,6 +1,7 @@
 
 
 # Import necessary libraries
+import logging
 from flask import Blueprint, g, request
 from flask_cors import cross_origin
 from peewee import PeeweeException, fn # ORM library
@@ -15,6 +16,12 @@ from edubot.api.auth import get_current_student, require_auth
 from edubot.api.http import get_lang
 from edubot.services.ova_content import get_content, ova_visible_to, visible_in_course
 
+
+def visible_in_course_alias(o, course_id):
+    """visible_in_course para a tabela com alias `o`: globais ou do próprio curso."""
+    return o.course_id.is_null() | (o.course_id == course_id)
+
+
 # Create a route blueprint as a reusable component
 app_ova = Blueprint("ova", __name__)
 
@@ -22,16 +29,24 @@ app_ova = Blueprint("ova", __name__)
 @app_ova.route("/ova/course/<int:course_id>", methods=["GET"])
 # Enable cross-origin requests from other domains
 @cross_origin()
+# Exige token: nenhum código do front/integrações usa a rota sem login, e ela
+# listava OVAs (inclusive de cursos de demo) a qualquer anônimo.
+@require_auth
 def show_course_OVAs(course_id):
     if request.method == "GET":
         try:
+            # Só o próprio curso (admin sem curso = coordenação geral vê qualquer um).
+            own = g.student.__data__.get("course_id")
+            is_admin = g.student.__data__.get("role") == "admin" or bool(g.student.__data__.get("is_admin"))
+            if course_id != own and not (is_admin and own is None):
+                return json.dumps({"Error": "Acesso restrito"}), 403
             # Create aliases for less verbose queries
             of = Offerings.alias()
             s = Subjects.alias()
             o = OVAs.alias()
             
             # Query all OVAs for the specified course, joining the tables by their IDs and filtering by course ID
-            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where(of.course_id == course_id).order_by(
+            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where((of.course_id == course_id) & visible_in_course_alias(o, course_id)).order_by(
                 s.subject_id, fn.COALESCE(o.position, o.ova_id), o.ova_id)
             
             # Initialize a defaultdict to handle missing keys automatically
@@ -50,8 +65,9 @@ def show_course_OVAs(course_id):
                 })
             return json.dumps(result)
         # Handle errors and return the error description
-        except PeeweeException as err:
-            return json.dumps({"Error": f"{err}"}), 500
+        except PeeweeException:
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -80,9 +96,10 @@ def show_subject_OVAs(subject_id):
                 ova_list.append(ova_dict.copy())
             # Return the resulting array
             return json.dumps(ova_list)
-        except PeeweeException as err:
+        except PeeweeException:
             # Handle errors and return the error description
-            return json.dumps({"Error": f"{err}"}), 500
+            logging.getLogger(__name__).exception("Erro de banco de dados")
+            return json.dumps({"Error": "Erro interno"}), 500
     else:
         # Return a message if the HTTP method is not GET
         return "Wrong Request Methods. Only GET Allowed", 405
@@ -101,8 +118,9 @@ def show_ova_content(ova_id):
         if not ova_visible_to(g.student, OVAs.get_or_none(OVAs.ova_id == ova_id)):
             return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
         content = get_content(ova_id, get_lang())
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
     if content is None:
         return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
     return json.dumps(content), 200, {"Content-Type": "application/json"}

@@ -6,6 +6,7 @@
 #
 # O aluno vem SEMPRE do token. Metas são parte da gamificação — a rota devolve
 # lista vazia quando a gamificação está desligada.
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException
@@ -33,8 +34,9 @@ def get_goals():
             goals_svc.suggest_weekly_goals(sid)
             state = goals_svc.goals_state(sid, lang=get_lang())
         return json.dumps({"enabled": True, "goals": state}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_goals.route("/goals/accept", methods=["POST"])
@@ -47,5 +49,6 @@ def accept_goal():
         if row is None:
             return json.dumps({"Error": "Meta não encontrada"}), 404
         return json.dumps({"ok": True, "goal_id": row.goal_id, "status": row.status}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

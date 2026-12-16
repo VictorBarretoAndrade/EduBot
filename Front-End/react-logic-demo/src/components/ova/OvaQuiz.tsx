@@ -10,7 +10,7 @@ resultado com o próximo passo vieram para cá — o quiz vive só dentro do mó
 */
 import { ArrowRight, Lock, Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQuestions, getOVAQuestions, quizLockFromError, registerInteraction } from "../../services/api";
+import { GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQuestions, getOVAQuestions, isChallengeLockedError, quizLockFromError, registerInteraction } from "../../services/api";
 import { useToast } from "../ui/Toast";
 import { useT } from "../../i18n";
 import { Explorador } from "../brand/Explorador";
@@ -86,7 +86,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
         // distingue: quiz_locked traz {gate, perc}; challenge_locked não.
         const gateLock = quizLockFromError(err);
         if (gateLock) setLock(gateLock);
-        else if (challenge && (err as { status?: number }).status === 403) setChallengeLocked(true);
+        else if (isChallengeLockedError(err) || (challenge && (err as { status?: number }).status === 403)) setChallengeLocked(true);
         else setLoadFailed(true);
       });
     return () => {
@@ -190,6 +190,10 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
             {t("Domine um resultado de aprendizagem deste módulo (chegue a 80%) para liberar as questões-desafio.",
                "Master a learning outcome in this module (reach 80%) to unlock the challenge questions.")}
           </p>
+          <p className="mt-1 text-sm text-muted">
+            {t("Enquanto isso, desative o modo desafio e responda o quiz normal do módulo.",
+               "Meanwhile, turn off challenge mode and take the module's regular quiz.")}
+          </p>
         </div>
       </div>
     );
@@ -252,7 +256,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
                   className={`flex cursor-pointer items-center rounded border px-4 py-3 text-[15px] transition-colors duration-rapido ${
                     answers[question.question_id] === optionIndex
                       ? "border-ink bg-surface-2"
-                      : "border-line-strong/40 bg-surface hover:border-ink"
+                      : "border-line-strong bg-surface hover:border-ink"
                   }`}
                 >
                   <input

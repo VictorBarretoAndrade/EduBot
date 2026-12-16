@@ -119,7 +119,7 @@ export const ConsentModal = ({ onDone }: ConsentModalProps) => {
         <button
           onClick={save}
           disabled={saving}
-          className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded bg-ink font-bold text-on-ink disabled:bg-line"
+          className="btn btn-pri mt-6 h-12 w-full"
         >
           {saving && <LoaderCircle className="animate-spin" size={20} />}
           {t("Salvar e continuar", "Save and continue")}

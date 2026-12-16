@@ -13,6 +13,13 @@ import re
 import zlib
 
 MAX_BYTES = 5 * 1024 * 1024
+# Teto TOTAL de bytes descomprimidos por PDF (anti "zip bomb"): um stream de 5 MB
+# pode expandir para gigabytes; acima do orçamento o arquivo é tratado como inválido.
+MAX_INFLATED_BYTES = 20 * 1024 * 1024
+
+
+class _PdfTooLarge(ValueError):
+    """Os streams do PDF estouram o orçamento de descompressão."""
 ISSUER_SIGNS = ("cisco", "netacad", "networking academy")
 CERT_SIGNS = ("certificate", "certificado", "completion", "conclusão", "conclusao",
               "has successfully", "concluiu", "achievement", "badge")
@@ -21,22 +28,34 @@ CERT_SIGNS = ("certificate", "certificado", "completion", "conclusão", "conclus
 def _pdf_text(data: bytes) -> str:
     """Texto legível do PDF: bytes crus + streams FlateDecode descomprimidos."""
     chunks = [data]
+    budget = MAX_INFLATED_BYTES
     for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
         try:
-            chunks.append(zlib.decompress(m.group(1)))
+            d = zlib.decompressobj()
+            # max_length+1 permite distinguir "coube exatamente" de "estourou".
+            out = d.decompress(m.group(1), budget + 1)
         except zlib.error:
             continue
+        if len(out) > budget:
+            raise _PdfTooLarge()
+        budget -= len(out)
+        chunks.append(out)
     return " ".join(c.decode("latin-1", errors="ignore") for c in chunks).lower()
 
 
 def evaluate_certificate(data: bytes, filename: str, course_title: str) -> dict:
     """Avalia o arquivo enviado. Retorna {status, feedback, feedback_en, mock}."""
-    if not data.startswith(b"%PDF-"):
+    text = None
+    if data.startswith(b"%PDF-"):
+        try:
+            text = _pdf_text(data) + " " + (filename or "").lower()
+        except _PdfTooLarge:
+            text = None  # estourou o orçamento de descompressão: PDF inválido
+    if text is None:
         return {"status": "recusado", "mock": True,
                 "feedback": "O arquivo não é um PDF válido. Envie o certificado exportado pela Cisco em PDF.",
                 "feedback_en": "This file isn't a valid PDF. Please upload the certificate exported from Cisco as a PDF."}
 
-    text = _pdf_text(data) + " " + (filename or "").lower()
     has_issuer = any(sign in text for sign in ISSUER_SIGNS)
     has_cert = any(sign in text for sign in CERT_SIGNS)
     title_words = [w for w in re.findall(r"[a-z]{5,}", course_title.lower())]

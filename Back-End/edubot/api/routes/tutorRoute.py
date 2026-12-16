@@ -6,12 +6,14 @@
 #                            intervenções e alertas para alunos em risco
 #
 # Todas exigem token (@require_auth) E papel de tutor/admin (g.student.role).
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import Case, JOIN, PeeweeException, fn
 import json
 
 from edubot.data.models.students import Students
+from edubot.data.models.base import db
 from edubot.data.models.ova_progress import OVAProgress
 from edubot.data.models.attempts import Attempts
 from edubot.data.models.alerts import Alerts
@@ -37,6 +39,7 @@ from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
+                                     mastery_trend_batch,
                                      DEVELOPING_THRESHOLD, DEVELOPED_THRESHOLD)
 from edubot.services.proactivity import evaluate_student, active_student_ids
 # A15: inatividade vem da fonte única (multi-sinal). A cópia local antiga só
@@ -44,7 +47,8 @@ from edubot.services.proactivity import evaluate_student, active_student_ids
 # como "inativo" no painel do tutor.
 # Plano 5 (17.3): build_student_profile monta o perfil detalhado de UM aluno
 # para o professor — mesmo shape de /student/me, reuso total da lógica de métrica.
-from edubot.services.student_context import _days_without_access, build_student_profile
+from edubot.services.student_context import (_days_without_access, build_student_profile,
+                                             days_without_access_batch)
 
 app_tutor = Blueprint("tutor", __name__)
 
@@ -127,6 +131,64 @@ def _student_summary(student):
     }
 
 
+def _student_summaries(students):
+    """Mesmo resultado de `[_student_summary(s) for s in students]`, sem N+1 (B6).
+
+    Cada métrica vem de UMA consulta agregada (GROUP BY aluno) para a turma toda,
+    em vez de ~8 queries por aluno. A regra de risco é a mesma (`compute_risk`)."""
+    students = list(students)
+    ids = [s.student_id for s in students]
+    if not ids:
+        return []
+
+    consumo = {sid: avg for sid, avg in (OVAProgress
+               .select(OVAProgress.student_id, fn.AVG(OVAProgress.perc_scrolled))
+               .where(OVAProgress.student_id.in_(ids))
+               .group_by(OVAProgress.student_id).tuples())}
+    tentativas = {sid: (total, int(wrong or 0)) for sid, total, wrong in (Attempts
+                  .select(Attempts.student_id, fn.COUNT(Attempts.attempt_id),
+                          fn.SUM(Case(None, [(Attempts.is_correct == False, 1)], 0)))
+                  .where(Attempts.student_id.in_(ids))
+                  .group_by(Attempts.student_id).tuples())}
+    abertos = dict((Alerts
+                    .select(Alerts.student_id, fn.COUNT(Alerts.alert_id))
+                    .where((Alerts.student_id.in_(ids)) & (Alerts.read == False))
+                    .group_by(Alerts.student_id).tuples()))
+    vencidas = dict((ReviewSchedule
+                     .select(ReviewSchedule.student_id, fn.COUNT(ReviewSchedule.review_id))
+                     .where((ReviewSchedule.student_id.in_(ids)) &
+                            (ReviewSchedule.status == "vencida"))
+                     .group_by(ReviewSchedule.student_id).tuples()))
+    dias_map = days_without_access_batch(ids)
+    tendencias = mastery_trend_batch(ids)
+
+    out = []
+    for student in students:
+        sid = student.student_id
+        avg = consumo.get(sid)
+        total, wrong = tentativas.get(sid, (0, 0))
+        dias = dias_map.get(sid)
+        consumo_perc = int(avg) if avg is not None else 0
+        taxa_erro = round(wrong / total, 2) if total else None
+        n_vencidas = vencidas.get(sid, 0)
+        caindo = sum(1 for t in tendencias.get(sid, {}).values() if t["direcao"] == "down")
+        risco = compute_risk(taxa_erro=taxa_erro, dias_sem_acesso=dias,
+                             revisoes_vencidas=n_vencidas, consumo_perc=consumo_perc,
+                             tendencia_queda=caindo)
+        out.append({
+            "student_id": sid,
+            "nome": student.student_name,
+            "ra": student.ra,
+            "dias_sem_acesso": dias,
+            "consumo_percentual": consumo_perc,
+            "taxa_erro": taxa_erro,
+            "alertas_abertos": abertos.get(sid, 0),
+            "revisoes_vencidas": n_vencidas,
+            "risco": risco,
+        })
+    return out
+
+
 @app_tutor.route("/tutor/turma", methods=["GET"])
 @cross_origin()
 @require_auth
@@ -134,12 +196,13 @@ def tutor_turma():
     if not _is_tutor():
         return json.dumps({"Error": "Acesso restrito a tutores."}), 403
     try:
-        alunos = [_student_summary(s) for s in _turma_students()]
+        alunos = _student_summaries(_turma_students())
         # ordena por mais críticos primeiro (mais alertas, depois menos consumo)
         alunos.sort(key=lambda a: (-a["alertas_abertos"], a["consumo_percentual"]))
         return json.dumps({"total": len(alunos), "alunos": alunos}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/alerts", methods=["GET"])
@@ -171,8 +234,9 @@ def tutor_alerts():
             "read": bool(a.read),
         } for a in rows]
         return json.dumps({"alertas": out}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # A.4 — marca um alerta como TRATADO (read=True).
@@ -202,8 +266,9 @@ def tutor_alert_ack():
         alert.read = True
         alert.save()
         return json.dumps({"ok": True, "alert_id": alert_id}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/reset-password", methods=["POST"])
@@ -233,14 +298,18 @@ def tutor_reset_password():
         alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
         temp = "".join(secrets.choice(alphabet) for _ in range(8))
         student = alert.student_id
-        student.student_password = hash_password(temp)
-        student.save()
-        alert.read = True
-        alert.save()
+        # B7: senha nova + alerta tratado gravam juntos (senão o pedido ficaria
+        # aberto com a senha já trocada).
+        with db.atomic():
+            student.student_password = hash_password(temp)
+            student.save()
+            alert.read = True
+            alert.save()
         return json.dumps({"ok": True, "aluno": student.student_name, "ra": student.ra,
                            "senha_temporaria": temp}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/students", methods=["POST"])
@@ -273,8 +342,9 @@ def tutor_create_student():
         student, senha = demo.create_student(g.student, nome, profile=perfil)
         return json.dumps({"ok": True, "aluno": _student_summary(student),
                            "ra": student.ra, "senha": senha}, default=str), 201
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/mastery", methods=["GET"])
@@ -358,8 +428,9 @@ def tutor_mastery():
         } for s in sorted(by_student.values(), key=lambda x: x["nome"])]
 
         return json.dumps({"competencias": comp_meta, "matriz": matriz}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -422,8 +493,9 @@ def tutor_queue():
             "created_at": str(a.created_at),
         } for a in rows]
         return json.dumps({"fila": out}, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/queue/approve", methods=["POST"])
@@ -437,14 +509,17 @@ def tutor_queue_approve():
         if alert is None:
             # 404 também se já foi tratado (idempotência: aprova UMA vez).
             return json.dumps({"Error": "Item da fila não encontrado ou já tratado"}), 404
-        done = _execute_proposed_action(alert)
-        alert.status = "aprovado"
-        alert.read = True
-        alert.save()
-        _set_decision_outcome(alert.decision_id, "aceita")
+        # B7: ação proposta + status do item + outcome da decisão: tudo ou nada.
+        with db.atomic():
+            done = _execute_proposed_action(alert)
+            alert.status = "aprovado"
+            alert.read = True
+            alert.save()
+            _set_decision_outcome(alert.decision_id, "aceita")
         return json.dumps({"ok": True, "alert_id": alert.alert_id, "executado": done}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/queue/reject", methods=["POST"])
@@ -457,13 +532,15 @@ def tutor_queue_reject():
         alert = _queue_alert(get_payload().get("alert_id"))
         if alert is None:
             return json.dumps({"Error": "Item da fila não encontrado ou já tratado"}), 404
-        alert.status = "rejeitado"
-        alert.read = True
-        alert.save()
-        _set_decision_outcome(alert.decision_id, "dispensada")
+        with db.atomic():
+            alert.status = "rejeitado"
+            alert.read = True
+            alert.save()
+            _set_decision_outcome(alert.decision_id, "dispensada")
         return json.dumps({"ok": True, "alert_id": alert.alert_id}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 def _set_decision_outcome(decision_id, outcome):
@@ -539,8 +616,9 @@ def tutor_agent_kpi():
         return json.dumps({"kpis": _finalize(by_type, "tipo"),
                            "kpis_por_formato": _finalize(by_format, "formato")},
                           default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/engagement", methods=["GET"])
@@ -571,19 +649,22 @@ def tutor_engagement():
                              (Consents.purpose == "ranking_turma") &
                              (Consents.granted == True)).count())
 
-        # distribuição de sequências + XP médio + em risco
+        # distribuição de sequências + XP médio + em risco (B6: streak e XP em lote)
+        from edubot.services.gamification import (streak_state_from_row, streaks_batch,
+                                                  xp_week_batch)
+        streaks = streaks_batch(ids)
+        xp_semana = xp_week_batch(ids)
         dist = {"0": 0, "1-2": 0, "3-6": 0, "7+": 0}
         soma_xp = 0
         em_risco = []
         for s in alunos:
-            st = streak_state(s.student_id, today)
+            row = streaks.get(s.student_id)
+            st = streak_state_from_row(row, today)
             d = st["current_days"]
             bucket = "0" if d == 0 else "1-2" if d <= 2 else "3-6" if d <= 6 else "7+"
             dist[bucket] += 1
-            soma_xp += xp_week(s.student_id)
+            soma_xp += xp_semana.get(s.student_id, 0)
             # estudou ONTEM e ainda não hoje -> quebra amanhã se não voltar
-            from edubot.data.models.student_streak import StudentStreak
-            row = StudentStreak.get_or_none(StudentStreak.student_id == s.student_id)
             if row and row.last_activity_date == today - datetime.timedelta(days=1) and d > 0:
                 em_risco.append({"student_id": s.student_id, "nome": s.student_name,
                                  "sequencia": d})
@@ -596,14 +677,16 @@ def tutor_engagement():
         def _active_days_avg(start, end):
             if not ids:
                 return 0.0
-            total_days = 0
-            for sid in ids:
-                total_days += (LearningEvents
-                               .select(fn.COUNT(fn.DATE(LearningEvents.occurred_at).distinct()))
-                               .where((LearningEvents.student_id == sid) &
-                                      (LearningEvents.occurred_at >= start) &
-                                      (LearningEvents.occurred_at < end))
-                               .scalar()) or 0
+            # 1 query agregada: dias distintos por aluno, somados em Python.
+            por_aluno = (LearningEvents
+                         .select(LearningEvents.student_id,
+                                 fn.COUNT(fn.DATE(LearningEvents.occurred_at).distinct()))
+                         .where((LearningEvents.student_id.in_(ids)) &
+                                (LearningEvents.occurred_at >= start) &
+                                (LearningEvents.occurred_at < end))
+                         .group_by(LearningEvents.student_id)
+                         .tuples())
+            total_days = sum(c or 0 for _, c in por_aluno)
             return round(total_days / len(ids), 2)
 
         win = datetime.timedelta(days=28)
@@ -655,8 +738,9 @@ def tutor_engagement():
             "antes_depois": {"dias_ativos_antes": antes, "dias_ativos_depois": depois},
             "companheiro": companheiro,
         }, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/evaluate", methods=["POST"])
@@ -673,8 +757,9 @@ def tutor_evaluate():
             if evaluate_student(student) is not None:
                 criados += 1
         return json.dumps({"alertas_criados": criados}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/student/<int:student_id>", methods=["GET"])
@@ -702,8 +787,9 @@ def tutor_student_detail(student_id):
         if student is None:
             return json.dumps({"Error": "Aluno não encontrado nesta turma."}), 404
         return json.dumps(build_student_profile(student, lang=get_lang()), default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 # Quantas seções "mais difíceis" o painel mostra. O professor age sobre poucas;
@@ -787,7 +873,8 @@ def tutor_overview():
         lang = get_lang()
         course = g.student.course_id
         course_id = course.course_id if course else None
-        sids = [s.student_id for s in _turma_students()]
+        turma = _turma_students()
+        sids = [s.student_id for s in turma]
         n_alunos = len(sids)
 
         if not sids:
@@ -822,8 +909,8 @@ def tutor_overview():
                            .select(fn.COUNT(Alerts.alert_id))
                            .where((Alerts.student_id.in_(sids)) & (Alerts.read == False))
                            .scalar()) or 0
-        risco = {s.student_id for s in _turma_students()
-                 if _student_summary(s)["risco"]["em_risco"]}
+        risco = {r["student_id"] for r in _student_summaries(turma)
+                 if r["risco"]["em_risco"]}
 
         # --- Por assunto (disciplina) ----------------------------------------
         # Base: todos os assuntos do curso + total de questões (nível curso, para
@@ -927,5 +1014,6 @@ def tutor_overview():
             "lacunas_conteudo": coverage_gaps(course_id, lang),
             "rastreamento": rastreamento,
         }, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

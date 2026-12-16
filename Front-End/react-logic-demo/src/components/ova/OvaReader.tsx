@@ -17,7 +17,7 @@ Plano 6 (B.1): a página do módulo vira um stepper Conteúdo → Atividades →
 no passo Conteúdo — pular direto para o quiz não pode contar como leitura (é a
 leitura que libera o quiz no backend).
 */
-import { ArrowLeft, ArrowRight, BookOpenText, ClipboardList, ListChecks, Sparkles, Trophy, Volume2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpenText, ClipboardList, ListChecks, Pause, Sparkles, Trophy, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   GamificationAward,
@@ -123,6 +123,7 @@ export const OvaReader = ({
   const [content, setContent] = useState<OvaContent | null>(() => preview ?? null);
   const [error, setError] = useState(false);
   const [resources, setResources] = useState<OvaResource[]>([]);
+  const [savingActivities, setSavingActivities] = useState<Set<number>>(() => new Set());
   const [externalCourses, setExternalCourses] = useState<ExternalCourse[]>([]);
   // O assistente já aparece aberto na lateral em telas largas (o aluno conversa
   // sobre o que está lendo sem sair do OVA); em telas pequenas começa recolhido.
@@ -150,6 +151,20 @@ export const OvaReader = ({
   // O contexto do tutor (material do OVA) é derivado do conteúdo carregado.
   const tutorContext = useMemo(() => (!isPreview && content ? ovaContextText(content) : ""), [isPreview, content]);
   const { speak, stop, speaking, visemeRef } = useSpeech();
+  const [speakingSectionId, setSpeakingSectionId] = useState<string | null>(null);
+  const prevSpeakingRef = useRef(false);
+  useEffect(() => {
+    // Limpa a seção ativa quando a síntese de voz termina naturalmente.
+    if (prevSpeakingRef.current && !speaking) {
+      setSpeakingSectionId(null);
+    }
+    prevSpeakingRef.current = speaking;
+  }, [speaking]);
+
+  const stopReading = () => {
+    stop();
+    setSpeakingSectionId(null);
+  };
   const companion = useCompanionScript(trackedOvaId);
   // Histórico do chat ELEVADO para cá: fechar/reabrir o painel não perde a conversa.
   const chat = useTutorChat(trackedOvaId, ova.ova_name, tutorContext, persona);
@@ -193,13 +208,17 @@ export const OvaReader = ({
     if (!isPreview) {
       track("played", "ova_section", ova.ova_id, { kind: "tts", secao: section.heading });
     }
-    speak(texto, lang, persona);
+    stop();
+    prevSpeakingRef.current = false;
+    setSpeakingSectionId(section.id);
+    void speak(texto, lang, persona);
   };
 
   const listenCompanion = () => {
     if (isPreview || !companion.line) return;
+    setSpeakingSectionId(null);
     companion.listened();
-    speak(companion.line.text, lang, persona);
+    void speak(companion.line.text, lang, persona);
   };
 
   // CP.3 — o companheiro reage à correção do quiz (comemora / oferece ajuda).
@@ -246,6 +265,9 @@ export const OvaReader = ({
       return;
     }
     let active = true;
+    stop();
+    setSpeakingSectionId(null);
+    setSavingActivities(new Set());
     setContent(null);
     setError(false);
     loadOvaContent(ova, lang)
@@ -454,7 +476,8 @@ export const OvaReader = ({
   };
 
   const completeActivity = (resource: OvaResource) => {
-    if (isPreview) return;
+    if (isPreview || savingActivities.has(resource.resource_id)) return;
+    setSavingActivities((prev) => new Set(prev).add(resource.resource_id));
     saveResourceProgress({ resource_id: resource.resource_id, perc_consumed: 100, completed: true })
       .then(() => {
         setResources((current) =>
@@ -465,7 +488,14 @@ export const OvaReader = ({
         onTracked();
         toast.success(t("Atividade marcada como concluída!", "Activity marked as completed!"));
       })
-      .catch(() => toast.error(t("Não foi possível concluir a atividade.", "Couldn't complete the activity.")));
+      .catch(() => toast.error(t("Não foi possível concluir a atividade.", "Couldn't complete the activity.")))
+      .finally(() => {
+        setSavingActivities((prev) => {
+          const next = new Set(prev);
+          next.delete(resource.resource_id);
+          return next;
+        });
+      });
   };
 
   const videoResources = isPreview ? [] : resources.filter((r) => r.resource_type === "video");
@@ -644,30 +674,46 @@ export const OvaReader = ({
                     {section.heading
                       ? <h2 className="h-sec text-ink">{section.heading}</h2>
                       : <span />}
-                    {activeCompanion && (
-                      <div className="flex shrink-0 gap-2">
-                        <button
-                          onClick={() => readSection(section)}
-                          className="chip"
-                          title={t("Ouvir esta seção", "Listen to this section")}
-                        >
-                          <Volume2 size={14} /> {t("Ouvir", "Listen")}
-                        </button>
-                        <button
-                          onClick={() => {
-                            track("companion_explain", "ova", ova.ova_id, { secao: section.heading });
-                            askTutor(t(
-                              `Explique a seção "${section.heading ?? "atual"}" com outras palavras.`,
-                              `Explain the "${section.heading ?? "current"}" section in other words.`
-                            ));
-                          }}
-                          className="chip"
-                          title={t("Explicar esta seção", "Explain this section")}
-                        >
-                          <Sparkles size={14} aria-hidden="true" /> {t("Explicar", "Explain")}
-                        </button>
-                      </div>
-                    )}
+                    {activeCompanion && (() => {
+                      const isReadingSection = speakingSectionId === section.id;
+                      const listenAria = section.heading
+                        ? isReadingSection
+                          ? t(`Parar leitura de ${section.heading}`, `Stop reading ${section.heading}`)
+                          : t(`Ouvir ${section.heading}`, `Listen to ${section.heading}`)
+                        : isReadingSection
+                          ? t("Parar leitura desta seção", "Stop reading this section")
+                          : t("Ouvir esta seção", "Listen to this section");
+                      const explainAria = section.heading
+                        ? t(`Explicar ${section.heading}`, `Explain ${section.heading}`)
+                        : t("Explicar esta seção", "Explain this section");
+                      return (
+                        <div className="flex shrink-0 gap-2">
+                          <button
+                            onClick={() => (isReadingSection ? stopReading() : readSection(section))}
+                            className="chip"
+                            aria-label={listenAria}
+                            title={listenAria}
+                          >
+                            {isReadingSection ? <Pause size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+                            {isReadingSection ? t("Parar", "Stop") : t("Ouvir", "Listen")}
+                          </button>
+                          <button
+                            onClick={() => {
+                              track("companion_explain", "ova", ova.ova_id, { secao: section.heading });
+                              askTutor(t(
+                                `Explique a seção "${section.heading ?? "atual"}" com outras palavras.`,
+                                `Explain the "${section.heading ?? "current"}" section in other words.`
+                              ));
+                            }}
+                            className="chip"
+                            aria-label={explainAria}
+                            title={explainAria}
+                          >
+                            <Sparkles size={14} aria-hidden="true" /> {t("Explicar", "Explain")}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
                 <div className="space-y-5">
@@ -698,6 +744,7 @@ export const OvaReader = ({
                       resourceId={resource.resource_id}
                       initialCoverageBitmap={resource.coverage_bitmap}
                       initialCoveragePerc={resource.coverage_perc}
+                      initialPositionSeconds={resource.last_position_seconds}
                       onProgress={trackMedia(resource)}
                     />
                   ))}
@@ -740,6 +787,7 @@ export const OvaReader = ({
                 ) : (
                   <button
                     onClick={() => completeActivity(resource)}
+                    disabled={savingActivities.has(resource.resource_id)}
                     className="btn btn-gh btn-sm"
                   >
                     {t("Marcar como concluída", "Mark as done")}
@@ -838,10 +886,10 @@ export const OvaReader = ({
           muted={muted}
           hidden={hidden}
           onListen={listenCompanion}
-          onStop={stop}
+          onStop={stopReading}
           onToggleMute={() => {
             // Silenciar também corta a fala que já está tocando.
-            if (!muted) stop();
+            if (!muted) stopReading();
             setMuted((m) => !m);
           }}
           onDismiss={companion.dismiss}

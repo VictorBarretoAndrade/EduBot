@@ -37,6 +37,7 @@ Resposta: {"accepted": n, "errors": n, "rejected": [{"index": i, "reason": "..."
 Best-effort por item, como o POST /events do aluno: um item ruim não derruba o
 lote; só vira 400 quando NADA do lote é aproveitável.
 """
+import logging
 import datetime
 import json
 import os
@@ -184,8 +185,9 @@ def collect():
             {"Content-Type": "application/json; charset=utf-8"}
     try:
         CollectedEvents.insert_many(rows).execute()
-    except PeeweeException as err:
-        return _error(f"{err}", 500)
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return _error("Erro interno", 500)
     return _ok({"accepted": len(rows), "errors": len(rejected), "rejected": rejected})
 
 
@@ -241,5 +243,6 @@ def collected_events():
             "received_at": ev.received_at,
         } for ev in query.order_by(CollectedEvents.event_id.asc()).limit(limit)]
         return _ok(_paged(rows, "event_id", limit))
-    except PeeweeException as err:
-        return json.dumps({"error": f"{err}", "status": 500}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500

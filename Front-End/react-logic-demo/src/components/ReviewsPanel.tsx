@@ -14,9 +14,24 @@ export const ReviewsPanel = () => {
   const t = useT();
   const { lang } = useLanguage();
   const [reviews, setReviews] = useState<ReviewItem[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
-    getReviews().then((r) => setReviews(r.reviews)).catch(() => setReviews([]));
+    let active = true;
+    setLoadFailed(false);
+    getReviews()
+      .then((r) => {
+        if (active) setReviews(r.reviews);
+      })
+      .catch(() => {
+        if (active) {
+          setReviews([]);
+          setLoadFailed(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [lang]);
 
   // "Revisar": abre o passo Quiz do módulo da competência (Plano 6 — o quiz vive
@@ -37,6 +52,10 @@ export const ReviewsPanel = () => {
 
       {reviews === null ? (
         <div className="flex justify-center py-6"><RelevoLoader size={32} /></div>
+      ) : loadFailed ? (
+        <p role="alert" className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text">
+          {t("Não foi possível carregar suas revisões.", "Couldn't load your reviews.")}
+        </p>
       ) : reviews.length === 0 ? (
         <p className="mt-4 rounded bg-bg p-4 text-sm text-muted">
           {t("Nenhuma revisão agendada — continue avançando nos módulos!",

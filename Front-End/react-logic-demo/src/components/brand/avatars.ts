@@ -27,7 +27,7 @@ export interface AvatarPersona {
   /** Legenda curta (área de atuação do cientista). */
   tagline: { pt: string; en: string };
   palette: AvatarPalette;
-  /** Cor de fundo do canvas (combina com o card). */
+  /** Cor de fundo do canvas (combina com o card). Tokens Relevo: valem no claro e no escuro. */
   bg?: string;
 }
 
@@ -38,7 +38,7 @@ export const AVATAR_PERSONAS: AvatarPersona[] = [
     name: { pt: "Prof. Einstein", en: "Prof. Einstein" },
     tagline: { pt: "Física & relatividade", en: "Physics & relativity" },
     palette: { skin: "#e8c4a0", hair: "#e6e6ea", cloth: "#4b4f63", accent: "#2b2b33" },
-    bg: "#eef0fb"
+    bg: "rgb(var(--surface-2))"
   },
   {
     id: "curie",
@@ -46,7 +46,7 @@ export const AVATAR_PERSONAS: AvatarPersona[] = [
     name: { pt: "Dra. Marie Curie", en: "Dr. Marie Curie" },
     tagline: { pt: "Química & radioatividade", en: "Chemistry & radioactivity" },
     palette: { skin: "#eccdb4", hair: "#3a2b24", cloth: "#3a3550", accent: "#1f1b2e" },
-    bg: "#fdeeec"
+    bg: "rgb(var(--trail) / 0.14)"
   }
 ];
 

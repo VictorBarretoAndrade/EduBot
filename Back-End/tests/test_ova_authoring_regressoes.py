@@ -62,15 +62,17 @@ def test_traducao_com_indice_extra_nao_da_500(client, auth, monkeypatch):
     did, base = _ready_draft(client, prof, translate=False)
     pkg = OvaDraft.get_by_id(did).package_json
     n = len(pkg["questions"])
-    meta = {"title": "T", "intro": "",
+    meta = {"title": "T", "intro": "I",
             "competencies": [{"ref": c["ref"], "text": "x"} for c in pkg["outline"]["competencies"] if c.get("new")],
-            "headings": [{"id": s["id"], "heading": "H"} for s in pkg["outline"]["sections"]],
-            "questions": [{"index": i, "statement": "S", "alternatives": {k: k for k in "abcd"}}
-                          for i in range(n)] + [{"index": n, "statement": "extra"}]}
+            "headings": [{"id": s["id"], "heading": "H"} for s in pkg["outline"]["sections"]]}
+    qs_en = {"questions": [{"index": i, "statement": "S", "alternatives": {k: k for k in "abcd"}}
+                           for i in range(n)] + [{"index": n, "statement": "extra"}]}
 
     def fake(etapa, secao, system, user, tool, model, max_tokens=0):
         if tool["name"] == "registrar_traducao_meta":
             return meta
+        if tool["name"] == "registrar_traducao_questoes":
+            return qs_en
         import re as _re
         blocks = json.loads(user.split("<<<MATERIAL>>>\n")[1].split("\n<<<FIM_MATERIAL>>>")[0])
         return {"blocks": blocks}
@@ -300,10 +302,8 @@ def test_traducao_remove_delimitadores_do_conteudo(client, auth, monkeypatch):
     # bloco: o texto malicioso está na seção; falha só no passo dos blocos
     def fake2(etapa, secao, system, user, tool, model, max_tokens=0):
         if tool["name"] == "registrar_traducao_meta":
-            return {"title": "T", "headings": [{"id": s["id"], "heading": "H"}
-                                               for s in pkg["outline"]["sections"]],
-                    "questions": [{"index": i, "statement": "S", "alternatives": {k: k for k in "abcd"}}
-                                  for i in range(len(pkg["questions"]))],
+            return {"title": "T", "intro": "I", "headings": [{"id": s["id"], "heading": "H"}
+                                                             for s in pkg["outline"]["sections"]],
                     "competencies": [{"ref": c["ref"], "text": "x"}
                                      for c in pkg["outline"]["competencies"] if c.get("new")]}
         seen.append(user)
@@ -353,16 +353,15 @@ def test_traducao_mock_so_traduz_questoes_aceitas_com_indice_original():
     assert sorted(en["questions"]) == ["1", "2"]
 
 
-def test_meta_errors_ignora_rejeitadas_e_nao_aceita_bool_como_indice():
+def test_questions_en_errors_ignora_rejeitadas_e_nao_aceita_bool_como_indice():
     pkg = _pkg_com_questoes()
+    batch = authoring._accepted_questions(pkg)
     alts = {k: k for k in "abcd"}
-    meta = {"title": "T", "headings": [{"id": "s1", "heading": "H"}], "competencies": [
-        {"ref": "c1", "text": "x"}],
-        "questions": [{"index": 1, "statement": "S", "alternatives": alts},
-                      {"index": 2, "statement": "S", "alternatives": alts}]}
-    assert authoring._meta_errors(meta, pkg) == []  # sem a questão 0 (rejeitada)
-    meta["questions"][0]["index"] = True  # True == 1 em Python
-    assert any("questions[1]" in e for e in authoring._meta_errors(meta, pkg))
+    data = {"questions": [{"index": 1, "statement": "S", "alternatives": alts},
+                          {"index": 2, "statement": "S", "alternatives": alts}]}
+    assert authoring._questions_en_errors(data, batch) == []  # sem a questão 0 (rejeitada)
+    data["questions"][0]["index"] = True  # True == 1 em Python
+    assert any("questions[1]" in e for e in authoring._questions_en_errors(data, batch))
 
 
 # 7) tipos defensivos

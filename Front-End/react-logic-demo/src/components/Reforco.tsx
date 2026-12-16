@@ -15,6 +15,7 @@ e o próprio EduBot.
 import { ArrowLeft, ArrowRight, ClipboardCheck, ExternalLink, FileText, GraduationCap, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   ExternalResource,
   OvaResource,
   PersonalizedOVAContent,
@@ -104,10 +105,18 @@ export const Reforco = ({ profile, onTracked }: ReforcoProps) => {
     } catch (err) {
       setFeedback(null);
       const msg = (err as { message?: string }).message ?? "";
+      const body = err instanceof ApiError ? err.body ?? "" : "";
       setError(
-        msg.includes("conteúdo de reforço")
-          ? t("Não há conteúdo de reforço para o seu assunto fraco no momento.", "There's no practice material available for this topic right now.")
-          : t("Não foi possível gerar a prática agora.", "Couldn't build your practice path right now.")
+        body.includes("consent_required")
+          ? t(
+              "Para gerar a prática com IA, ative “IA sobre os seus dados” em Meus dados.",
+              "To build a practice path with AI, turn on “AI-powered personalization” in My data."
+            )
+          : body.includes("budget_exceeded")
+            ? t("A IA atingiu o limite de hoje. Tente de novo amanhã.", "The AI reached today's limit. Please try again tomorrow.")
+            : msg.includes("conteúdo de reforço")
+              ? t("Não há conteúdo de reforço para o seu assunto fraco no momento.", "There's no practice material available for this topic right now.")
+              : t("Não foi possível gerar a prática agora.", "Couldn't build your practice path right now.")
       );
     } finally {
       setGenerating(false);
@@ -208,6 +217,7 @@ export const Reforco = ({ profile, onTracked }: ReforcoProps) => {
                     resourceId={resource.resource_id}
                     initialCoverageBitmap={resource.coverage_bitmap}
                     initialCoveragePerc={resource.coverage_perc}
+                    initialPositionSeconds={resource.last_position_seconds}
                     onProgress={(state) => saveProgress(resource, state)}
                   />
                 );

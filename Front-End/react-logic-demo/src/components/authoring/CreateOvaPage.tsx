@@ -38,6 +38,8 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
 
   const [subjects, setSubjects] = useState<AuthoringSubject[]>([]);
   const [subjectsLoaded, setSubjectsLoaded] = useState(false);
+  const [subjectsError, setSubjectsError] = useState(false);
+  const [subjectsReloadKey, setSubjectsReloadKey] = useState(0);
 
   const [creatingNew, setCreatingNew] = useState(
     () => draftId == null && safeGet("session", NEW_OVA_SUBJECT_KEY) != null
@@ -53,6 +55,8 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
 
   useEffect(() => {
     let mounted = true;
+    setSubjectsLoaded(false);
+    setSubjectsError(false);
     getAuthoringSubjects()
       .then((list) => {
         if (!mounted) return;
@@ -61,6 +65,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
       .catch(() => {
         if (!mounted) return;
         setSubjects([]);
+        setSubjectsError(true);
       })
       .finally(() => {
         if (mounted) setSubjectsLoaded(true);
@@ -68,7 +73,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [subjectsReloadKey]);
 
   useEffect(() => {
     if (draftId == null) {
@@ -132,6 +137,27 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
       <div className="flex min-h-[40vh] items-center justify-center gap-3 text-muted">
         <LoaderCircle className="animate-spin text-trail-text" size={28} aria-hidden="true" />
         <span>{t("Carregando...", "Loading...")}</span>
+      </div>
+    );
+  }
+
+  if (subjectsError) {
+    return (
+      <div
+        role="alert"
+        className="space-y-3 border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
+      >
+        <div className="flex items-start gap-2 font-semibold">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{t("Não foi possível carregar as matérias.", "Couldn't load the courses.")}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSubjectsReloadKey((k) => k + 1)}
+          className="btn btn-gh btn-sm"
+        >
+          {t("Tentar novamente", "Try again")}
+        </button>
       </div>
     );
   }
@@ -278,6 +304,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
               onNavigate(`#/criar-ova/${updated.draft_id}`);
             }
           }}
+          onDraftUpdated={setDraft}
           onGoToOutline={hasOutline ? () => setActiveStep(2) : undefined}
         />
       )}

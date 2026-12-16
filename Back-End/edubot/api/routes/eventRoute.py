@@ -6,6 +6,7 @@
 # O aluno vem SEMPRE do token (nunca do payload) — mesma política anti-IDOR das
 # demais rotas. Aceita lote (máx. 50/req), valida os verbos contra o enum e é
 # best-effort por item: um item inválido não derruba o lote inteiro.
+import logging
 from flask import Blueprint, g
 from flask_cors import cross_origin
 from peewee import PeeweeException
@@ -46,5 +47,6 @@ def post_events():
             except Exception:
                 pass
         return json.dumps({"accepted": accepted, "errors": errors}), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

@@ -48,13 +48,8 @@ export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
       })
       .catch((err) => {
         let msg = t("Não foi possível criar o aluno agora.", "Couldn't create the student right now.");
-        if (err instanceof ApiError && err.status === 400) {
-          try {
-            msg = JSON.parse(err.message).Error ?? msg;
-          } catch {
-            /* corpo não-JSON */
-          }
-        }
+        // O ApiError já traz o campo Error/error do backend em `message`.
+        if (err instanceof ApiError && err.status === 400 && err.message) msg = err.message;
         setError(msg);
       })
       .finally(() => setBusy(false));
@@ -88,7 +83,7 @@ export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
             onChange={(event) => setNome(event.target.value)}
             maxLength={100}
             autoFocus
-            className="h-11 w-full rounded border border-line px-3 outline-none focus:border-ink focus:ring-2 focus:ring-trail/20"
+            className="field h-11 py-0"
           />
         </div>
         <div>
@@ -107,7 +102,7 @@ export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
         <button
           type="submit"
           disabled={busy || !nome.trim()}
-          className="flex h-11 items-center justify-center gap-2 rounded bg-ink px-5 font-bold text-on-ink transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-line"
+          className="btn btn-pri h-11 px-5"
         >
           {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <UserPlus size={18} aria-hidden="true" />}
           {t("Criar", "Create")}

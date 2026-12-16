@@ -12,6 +12,7 @@ guardado com o consentimento `ia_sobre_dados`; sem ele, gravamos o evento com o
 texto removido (só metadados). O enforcement é aqui, não na UI.
 """
 import datetime
+import json
 import logging
 
 from edubot.data.models.learning_events import LearningEvents
@@ -48,6 +49,8 @@ OBJECT_TYPES = {"ova", "ova_section", "resource", "question", "intervention", "s
 _TEXT_CONSENT_VERBS = {"asked_tutor"}
 
 MAX_BATCH = 50
+MAX_CONTEXT_BYTES = 4096                       # teto do JSON de `context` por evento
+_MAX_FUTURE = datetime.timedelta(minutes=5)    # mesma tolerância do collectRoute
 
 
 def _student_id(student):
@@ -81,6 +84,12 @@ def emit(student, verb, object_type, object_id=None, occurred_at=None, **context
     (uso interno é confiável; o lote do front é validado na rota antes de chegar
     aqui). `context` é opcional; chaves úteis: perc, seconds, correct,
     response_ms, session_id, text."""
+    return _emit_ctx(student, verb, object_type, object_id, occurred_at, context)
+
+
+def _emit_ctx(student, verb, object_type, object_id, occurred_at, context):
+    """Núcleo do emit com `context` explícito (dict), sem desempacotar chaves
+    externas em parâmetros nomeados (evita colisão com verb/student/etc.)."""
     try:
         if verb not in VERBS or object_type not in OBJECT_TYPES:
             logger.warning("Evento ignorado (verbo/tipo inválido): %s/%s", verb, object_type)
@@ -106,15 +115,35 @@ def emit_batch(student, events):
     verbo/tipo inválido são contados como erro e não gravados; o lote não falha
     por um item ruim (robustez do sync do front)."""
     accepted, errors = 0, 0
-    for ev in events[:MAX_BATCH]:
+    now = datetime.datetime.now()
+    for ev in list(events)[:MAX_BATCH]:
+        if not isinstance(ev, dict):
+            errors += 1
+            continue
         verb = ev.get("verb")
         object_type = ev.get("object_type")
         if verb not in VERBS or object_type not in OBJECT_TYPES:
             errors += 1
             continue
+        context = ev.get("context")
+        if context is None:
+            context = {}
+        if not isinstance(context, dict):
+            errors += 1
+            continue
+        try:
+            too_big = len(json.dumps(context, default=str)) > MAX_CONTEXT_BYTES
+        except (TypeError, ValueError):
+            too_big = True
+        if too_big:   # entrada inválida: descarta o evento, como verbo inválido
+            errors += 1
+            continue
         occurred_at = _parse_dt(ev.get("occurred_at"))
-        row = emit(student, verb, object_type, ev.get("object_id"),
-                   occurred_at=occurred_at, **(ev.get("context") or {}))
+        # Futuro além da tolerância (relógio errado/forjado): usa o agora.
+        if occurred_at is not None and occurred_at > now + _MAX_FUTURE:
+            occurred_at = None
+        row = _emit_ctx(student, verb, object_type, ev.get("object_id"),
+                        occurred_at, context)
         if row is not None:
             accepted += 1
         else:

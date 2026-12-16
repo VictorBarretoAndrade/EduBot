@@ -18,6 +18,7 @@ import { Component, MutableRefObject, ReactNode, useEffect, useRef } from "react
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { AvatarPersona, AvatarVariant } from "./avatars";
+import { useLanguage } from "../../i18n";
 
 // AV.3 (Plano 3) — lip-sync real: mapa VISEMA (Polly pt-BR) -> abertura da boca.
 // Quando o `useSpeech` fornece a timeline de visemas do Polly (visemeRef), a boca
@@ -314,8 +315,15 @@ interface Avatar3DProps {
 }
 
 export function Avatar3D({ persona, speaking, visemeRef, width = 220, height = 280, onError }: Avatar3DProps) {
+  const { lang } = useLanguage();
+  const nome = lang === "en" ? persona.name.en : persona.name.pt;
   return (
-    <div style={{ width, height, borderRadius: 12, overflow: "hidden", background: persona.bg ?? "#eef0fb" }}>
+    // O <canvas> do WebGL não tem nome acessível: o contêiner vira uma imagem rotulada.
+    <div
+      role="img"
+      aria-label={lang === "en" ? `3D avatar of ${nome}` : `Avatar 3D de ${nome}`}
+      style={{ width, height, borderRadius: 12, overflow: "hidden", background: persona.bg ?? "rgb(var(--surface-2))" }}
+    >
       <SceneErrorBoundary onError={() => onError?.()}>
         <Canvas
           dpr={[1, 2]}

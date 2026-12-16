@@ -331,6 +331,32 @@ export const OutlineStep = ({
         <span>{progressText}</span>
       </div>
 
+      {draft.plan_changed_after_outline && (
+        <div
+          data-testid="plan-changed-notice"
+          className="flex flex-wrap items-center justify-between gap-3 rounded border border-line border-l-2 border-l-trail bg-surface-2 p-4 text-sm text-ink"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-trail-text" aria-hidden="true" />
+            <span>
+              {t(
+                "O esboço foi gerado com o plano anterior. Gere de novo se quiser que ele reflita as mudanças do plano.",
+                "The outline was generated from the previous plan. Regenerate it if you want it to reflect the plan changes."
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRegenerate}
+            disabled={busy}
+            className="btn btn-gh btn-sm"
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            {t("Gerar esboço de novo", "Regenerate outline")}
+          </button>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"

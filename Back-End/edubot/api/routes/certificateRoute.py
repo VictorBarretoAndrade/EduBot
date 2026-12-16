@@ -6,6 +6,7 @@
 #
 # O aluno vem do token (g.student). O PDF não é guardado: só o resultado e o sha256.
 
+import logging
 import datetime
 import hashlib
 import json
@@ -24,6 +25,7 @@ from edubot.data.models.resources import Resources
 from edubot.i18n import tr
 from edubot.services.certificates import MAX_BYTES, evaluate_certificate
 from edubot.services.events import emit as emit_event
+from edubot.services.ova_content import ova_visible_to
 
 app_certificate = Blueprint("certificate", __name__)
 
@@ -79,8 +81,9 @@ def external_courses():
                 "certificado": _submission_dict(_latest_submission(g.student, r.resource_id), lang),
             })
         return json.dumps(out, default=str), 200
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_certificate.route("/resource/<int:resource_id>/certificate", methods=["POST"])
@@ -90,6 +93,11 @@ def submit_certificate(resource_id):
     lang = get_lang()
     resource = Resources.get_or_none(Resources.resource_id == resource_id)
     if resource is None or resource.resource_type != EXTERNAL_COURSE:
+        return json.dumps({"Error": "Recurso não aceita certificado."}), 404
+    # Recurso de OVA fora do escopo do aluno (outro curso/demo): mesmo 404, para
+    # não revelar a existência.
+    ova = OVAs.get_or_none(OVAs.ova_id == resource.__data__["ova_id"])
+    if not ova_visible_to(g.student, ova):
         return json.dumps({"Error": "Recurso não aceita certificado."}), 404
     upload = request.files.get("file")
     if upload is None:
@@ -125,5 +133,6 @@ def submit_certificate(resource_id):
                        kind="certificate")
 
         return json.dumps(_submission_dict(sub, lang), default=str), 201
-    except PeeweeException as err:
-        return json.dumps({"Error": f"{err}"}), 500
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500

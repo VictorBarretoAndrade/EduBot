@@ -1,4 +1,5 @@
 import logging
+import os
 # Autoria de OVAs por IA (CONTRATO.md §4): o professor cria um rascunho a partir
 # do plano de aula, a IA gera esboço/seções/questões/mídias, o professor revisa e
 # publica. Tudo sob /authoring/*, só para tutor/admin.
@@ -16,14 +17,14 @@ from flask import Blueprint, g, jsonify, request
 from flask_cors import cross_origin
 from peewee import PeeweeException
 
-from edubot.agent import authoring
+from edubot.agent import authoring, llm
 from edubot.api.auth import is_staff, require_auth
 from edubot.api.http import get_lang, get_payload
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.subjects import Subjects
-from edubot.services import ova_schema
+from edubot.services import demo, ova_schema
 from edubot.services.ova_content import draft_to_dict, publish_draft
 
 app_authoring = Blueprint("authoring", __name__)
@@ -38,8 +39,21 @@ GEN_WINDOW_SECONDS = 60
 _gen_calls = defaultdict(deque)
 
 
+# Cota diária da DEMO pública com IA real (as contas da demo são anônimas: sem
+# isto, visitantes esgotariam o teto diário da autoria de todo mundo). Conta
+# chamadas de geração (cada OVA usa ~9: esboço, seções, questões, mídia,
+# tradução). Em memória: zera ao reiniciar o processo, o que é aceitável aqui.
+_demo_day = {"day": None, "total": 0, "by_author": defaultdict(int)}
+
+
+def _demo_limits():
+    return (int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY") or 30),
+            int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY") or 150))
+
+
 def reset_generation_limit():
     _gen_calls.clear()
+    _demo_day.update(day=None, total=0, by_author=defaultdict(int))
 
 
 class _ApiError(Exception):
@@ -72,6 +86,14 @@ def _now():
 
 
 def _is_admin():
+    """Coordenação geral (vê e publica em qualquer curso).
+
+    Auditoria 2026-12-16: o coordenador da DEMO (anônimo ou login Google) também é
+    role="admin", mas só do curso-sandbox dele; sem esta exclusão um visitante
+    listava/lia rascunhos de professores reais e publicava em cursos reais."""
+    data = getattr(g.student, "__data__", {}) or {}
+    if data.get("demo_kind") or data.get("demo_owner_id"):
+        return False
     return (getattr(g.student, "role", None) or "aluno") == "admin"
 
 
@@ -88,6 +110,24 @@ def _check_rate_limit():
     if len(calls) >= GEN_LIMIT:
         raise _ApiError(429, "Muitas gerações em pouco tempo; aguarde um minuto.")
     calls.append(time.monotonic())
+    _check_demo_quota()
+
+
+def _check_demo_quota():
+    if not llm.is_real(breaker="authoring"):
+        return  # mock: sem custo
+    if not demo.is_demo_course(_own_course_id()):
+        return
+    today = datetime.date.today()
+    if _demo_day["day"] != today:
+        _demo_day.update(day=today, total=0, by_author=defaultdict(int))
+    per_author, per_day = _demo_limits()
+    author = g.student.student_id
+    if _demo_day["by_author"][author] >= per_author or _demo_day["total"] >= per_day:
+        raise _ApiError(429, "A demonstração atingiu o limite diário de gerações com IA. "
+                             "Tente de novo amanhã.")
+    _demo_day["by_author"][author] += 1
+    _demo_day["total"] += 1
 
 
 def _generate(fn, *args):
@@ -168,18 +208,28 @@ def _pkg(draft):
     return pkg
 
 
-def _save(draft, pkg):
+def _save(draft, pkg, extra=None, expect_updated_at=None):
     # Revisão Opus: UPDATE condicional (só o pacote, só se ainda for rascunho).
     # Um save() completo regravaria status/published_ova_id lidos ANTES de uma
     # publicação concorrente e reabriria o rascunho já publicado.
+    # `extra`: outras colunas a gravar junto (ex.: plano). `expect_updated_at`:
+    # só grava se ninguém alterou o rascunho desde a leitura (edição concorrente).
     now = _now()
-    changed = (OvaDraft.update(package_json=pkg, updated_at=now)
-               .where((OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho"))
-               .execute())
+    cond = (OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho")
+    if expect_updated_at is not None:
+        cond = cond & (OvaDraft.updated_at == expect_updated_at)
+    changed = (OvaDraft.update(package_json=pkg, updated_at=now, **(extra or {}))
+               .where(cond).execute())
     if not changed:
+        if expect_updated_at is not None:
+            fresh = OvaDraft.get_or_none(OvaDraft.draft_id == draft.draft_id)
+            if fresh is not None and fresh.status == "rascunho":
+                raise _ApiError(409, "O rascunho foi alterado em outra aba; recarregue e tente de novo.")
         raise _ApiError(409, "O rascunho não está mais em edição (publicado ou descartado).")
     draft.package_json = pkg
     draft.updated_at = now
+    for key, value in (extra or {}).items():
+        setattr(draft, key, value)
     return jsonify(draft_to_dict(draft))
 
 
@@ -387,9 +437,33 @@ def generate_outline(draft_id):
         raise _ApiError(502, "A IA devolveu um esboço inválido", errors)
     pkg["outline"] = outline
     pkg["outline_approved"] = False
+    pkg.pop("plan_changed_after_outline", None)
     _prune_to_outline(pkg)
     _mark_en_stale(pkg)
     return _save(draft, pkg)
+
+
+@app_authoring.route("/authoring/drafts/<int:draft_id>/plan", methods=["PUT"])
+@cross_origin()
+@staff_only
+def update_plan(draft_id):
+    draft = _load_draft(draft_id, editable=True)
+    body = get_payload()
+    plan = body.get("plan")
+    source_text = body.get("source_text", draft.source_text)
+    errors = _plan_errors(plan, source_text)
+    if errors:
+        raise _ApiError(422, "Plano inválido", errors)
+    lesson_date = _parse_date(plan.get("lesson_date"))
+    new_source = source_text or None
+    pkg = _pkg(draft)
+    # Editar o plano não apaga o esboço: só avisa que ele veio do plano anterior.
+    if (isinstance(pkg.get("outline"), dict)
+            and (plan != (draft.plan_json or {}) or new_source != (draft.source_text or None))):
+        pkg["plan_changed_after_outline"] = True
+    return _save(draft, pkg,
+                 extra={"plan_json": plan, "source_text": new_source, "lesson_date": lesson_date},
+                 expect_updated_at=draft.updated_at)
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["PUT"])

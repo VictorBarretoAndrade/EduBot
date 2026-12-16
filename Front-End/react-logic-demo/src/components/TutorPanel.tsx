@@ -108,11 +108,23 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
       .finally(() => setResetting(null));
   };
 
+  const [treating, setTreating] = useState<Set<number>>(() => new Set());
   const treat = (alertId: number) => {
+    if (treating.has(alertId)) return;
+    setTreating((prev) => new Set(prev).add(alertId));
     setAlertas((current) => current.map((a) => (a.alert_id === alertId ? { ...a, read: true } : a)));
-    ackTutorAlert(alertId).catch(() =>
-      toast.error(t("Não foi possível marcar o alerta como tratado.", "Couldn't mark the alert as handled."))
-    );
+    ackTutorAlert(alertId)
+      .catch(() => {
+        setAlertas((current) => current.map((a) => (a.alert_id === alertId ? { ...a, read: false } : a)));
+        toast.error(t("Não foi possível marcar o alerta como tratado.", "Couldn't mark the alert as handled."));
+      })
+      .finally(() => {
+        setTreating((prev) => {
+          const next = new Set(prev);
+          next.delete(alertId);
+          return next;
+        });
+      });
   };
 
   if (loading) {
@@ -293,7 +305,7 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
                 })}
                 {alunos.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-5 py-6 text-muted">
+                    <td colSpan={6} className="px-5 py-6 text-muted">
                       {t("Nenhum aluno com atividade ainda nesta turma.", "No students with activity in this class yet.")}
                     </td>
                   </tr>
@@ -354,16 +366,20 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
                         : <KeyRound size={14} aria-hidden="true" />}
                       {t("Gerar senha temporária", "Create temporary password")}
                     </button>
-                  ) : al.read ? (
+                  ) : al.read && !treating.has(al.alert_id) ? (
                     <span className="tag tag-ok">
                       <StatusIcon kind="ok" /> {t("Tratado", "Handled")}
                     </span>
                   ) : (
                     <button
                       onClick={() => treat(al.alert_id)}
+                      disabled={treating.has(al.alert_id)}
                       className="btn btn-gh btn-sm"
                     >
-                      <Check size={14} /> {t("Marcar como tratado", "Mark as handled")}
+                      {treating.has(al.alert_id)
+                        ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                        : <Check size={14} aria-hidden="true" />}
+                      {t("Marcar como tratado", "Mark as handled")}
                     </button>
                   )}
                 </div>

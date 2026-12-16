@@ -147,7 +147,7 @@ export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogou
         onClick={() => setOpen(true)}
         aria-label={t("Abrir menu", "Open menu")}
         aria-expanded={open}
-        aria-controls="mobile-nav"
+        aria-controls={open ? "mobile-nav" : undefined}
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2 lg:hidden"
       >
         <Menu size={20} aria-hidden="true" />
@@ -410,7 +410,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
             ref={bellRef}
             onClick={() => setShowNotif((value) => !value)}
             aria-expanded={showNotif}
-            aria-controls="notif-popover"
+            aria-controls={showNotif ? "notif-popover" : undefined}
             className="relative flex h-9 w-9 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2"
             aria-label={
               notifCount > 0
@@ -422,7 +422,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
             {notifCount > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-bg bg-trail" aria-hidden="true" />}
           </button>
           {showNotif && (
-            <div id="notif-popover" className="absolute right-0 top-12 z-30 w-80 overflow-hidden card shadow-soft">
+            <div id="notif-popover" className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden card shadow-soft">
               <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
                 <ExploradorAvatar size={28} estado="revisar" />
                 <span className="font-semibold text-ink">{t("Avisos da Learnia", "Learnia notifications")}</span>

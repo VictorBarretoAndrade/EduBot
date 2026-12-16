@@ -11,7 +11,8 @@ import {
   RefreshCw
 } from "lucide-react";
 import { FormEvent, useState } from "react";
-import { useT } from "../../i18n";
+import { useLanguage, useT } from "../../i18n";
+import { resourceTypeLabel } from "../../services/labels";
 import {
   AnswerLetter,
   AuthoringBlock,
@@ -42,6 +43,32 @@ interface ContentStepProps {
 }
 
 const LETTERS: AnswerLetter[] = ["a", "b", "c", "d"];
+
+// Rótulos PT/EN para códigos internos de Bloom (alinhados com OutlineStep.tsx) e mídia.
+const BLOOM_LABELS: Record<string, [pt: string, en: string]> = {
+  lembrar: ["Lembrar", "Remember"],
+  compreender: ["Compreender", "Understand"],
+  aplicar: ["Aplicar", "Apply"],
+  analisar: ["Analisar", "Analyze"],
+  avaliar: ["Avaliar", "Evaluate"],
+  criar: ["Criar", "Create"]
+};
+
+const MEDIA_KIND_LABELS: Record<string, [pt: string, en: string]> = {
+  link: ["Link", "Link"],
+  video: ["Vídeo", "Video"],
+  leitura: ["Leitura", "Reading"],
+  podcast: ["Podcast", "Podcast"]
+};
+
+const MEDIA_SOURCE_LABELS: Record<string, [pt: string, en: string]> = {
+  professor: ["Professor", "Teacher"],
+  youtube: ["YouTube", "YouTube"],
+  wikipedia: ["Wikipédia", "Wikipedia"],
+  crossref: ["Crossref", "Crossref"],
+  manual: ["Manual", "Manual"],
+  ia: ["IA", "AI"]
+};
 
 const safeHttpUrl = (raw: string): string | null => {
   try {
@@ -75,7 +102,23 @@ export const ContentStep = ({
   onGoToPublish
 }: ContentStepProps) => {
   const t = useT();
+  const { lang } = useLanguage();
   const toast = useToast();
+
+  const bloomLabel = (bloom: string): string => {
+    const pair = BLOOM_LABELS[bloom.toLowerCase()];
+    return pair ? t(pair[0], pair[1]) : bloom;
+  };
+
+  const mediaKindLabel = (kind: string): string => {
+    const pair = MEDIA_KIND_LABELS[kind.toLowerCase()];
+    return pair ? t(pair[0], pair[1]) : resourceTypeLabel(kind, lang);
+  };
+
+  const mediaSourceLabel = (source: string): string => {
+    const pair = MEDIA_SOURCE_LABELS[source.toLowerCase()];
+    return pair ? t(pair[0], pair[1]) : source.replace(/_/g, " ");
+  };
 
   const outline = draft.package?.outline;
   const sectionsMap = draft.package?.sections ?? {};
@@ -412,7 +455,7 @@ export const ContentStep = ({
                       {t(`Seção ${secIdx + 1}`, `Section ${secIdx + 1}`)}
                     </span>
                     <span className="num">· {sec.competency_ref}</span>
-                    <span className="num">· Bloom: {sec.bloom}</span>
+                    <span className="num">· Bloom: {bloomLabel(sec.bloom)}</span>
                   </div>
                   <h3 className="h-sec mt-1 text-ink">{sec.heading}</h3>
                   {sec.goal && <p className="mt-1 text-xs text-muted">{sec.goal}</p>}
@@ -1158,10 +1201,10 @@ export const ContentStep = ({
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="tag tag-mid">
-                        {item.kind}
+                        {mediaKindLabel(item.kind)}
                       </span>
                       <span className="text-xs font-semibold text-muted">
-                        {t("Fonte:", "Source:")} {item.source}
+                        {t("Fonte:", "Source:")} {mediaSourceLabel(item.source)}
                       </span>
                     </div>
                     <div className="text-sm font-bold text-ink">{item.title}</div>

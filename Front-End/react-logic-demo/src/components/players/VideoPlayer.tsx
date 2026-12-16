@@ -73,8 +73,17 @@ interface VideoPlayerProps {
   initialCoverageBitmap?: string | null;
   initialCoveragePerc?: number;
   resourceId?: number;
+  // C7: retoma de onde o aluno parou (last_position_seconds do servidor).
+  initialPositionSeconds?: number | null;
   onProgress: (progress: MediaProgress) => void;
 }
+
+/** Posição de retomada útil: ignora o começo e os últimos segundos (vídeo já terminado). */
+const resumeAt = (pos: number | null | undefined, duration?: number) => {
+  if (!pos || pos < 5) return 0;
+  if (duration && pos > duration - 5) return 0;
+  return Math.floor(pos);
+};
 
 /** Bitmap vazio (nenhum balde da linha do tempo visitado). */
 const emptyBitmap = () => "0".repeat(BITMAP_SIZE);
@@ -93,6 +102,7 @@ export const VideoPlayer = ({
   initialCoverageBitmap,
   initialCoveragePerc = 0,
   resourceId,
+  initialPositionSeconds,
   onProgress
 }: VideoPlayerProps) => {
   const slotRef = useRef<HTMLDivElement>(null);
@@ -215,9 +225,12 @@ export const VideoPlayer = ({
       const target = document.createElement("div");
       slot.appendChild(target);
       loadYouTubeAPI().then((YT) => {
+        const start = resumeAt(initialPositionSeconds);
+        if (start) positionRef.current = start;
         player = new YT.Player(target, {
           videoId: ytId,
           width: "100%",
+          ...(start ? { playerVars: { start } } : {}),
           events: {
             onReady: () => {
               // O polling é a única fonte de posição no YouTube (não há
@@ -252,6 +265,11 @@ export const VideoPlayer = ({
       video.className = "w-full rounded";
       video.addEventListener("loadedmetadata", () => {
         durationRef.current = video.duration || 0;
+        const start = resumeAt(initialPositionSeconds, video.duration);
+        if (start) {
+          video.currentTime = start;
+          positionRef.current = start;
+        }
       });
       video.addEventListener("timeupdate", () => {
         durationRef.current = video.duration || durationRef.current;

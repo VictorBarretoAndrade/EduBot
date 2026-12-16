@@ -19,17 +19,6 @@ import { AVATAR_PERSONAS, personaTagline } from "./brand/avatars";
 import { setPersona } from "../services/persona";
 import { useToast } from "./ui/Toast";
 
-// Opções do seletor de avatar do card "Meu Desempenho": o mascote EduBot (2D,
-// sempre disponível) + os cientistas 3D (Einstein, Curie). `persona: null` = EduBot.
-const AVATAR_OPTIONS = [
-  { id: "edubot", label: "Explorador", persona: null },
-  ...AVATAR_PERSONAS.map((p) => ({
-    id: p.id,
-    label: p.variant === "einstein" ? "Einstein" : "Curie",
-    persona: p,
-  })),
-];
-
 // Fala gerada localmente a partir dos dados do aluno (calorosa e natural).
 function buildCoachMessage(profile: StudentProfile, lang: Lang): string {
   const nome = (profile.estudante.nome || "").split(" ")[0];
@@ -46,7 +35,7 @@ function buildCoachMessage(profile: StudentProfile, lang: Lang): string {
     const parts: string[] = [`Hey ${nome}, great to see you here!`];
     if (dias != null && dias > 7) parts.push(`It's been ${dias} days since we last talked — let's ease back into it at your own pace.`);
     let progress = `So far you've explored ${consumo}% of your materials`;
-    if (nDev > 0) progress += ` and you're already solid on ${nDev} competenc${nDev > 1 ? "ies" : "y"}`;
+    if (nDev > 0) progress += ` and you're already solid on ${nDev} learning outcome${nDev > 1 ? "s" : ""}`;
     parts.push(progress + ".");
     if (temFraca) parts.push(`I noticed "${fraca.nome}" is still challenging you a bit — how about we reinforce it together?`);
     parts.push("Keep it up — every step counts, and you're clearly growing!");
@@ -72,10 +61,21 @@ export const PerformanceCoach = ({ profile }: { profile: StudentProfile }) => {
   const [message, setMessage] = useState(localMessage);
   const [aiLoading, setAiLoading] = useState(false);
   const [fromAi, setFromAi] = useState(false);
+  // Opções do seletor de avatar do card "Meu Desempenho": o mascote Explorador (2D,
+  // sempre disponível) + os cientistas 3D (Einstein, Curie). `persona: null` = Explorador.
+  const avatarOptions = [
+    { id: "edubot", label: t("Explorador", "Explorer"), persona: null },
+    ...AVATAR_PERSONAS.map((p) => ({
+      id: p.id,
+      label: p.variant === "einstein" ? "Einstein" : "Curie",
+      persona: p,
+    })),
+  ];
+
   // AV.1/AV.2 (Plano 3): personas são LIVRES (sem cadeado) e a escolha vem do
   // servidor (profile.estudante.persona) — funciona com a gamificação desligada.
   const [avatarId, setAvatarId] = useState<string>(() => profile.estudante.persona || "edubot");
-  const selected = AVATAR_OPTIONS.find((o) => o.id === avatarId) ?? AVATAR_OPTIONS[0];
+  const selected = avatarOptions.find((o) => o.id === avatarId) ?? avatarOptions[0];
 
   // Ao trocar de idioma (ou perfil), volta para o texto local
   useEffect(() => {
@@ -111,7 +111,7 @@ export const PerformanceCoach = ({ profile }: { profile: StudentProfile }) => {
 
           {/* Seletor de personagem: EduBot + cientistas — todos LIVRES (AV.1). */}
           <div className="flex flex-wrap justify-center gap-1.5">
-            {AVATAR_OPTIONS.map((opt) => (
+            {avatarOptions.map((opt) => (
               <button
                 key={opt.id}
                 onClick={() => {

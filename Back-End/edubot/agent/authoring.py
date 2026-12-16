@@ -27,8 +27,13 @@ from edubot.agent import llm
 from edubot.agent.tutor import _keywords
 from edubot.services import content_search, decisions, ova_schema
 
-TIMEOUT_S = 90
+# Chamadas de até 8000 tokens de saída levam 100-160 s no Sonnet; 90 s cortava saídas boas.
+# Não há outro teto no caminho: a API roda no servidor do Flask (sem gunicorn) e o
+# reverse_proxy do Caddyfile não define timeout de resposta.
+TIMEOUT_S = 180
 SECTION_MAX_TOKENS = 4000
+MAX_TOKENS_CAP = 8000         # teto do max_tokens na nova tentativa após truncamento
+RETRY_WAIT_S = 1.5            # espera antes de repetir após falha da API (monkeypatch nos testes)
 EXCERPT_CHARS = 6000          # teto dos trechos do material que vão ao prompt
 _CHUNK_CHARS = 700
 _SOURCE_CHARS = 300
@@ -59,6 +64,18 @@ class AuthoringError(Exception):
 
 class AuthoringBudgetExceeded(AuthoringError):
     """Teto diário da autoria (EDUBOT_AUTHORING_DAILY_BUDGET_USD) atingido."""
+
+
+class AuthoringTimeout(AuthoringError):
+    """A chamada estourou TIMEOUT_S: não repete (tenderia a estourar de novo)."""
+
+
+class AuthoringApiError(AuthoringError):
+    """Falha da API da LLM (rede, throttling, 5xx): vale repetir após uma espera curta."""
+
+
+class AuthoringTruncated(AuthoringError):
+    """Resposta cortada por max_tokens: vale repetir com mais tokens e pedido de concisão."""
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +121,10 @@ def _call_tool(etapa, secao, system, user, tool, model, max_tokens=SECTION_MAX_T
             tool_choice={"type": "tool", "name": tool["name"]}, max_tokens=max_tokens,
             model=model, timeout=TIMEOUT_S, breaker="authoring")
     except Exception as err:  # noqa: BLE001
-        raise AuthoringError(f"Falha na chamada da LLM ({type(err).__name__}).") from err
+        if "timeout" in type(err).__name__.lower():
+            # Revisão Opus: repetir depois de 180 s tende a estourar de novo e dobra a espera.
+            raise AuthoringTimeout(f"A LLM demorou demais para responder ({type(err).__name__}).") from err
+        raise AuthoringApiError(f"Falha na chamada da LLM ({type(err).__name__}).") from err
     usage = getattr(resp, "usage", None)
     decisions.record_decision(
         None, "authoring", input_digest={"etapa": etapa, "secao": secao},
@@ -113,7 +133,7 @@ def _call_tool(etapa, secao, system, user, tool, model, max_tokens=SECTION_MAX_T
         input_tokens=_get(usage, "input_tokens", 0) or 0,
         output_tokens=_get(usage, "output_tokens", 0) or 0)
     if getattr(resp, "stop_reason", None) == "max_tokens":
-        raise AuthoringError("Resposta truncada (max_tokens).")
+        raise AuthoringTruncated("Resposta truncada (max_tokens).")
     for block in getattr(resp, "content", None) or []:
         if _get(block, "type") == "tool_use" and _get(block, "name") == tool["name"]:
             if _get(block, "invalid_json"):
@@ -126,20 +146,36 @@ def _call_tool(etapa, secao, system, user, tool, model, max_tokens=SECTION_MAX_T
 
 
 def _structured(etapa, secao, system, user, tool, validator, model, max_tokens=SECTION_MAX_TOKENS):
-    """Chama, valida com `validator(dict) -> [erros]` e, se falhar, tenta UMA vez de novo
-    com os erros no prompt. Segunda falha → AuthoringError."""
-    last = "falha desconhecida"
+    """Chama, valida com `validator(dict) -> [erros]` e tenta UMA vez de novo. A nova
+    tentativa depende da causa: falha da API (espera curta, sem a mensagem da exceção no
+    prompt), truncamento (1,5x tokens e pedido de concisão) ou saída inválida (erros no
+    prompt). Segunda falha → AuthoringError."""
+    last, cause = "falha desconhecida", "invalid"
+    tokens = max_tokens
     for attempt in range(2):
         prompt = user
         if attempt:
-            prompt += ("\n\nA tentativa anterior foi rejeitada. Corrija e chame a ferramenta de novo.\n"
-                       "Erros:\n- " + "\n- ".join(str(last).split("\n")[:12]))
+            if cause == "api":
+                time.sleep(RETRY_WAIT_S)
+            elif cause == "truncated":
+                tokens = max(max_tokens, min(int(max_tokens * 1.5), MAX_TOKENS_CAP))
+                prompt += ("\n\nA resposta anterior foi cortada por ser longa demais. Seja CONCISO: "
+                           "menos blocos e textos mais curtos, e chame a ferramenta de novo.")
+            else:
+                prompt += ("\n\nA tentativa anterior foi rejeitada. Corrija e chame a ferramenta de novo.\n"
+                           "Erros:\n- " + "\n- ".join(str(last).split("\n")[:12]))
         try:
-            data = _call_tool(etapa, secao, system, prompt, tool, model, max_tokens)
-        except AuthoringBudgetExceeded:
+            data = _call_tool(etapa, secao, system, prompt, tool, model, tokens)
+        except (AuthoringBudgetExceeded, AuthoringTimeout):
             raise
+        except AuthoringApiError as err:
+            last, cause = str(err), "api"
+            continue
+        except AuthoringTruncated as err:
+            last, cause = str(err), "truncated"
+            continue
         except AuthoringError as err:
-            last = str(err)
+            last, cause = str(err), "invalid"
             continue
         try:
             errors = validator(data)
@@ -148,7 +184,9 @@ def _structured(etapa, secao, system, user, tool, validator, model, max_tokens=S
             errors = [f"formato inesperado ({type(err).__name__})"]
         if not errors:
             return data
-        last = "\n".join(errors[:12])
+        last, cause = "\n".join(errors[:12]), "invalid"
+    if cause == "api":
+        raise AuthoringError(f"Falha na chamada da LLM na etapa '{etapa}': {last}")
     raise AuthoringError(f"Saída inválida da LLM na etapa '{etapa}': {last}")
 
 
@@ -201,10 +239,13 @@ def _retrieve(query, source_text, limit_chars=EXCERPT_CHARS):
     caracteres vale só para o que vai ao prompt."""
     if not (source_text or "").strip():
         return []
+    chunks = _chunks(source_text)
+    if sum(len(c) for c in chunks) <= limit_chars:
+        return chunks  # o material inteiro cabe: sem filtro por palavras, na ordem original
     qk = _keywords(query)
     if not qk:
         return []
-    ranked = sorted(((len(qk & _keywords(c)), i, c) for i, c in enumerate(_chunks(source_text))),
+    ranked = sorted(((len(qk & _keywords(c)), i, c) for i, c in enumerate(chunks)),
                     key=lambda t: (-t[0], t[1]))
     picked, used = [], 0
     for score, idx, chunk in ranked:
@@ -229,10 +270,14 @@ def _block_text(blocks):
     for b in blocks or []:
         if not isinstance(b, dict):
             continue
-        if b.get("text"):
-            parts.append(str(b["text"]))
+        for key in ("title", "text", "latex"):
+            if b.get(key):
+                parts.append(str(b[key]))
         for it in b.get("items") or []:
-            parts.append(str(it if not isinstance(it, dict) else it.get("text") or it.get("body") or ""))
+            if isinstance(it, dict):
+                parts.extend(str(it[k]) for k in ("title", "text", "body") if it.get(k))
+            else:
+                parts.append(str(it))
     return " ".join(parts)
 
 
@@ -344,10 +389,12 @@ def _build_outline(raw, plan, subject):
 _OUTLINE_TOOL = _tool(
     "registrar_esboco", "Registra o esboço do OVA da aula.",
     {"title": {"type": "string"}, "intro": {"type": "string"},
-     "competencies": {"type": "array", "items": {"type": "object", "properties": {
-         "existing_id": {"type": "integer", "description": "id de competência existente da matéria"},
-         "new": {"type": "string", "description": "competência nova, verbo no infinitivo"}}}},
-     "sections": {"type": "array", "items": {"type": "object", "properties": {
+     "competencies": {"type": "array", "minItems": 1, "maxItems": MAX_COMPETENCIES, "items": {
+         "type": "object", "properties": {
+             "existing_id": {"type": "integer", "description": "id de competência existente da matéria"},
+             "new": {"type": "string", "description": "competência nova, verbo no infinitivo"}}}},
+     "sections": {"type": "array", "minItems": 1, "maxItems": ova_schema.MAX_SECTIONS - 1,
+                  "items": {"type": "object", "properties": {
          "heading": {"type": "string"}, "goal": {"type": "string"},
          "bloom": {"type": "string", "enum": list(_BLOOM)},
          "competency_ref": {"type": "string", "description": "c1, c2... na ordem de 'competencies'"}},
@@ -441,18 +488,47 @@ def _mock_section(outline, section):
     return blocks
 
 
-def _blocks_errors(data):
-    return ova_schema.validate_blocks(data.get("blocks"), "blocks")
+def _strip_dollars(latex):
+    """Tira o $ ou $$ externo que a LLM costuma pôr em volta do LaTeX."""
+    t = latex.strip()
+    for d in ("$$", "$"):
+        if len(t) > 2 * len(d) and t.startswith(d) and t.endswith(d):
+            inner = t[len(d):-len(d)]
+            # Revisão Opus: "$a$ + $b$" não é um delimitador externo; só tira se o
+            # miolo não tiver outro $ sem escape.
+            if "$" not in inner.replace(r"\$", ""):
+                return inner.strip()
+            return t
+    return t
 
 
 def _clean_blocks(blocks):
+    """Tira campos ociosos ("", null, listas vazias, ordered:false), desembrulha itens de
+    lista {"text": ...} em strings e tira $ do LaTeX. Blocos que não são objeto passam
+    como estão (o validador os reprova). Idempotente."""
+    if not isinstance(blocks, list):
+        return blocks
     out = []
     for b in blocks:
-        b = {k: v for k, v in b.items() if v not in (None, "")}
-        if b.get("kind") == "list" and b.get("ordered") is not True:
+        if not isinstance(b, dict):
+            out.append(b)
+            continue
+        b = {k: v for k, v in b.items() if v not in (None, "", [])}
+        if not (b.get("kind") == "list" and b.get("ordered") is True):
             b.pop("ordered", None)
+        if b.get("kind") == "list" and isinstance(b.get("items"), list):
+            # Revisão Opus: junta título e texto, para não perder o título em silêncio.
+            b["items"] = [(": ".join(str(it[k]).strip() for k in ("title", "text", "body") if it.get(k)) or it)
+                          if isinstance(it, dict) else it for it in b["items"]]
+        if b.get("kind") == "formula" and isinstance(b.get("latex"), str):
+            b["latex"] = _strip_dollars(b["latex"])
         out.append(b)
     return out
+
+
+def _blocks_errors(data):
+    """Valida os blocos JÁ LIMPOS (a limpeza não pode reprovar saída boa)."""
+    return ova_schema.validate_blocks(_clean_blocks(data.get("blocks")), "blocks")
 
 
 def generate_section(plan, outline, section_id, source_text, lang="pt"):
@@ -465,13 +541,18 @@ def generate_section(plan, outline, section_id, source_text, lang="pt"):
     passages = _retrieve(query, source_text)
     sources = [p[:_SOURCE_CHARS] for p in passages]
     warnings = []
-    if not passages:
+    # O resumo revisa a aula inteira: com material na aula, não é "sem apoio".
+    if not passages and not (section_id == RESUMO_ID and (source_text or "").strip()):
         warnings.append("[conferir] Esta seção não tem apoio no material do professor; "
                         "confira as informações antes de publicar.")
     if _is_mock():
         blocks = _mock_section(outline, section)
     else:
-        heads = "; ".join(s["heading"] for s in outline["sections"])
+        if section_id == RESUMO_ID:
+            heads = "\n" + "\n".join(f"- {s['heading']}: {s.get('goal', '')}"
+                                     for s in outline["sections"] if s["id"] != RESUMO_ID)
+        else:
+            heads = "; ".join(s["heading"] for s in outline["sections"])
         user = (
             f"{_plan_brief(plan)}\n\nOVA: {outline['title']}\nSeções do OVA: {heads}\n\n"
             f"Escreva a seção «{section['heading']}» (nível de Bloom: {section.get('bloom', 'compreender')}). "
@@ -507,15 +588,18 @@ _Q_TOOL = _tool(
         "difficulty": {"type": "integer", "enum": [1, 2, 3]}},
         "required": ["statement", "correta", "distratores", "difficulty"]}}},
     ["questions"])
+_INDEX_DESC = "índice da questão, começando em 0, igual ao número entre colchetes"
 _RATIONALE_TOOL = _tool(
     "registrar_justificativas", "Registra a justificativa de cada gabarito.",
     {"items": {"type": "array", "items": {"type": "object", "properties": {
-        "index": {"type": "integer"}, "justificativa": {"type": "string"}},
+        "index": {"type": "integer", "description": _INDEX_DESC}, "justificativa": {"type": "string"}},
         "required": ["index", "justificativa"]}}}, ["items"])
 _JUDGE_TOOL = _tool(
     "responder_questoes", "Registra a resposta (letra) escolhida para cada questão.",
     {"items": {"type": "array", "items": {"type": "object", "properties": {
-        "index": {"type": "integer"}, "answer": {"type": "string", "enum": list(ova_schema.LETTERS)}},
+        "index": {"type": "integer", "description": _INDEX_DESC},
+        "raciocinio": {"type": "string", "description": "como você resolveu, em 1 a 2 frases"},
+        "answer": {"type": "string", "enum": list(ova_schema.LETTERS)}},
         "required": ["index", "answer"]}}}, ["items"])
 
 
@@ -585,11 +669,20 @@ def _format_q(i, q):
     return f"[{i}] {q['statement']}\n" + "\n".join(f"  {ova_schema.LETTERS[j]}) {a}" for j, a in enumerate(alts))
 
 
-def _items_ok(d):
-    return [] if isinstance(d.get("items"), list) else ["items: precisa ser lista"]
+def _items_complete(n):
+    """Validador: `items` traz TODOS os índices 0..n-1 (sem isso a questão ficaria sem
+    justificativa ou sem juiz sem ninguém perceber)."""
+    def check(d):
+        items = d.get("items")
+        if not isinstance(items, list):
+            return ["items: precisa ser lista"]
+        got = {it.get("index") for it in items if isinstance(it, dict) and type(it.get("index")) is int}
+        missing = [i for i in range(n) if i not in got]
+        return [f"items: faltam os índices {missing} (de 0 a {n - 1})"] if missing else []
+    return check
 
 
-def _rationale_and_judge(ref, qs, comp_label, lang):
+def _rationale_and_judge(ref, qs, comp_label, lang, context=""):
     """Justificativa (escrita já com a letra sorteada) e juiz cego, em lote por competência.
     Falha desses passos (menos o orçamento) não derruba a geração: a questão fica sinalizada."""
     try:
@@ -598,7 +691,7 @@ def _rationale_and_judge(ref, qs, comp_label, lang):
             f"Competência: {comp_label}\nPara cada questão, explique em 1 a 3 frases por que a alternativa "
             f"correta (gabarito abaixo) é correta, citando a letra. {_lang_note(lang)}\n\n"
             + "\n\n".join(f"{_format_q(i, q)}\n  GABARITO: {q['answer']}" for i, q in enumerate(qs)),
-            _RATIONALE_TOOL, _items_ok, _model("strong"))
+            _RATIONALE_TOOL, _items_complete(len(qs)), _model("strong"))
         for it in rat["items"]:
             if isinstance(it, dict) and isinstance(it.get("index"), int) and 0 <= it["index"] < len(qs):
                 qs[it["index"]]["rationale"] = str(it.get("justificativa") or "").strip()
@@ -609,9 +702,11 @@ def _rationale_and_judge(ref, qs, comp_label, lang):
     try:
         judged = _structured(
             "juiz", ref, _SYSTEM_BASE,
-            "Resolva cada questão por conta própria e escolha a melhor alternativa. " + _lang_note(lang)
+            f"Competência: {comp_label}\n"
+            + (f"Conteúdo ensinado (resumo):\n{context}\n" if context else "")
+            + "\nResolva cada questão por conta própria e escolha a melhor alternativa. " + _lang_note(lang)
             + "\n\n" + "\n\n".join(_format_q(i, q) for i, q in enumerate(qs)),
-            _JUDGE_TOOL, _items_ok, _model("strong"))
+            _JUDGE_TOOL, _items_complete(len(qs)), _model("strong"))
         for it in judged["items"]:
             if isinstance(it, dict) and isinstance(it.get("index"), int) and 0 <= it["index"] < len(qs):
                 ans = str(it.get("answer") or "").strip().lower()
@@ -623,12 +718,15 @@ def _rationale_and_judge(ref, qs, comp_label, lang):
         pass
 
 
-def _gen_questions_llm(ref, comp_label, context, material, extra, lang, min_n, max_n, mix):
+def _gen_questions_llm(ref, comp_label, context, material, extra, lang, min_n, max_n, mix, plan=None):
     user = (
-        f"Competência: {comp_label}\n\nConteúdo ensinado (resumo):\n{context}\n\n"
+        f"{_plan_brief(plan)}\n\nCompetência: {comp_label}\n\nConteúdo ensinado (resumo):\n{context}\n\n"
         f"Trechos do material do professor:\n{material}\n\n{extra}\n"
         "Cada questão: enunciado, a alternativa correta (sem letra) e 3 distratores plausíveis baseados em "
-        "erros comuns, sem 'todas/nenhuma das anteriores', de tamanho parecido ao da correta. NÃO escreva "
+        "erros comuns, sem 'todas/nenhuma das anteriores', de tamanho parecido ao da correta. Os distratores "
+        "NÃO podem ter pistas gramaticais (concordância, artigo ou gênero que entregue a correta) nem termos "
+        "absolutos como 'sempre' e 'nunca'. As questões de dificuldade 2 e 3 devem ser situações-problema "
+        "aplicadas (um caso concreto a resolver), não perguntas de decoreba. NÃO escreva "
         "letras (a, b, c, d) nem indique a posição da correta. " + _lang_note(lang))
     data = _structured("questoes", ref, _SYSTEM_BASE, user, _Q_TOOL,
                        lambda d: _raw_q_errors(d, min_n, max_n, mix), _model("strong"), SECTION_MAX_TOKENS)
@@ -661,8 +759,8 @@ def generate_questions(plan, outline, sections, source_text, lang="pt"):
         qs = _gen_questions_llm(
             ref, label, context, material,
             "Gere de 3 a 5 questões, com pelo menos 2 de dificuldade 1 ou 2 (1 = fácil, 2 = média) e pelo "
-            "menos 1 de dificuldade 3 (difícil).", lang, 3, 5, True)
-        _rationale_and_judge(ref, qs, label, lang)
+            "menos 1 de dificuldade 3 (difícil).", lang, 3, 5, True, plan)
+        _rationale_and_judge(ref, qs, label, lang, context)
         result.extend(qs)
     if mock or not ova_schema.coverage_errors(result, refs):
         return result
@@ -677,14 +775,15 @@ def generate_questions(plan, outline, sections, source_text, lang="pt"):
         need = max(3 - len(mine_q), 2 - easy, 1 - hard, 1)
         sec = [s for s in outline["sections"] if s.get("competency_ref") == ref]
         label = _comp_label(comp, sec)
+        context = "\n".join(f"- {s['heading']}: {s.get('goal', '')}" for s in sec)
         more = _gen_questions_llm(
-            ref, label, "\n".join(f"- {s['heading']}: {s.get('goal', '')}" for s in sec),
+            ref, label, context,
             _material_block(_retrieve(label, source_text, 2000)),
             f"Já existem {len(mine_q)} questões ({easy} fáceis/médias, {hard} difíceis) com estes enunciados: "
             + " | ".join(q["statement"] for q in mine_q)
             + f". Gere {need} questões NOVAS e diferentes, de modo que o total tenha ao menos 3 questões, "
-              "2 de dificuldade 1 ou 2 e 1 de dificuldade 3.", lang, 1, 5, False)
-        _rationale_and_judge(ref, more, label, lang)
+              "2 de dificuldade 1 ou 2 e 1 de dificuldade 3.", lang, 1, 5, False, plan)
+        _rationale_and_judge(ref, more, label, lang, context)
         result.extend(more)
     return result
 
@@ -731,10 +830,16 @@ def suggest_media(plan, outline, lang="pt"):
     if not mock and sections:
         try:
             listing = "\n".join(f"- {s['id']}: {s['heading']} ({s.get('goal', '')})" for s in sections)
+            if os.getenv("EDUBOT_YOUTUBE_API_KEY", "").strip():
+                kinds = "(vídeo-aula e leitura introdutória)"
+            else:
+                # Sem YouTube só há Wikipedia/Crossref: termos de verbete, não "vídeo-aula".
+                kinds = ("(termos enciclopédicos do conceito, como o título de um verbete ou de um artigo; "
+                         "não use 'vídeo-aula', 'tutorial' nem 'aula')")
             data = _structured(
                 "midia_consultas", None, _SYSTEM_BASE,
                 f"Aula: {plan.get('title', '')}\nPara cada seção, escreva 1 ou 2 consultas curtas de busca "
-                f"(vídeo-aula e leitura introdutória). {_lang_note(lang)}\n{listing}",
+                f"{kinds}. {_lang_note(lang)}\n{listing}",
                 _QUERIES_TOOL, lambda d: [] if isinstance(d.get("sections"), list) else ["sections: lista"],
                 _model("fast"), 1500)
             for item in data["sections"]:
@@ -834,8 +939,10 @@ def _mock_translate(package):
 
 # Com tool_choice forçado o modelo só preenche o que o schema declara: aqui vão
 # TODAS as propriedades dos blocos do contrato (CONTRATO.md §2), senão ele omite o conteúdo.
+# Tipos de bloco aceitos por ova_schema.validate_block.
+_BLOCK_KINDS = ["paragraph", "list", "callout", "code", "formula", "image", "carousel", "accordion"]
 _BLOCK_ANY = {"type": "object", "properties": {
-    "kind": {"type": "string"},
+    "kind": {"type": "string", "enum": _BLOCK_KINDS},
     "text": {"type": "string"},
     "items": {"type": "array", "description": "list: textos; carousel/accordion: objetos",
               "items": {"anyOf": [
@@ -844,44 +951,42 @@ _BLOCK_ANY = {"type": "object", "properties": {
                       "title": {"type": "string"}, "image": {"type": "string"},
                       "text": {"type": "string"}, "body": {"type": "string"}}}]}},
     "ordered": {"type": "boolean"},
-    "variant": {"type": "string"},
+    "variant": {"type": "string", "enum": list(ova_schema.CALLOUT_VARIANTS)},
     "title": {"type": "string"},
     "language": {"type": "string"},
     "latex": {"type": "string"},
     "src": {"type": "string"},
     "alt": {"type": "string"},
 }, "required": ["kind"]}
+_Q_EN_ITEM = {"type": "object", "properties": {
+    "index": {"type": "integer"}, "statement": {"type": "string"},
+    "alternatives": {"type": "object", "properties": {k: {"type": "string"} for k in ova_schema.LETTERS},
+                     "required": list(ova_schema.LETTERS)}},
+    "required": ["index", "statement", "alternatives"]}
 _META_TOOL = _tool(
-    "registrar_traducao_meta", "Registra a tradução do título, introdução, competências, cabeçalhos e questões.",
+    "registrar_traducao_meta", "Registra a tradução do título, introdução, competências e cabeçalhos.",
     {"title": {"type": "string"}, "intro": {"type": "string"},
-     "competencies": {"type": "array", "items": {"type": "object", "properties": {
-         "ref": {"type": "string"}, "text": {"type": "string"}}, "required": ["ref", "text"]}},
+     "competencies": {"type": "array", "description": "vazio quando não há competência nova",
+                      "items": {"type": "object", "properties": {
+                          "ref": {"type": "string"}, "text": {"type": "string"}}, "required": ["ref", "text"]}},
      "headings": {"type": "array", "items": {"type": "object", "properties": {
-         "id": {"type": "string"}, "heading": {"type": "string"}}, "required": ["id", "heading"]}},
-     "questions": {"type": "array", "items": {"type": "object", "properties": {
-         "index": {"type": "integer"}, "statement": {"type": "string"},
-         "alternatives": {"type": "object", "properties": {k: {"type": "string"} for k in ova_schema.LETTERS},
-                          "required": list(ova_schema.LETTERS)}},
-         "required": ["index", "statement", "alternatives"]}}},
-    ["title", "headings", "questions"])
+         "id": {"type": "string"}, "heading": {"type": "string"}}, "required": ["id", "heading"]}}},
+    ["title", "intro", "competencies", "headings"])
+_QUESTIONS_EN_TOOL = _tool(
+    "registrar_traducao_questoes", "Registra a tradução de um lote de questões.",
+    {"questions": {"type": "array", "items": _Q_EN_ITEM}}, ["questions"])
 _BLOCKS_TOOL = _tool("registrar_traducao_blocos",
                      "Registra os blocos traduzidos, na mesma ordem e com os mesmos tipos.",
                      {"blocks": {"type": "array", "items": _BLOCK_ANY}}, ["blocks"])
+_Q_BATCH = 10   # questões por chamada de tradução
 
 
 def _meta_errors(data, package):
     errors = []
     if not str(data.get("title") or "").strip():
         errors.append("title: obrigatório")
-    qs = {q.get("index"): q for q in data.get("questions") or []
-          if isinstance(q, dict) and type(q.get("index")) is int}
-    for i, _q in _accepted_questions(package):
-        q = qs.get(i)
-        alts = (q or {}).get("alternatives")
-        if not q or not str(q.get("statement") or "").strip():
-            errors.append(f"questions[{i}]: faltou a tradução")
-        elif not isinstance(alts, dict) or any(not str(alts.get(k) or "").strip() for k in ova_schema.LETTERS):
-            errors.append(f"questions[{i}].alternatives: precisa das 4 chaves a, b, c, d")
+    if str(package["outline"].get("intro") or "").strip() and not str(data.get("intro") or "").strip():
+        errors.append("intro: obrigatório (a introdução original não é vazia)")
     comps = {c.get("ref"): c.get("text") for c in data.get("competencies") or [] if isinstance(c, dict)}
     for c in _new_comps(package):
         if not str(comps.get(c["ref"]) or "").strip():
@@ -893,8 +998,23 @@ def _meta_errors(data, package):
     return errors
 
 
+def _questions_en_errors(data, batch):
+    """Toda questão aceita do lote voltou, com as 4 alternativas."""
+    errors = []
+    qs = {q.get("index"): q for q in data.get("questions") or []
+          if isinstance(q, dict) and type(q.get("index")) is int}
+    for i, _q in batch:
+        q = qs.get(i)
+        alts = (q or {}).get("alternatives")
+        if not q or not str(q.get("statement") or "").strip():
+            errors.append(f"questions[{i}]: faltou a tradução")
+        elif not isinstance(alts, dict) or any(not str(alts.get(k) or "").strip() for k in ova_schema.LETTERS):
+            errors.append(f"questions[{i}].alternatives: precisa das 4 chaves a, b, c, d")
+    return errors
+
+
 def _blocks_en_errors(data, original):
-    blocks = data.get("blocks")
+    blocks = _clean_blocks(data.get("blocks"))
     errors = ova_schema.validate_blocks(blocks, "blocks")
     if not errors and [b.get("kind") for b in blocks] != [b.get("kind") for b in original]:
         errors.append("blocks: mantenha a mesma quantidade e os mesmos tipos de bloco do original")
@@ -914,16 +1034,17 @@ def translate_package(package):
         "title": outline["title"], "intro": outline.get("intro", ""),
         "competencies": [{"ref": c["ref"], "text": c["new"]} for c in _new_comps(package)],
         "headings": [{"id": s["id"], "heading": s["heading"]} for s in outline["sections"]],
-        "questions": [{"index": i, "statement": q.get("statement"),
-                       "alternatives": dict(zip(ova_schema.LETTERS,
-                                                ova_schema.alternatives_list(q.get("alternatives")) or []))}
-                      for i, q in _accepted_questions(package)],
     }
+    q_in = [{"index": i, "statement": q.get("statement"),
+             "alternatives": dict(zip(ova_schema.LETTERS,
+                                      ova_schema.alternatives_list(q.get("alternatives")) or []))}
+            for i, q in _accepted_questions(package)]
     meta = _structured(
         "traducao", "meta", system,
-        "Traduza todos os textos deste JSON e chame a ferramenta com a mesma estrutura:\n"
+        "Traduza todos os textos deste JSON (título, introdução, competências e cabeçalhos) e chame a "
+        "ferramenta com a mesma estrutura ('competencies' vazio se não houver competência):\n"
         "<<<MATERIAL>>>\n" + _clean_material(json.dumps(meta_in, ensure_ascii=False)) + "\n<<<FIM_MATERIAL>>>",
-        _META_TOOL, lambda d: _meta_errors(d, package), fast, 6000)
+        _META_TOOL, lambda d: _meta_errors(d, package), fast, SECTION_MAX_TOKENS)
     heads = {h["id"]: h["heading"] for h in meta["headings"] if isinstance(h, dict) and h.get("heading")}
     sections = {}
     for s in outline["sections"]:
@@ -932,14 +1053,30 @@ def translate_package(package):
         if original:
             data = _structured(
                 "traducao", s["id"], system,
-                "Traduza os textos dos blocos abaixo (mantenha 'kind' e a estrutura; não traduza código nem LaTeX):\n"
+                "Traduza os textos dos blocos abaixo (mantenha a estrutura; NÃO traduza os valores de 'kind', "
+                "'variant' e 'language', nem código nem LaTeX):\n"
                 "<<<MATERIAL>>>\n" + _clean_material(json.dumps(original, ensure_ascii=False)) + "\n<<<FIM_MATERIAL>>>",
                 _BLOCKS_TOOL, lambda d, o=original: _blocks_en_errors(d, o), fast, SECTION_MAX_TOKENS)
-            translated = data["blocks"]
+            translated = _clean_blocks(data["blocks"])
         sections[s["id"]] = {"heading": str(heads[s["id"]]).strip(), "blocks": translated}
     qs = {}
     accepted_idx = {i for i, _q in _accepted_questions(package)}
-    for q in meta["questions"]:
+    accepted = _accepted_questions(package)
+    translated_qs = []
+    for n in range(0, len(accepted), _Q_BATCH):
+        batch = accepted[n:n + _Q_BATCH]
+        batch_in = [x for x in q_in if x["index"] in {i for i, _q in batch}]
+        data = _structured(
+            "traducao", f"questoes-{n // _Q_BATCH + 1}", system,
+            "Traduza as questões deste JSON (enunciado e alternativas a, b, c, d; mantenha 'index' e a "
+            "ordem das alternativas) e chame a ferramenta com a mesma estrutura em 'questions':\n"
+            "<<<MATERIAL>>>\n" + _clean_material(json.dumps(batch_in, ensure_ascii=False)) + "\n<<<FIM_MATERIAL>>>",
+            _QUESTIONS_EN_TOOL, lambda d, b=batch: _questions_en_errors(d, b), fast, SECTION_MAX_TOKENS)
+        # Revisão Opus: só aceita os índices do próprio lote (um índice de outro lote
+        # sobrescreveria uma tradução boa).
+        ids = {i for i, _q in batch}
+        translated_qs.extend(q for q in data["questions"] if isinstance(q, dict) and q.get("index") in ids)
+    for q in translated_qs:
         # Revisão Opus: ignora índice fora do pacote ou item sem as 4 letras
         # (antes virava KeyError → 500).
         alts = q.get("alternatives") if isinstance(q, dict) else None
