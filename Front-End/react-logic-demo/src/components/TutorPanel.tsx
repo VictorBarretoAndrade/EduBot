@@ -5,15 +5,25 @@ Visão de turma + Central de Alertas preventivos. O botão "Analisar turma" roda
 as regras do EduBot no servidor (POST /tutor/evaluate) e gera os alertas dos
 alunos em risco — o beat "o Engage-Agent envia o plano de retomada e alerta o tutor".
 */
-import { AlertTriangle, Bell, Check, Copy, KeyRound, LoaderCircle, RefreshCw, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Bell, Check, Copy, KeyRound, LoaderCircle, RefreshCw, Target, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import { StudentRisk, TurmaStudent, TutorAlert, ackTutorAlert, evaluateTurma, getTurma, getTutorAlerts, tutorResetPassword } from "../services/api";
+import {
+  MasteryColumn,
+  MasteryRow,
+  StudentRisk,
+  TurmaStudent,
+  TutorAlert,
+  ackTutorAlert,
+  evaluateTurma,
+  getTurma,
+  getTutorAlerts,
+  getTutorMastery,
+  tutorResetPassword
+} from "../services/api";
 import { useToast } from "./ui/Toast";
 import { MasteryHeatmap } from "./MasteryHeatmap";
 import { ApprovalQueue } from "./ApprovalQueue";
-import { AgentKpi } from "./AgentKpi";
-import { QuestionHealth } from "./QuestionHealth";
-import { EngagementPanel } from "./EngagementPanel";
+import { StudentsOverview } from "./StudentsOverview";
 import { AddStudentForm } from "./demoMode/AddStudentForm";
 import { useLanguage, useT } from "../i18n";
 import { RelevoLoader } from "./brand/RelevoLoader";
@@ -58,15 +68,17 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
   const { lang } = useLanguage();
   const [alunos, setAlunos] = useState<TurmaStudent[]>([]);
   const [alertas, setAlertas] = useState<TutorAlert[]>([]);
+  const [mastery, setMastery] = useState<{ competencias: MasteryColumn[]; matriz: MasteryRow[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
   const toast = useToast();
 
   const load = () =>
-    Promise.all([getTurma(), getTutorAlerts()])
-      .then(([turma, al]) => {
+    Promise.all([getTurma(), getTutorAlerts(), getTutorMastery().catch(() => null)])
+      .then(([turma, al, mast]) => {
         setAlunos(turma.alunos);
         setAlertas(al.alertas);
+        setMastery(mast);
       })
       .catch(() => toast.error(t("Não foi possível carregar o painel da turma.", "Couldn't load the class panel.")))
       .finally(() => setLoading(false));
@@ -74,7 +86,7 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [lang]);
 
   const analisar = async () => {
     setEvaluating(true);
@@ -137,6 +149,22 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
   }
 
   const alertasAbertos = alertas.filter((a) => !a.read).length;
+  const alunosEmRisco = alunos.filter((a) => a.risco?.em_risco ?? (a.taxa_erro ?? 0) > 0.5).length;
+
+  const valoresDominio: number[] = [];
+  if (mastery) {
+    for (const row of mastery.matriz) {
+      for (const cell of row.celulas) {
+        if (cell.p_mastery != null) {
+          valoresDominio.push(cell.p_mastery);
+        }
+      }
+    }
+  }
+  const dominioMedioTurma =
+    valoresDominio.length > 0
+      ? Math.round((valoresDominio.reduce((acc, v) => acc + v, 0) / valoresDominio.length) * 100)
+      : null;
 
   return (
     <section className="space-y-6">
@@ -175,159 +203,46 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
       )}
 
       {/* KPIs rápidos */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Alunos ativos", "Active students")} <Users size={16} strokeWidth={1.8} /></div>
+          <div className="k k-muted flex items-center justify-between">{t("Alunos ativos", "Active students")} <Users size={16} strokeWidth={1.8} aria-hidden="true" /></div>
           <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">{alunos.length}</div>
         </div>
         <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Alertas abertos", "Open alerts")} <Bell size={16} strokeWidth={1.8} /></div>
+          <div className="k k-muted flex items-center justify-between">{t("Em risco", "At risk")} <AlertTriangle size={16} strokeWidth={1.8} aria-hidden="true" /></div>
+          <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">
+            {/* Fase 3: risco COMPOSTO, calculado no backend (erro + ausência +
+                esquecimento + revisões + consumo). Fallback para a regra antiga
+                se o backend for anterior à Fase 3. */}
+            {alunosEmRisco}
+          </div>
+        </div>
+        <div className="card p-5">
+          <div className="k k-muted flex items-center justify-between">{t("Alertas abertos", "Open alerts")} <Bell size={16} strokeWidth={1.8} aria-hidden="true" /></div>
           <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-trail-text [font-variant-numeric:tabular-nums]">{alertasAbertos}</div>
         </div>
         <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Em risco", "At risk")} <AlertTriangle size={16} strokeWidth={1.8} /></div>
+          <div className="k k-muted flex items-center justify-between">{t("Domínio médio da turma", "Class avg. mastery")} <Target size={16} strokeWidth={1.8} aria-hidden="true" /></div>
           <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">
-            {/* Fase 3: risco COMPOSTO, calculado no backend (erro + ausência +
-                esquecimento + revisões + consumo). A regra antiga (taxa_erro >
-                50%) não via o aluno que sumiu — quem não tenta, não erra.
-                Fallback para a regra antiga se o backend for anterior à Fase 3. */}
-            {alunos.filter((a) => a.risco?.em_risco ?? (a.taxa_erro ?? 0) > 0.5).length}
+            {dominioMedioTurma != null ? `${dominioMedioTurma}%` : "—"}
           </div>
         </div>
       </div>
 
-      {/* B.5 — fila de aprovação das ações propostas pelo agente */}
-      <ApprovalQueue />
+      {/* Visão operacional aluno a aluno (largura total: ao lado dos alertas os cards
+          ficavam estreitos e os rótulos se sobrepunham) */}
+      <StudentsOverview alunos={alunos} mastery={mastery} alertas={alertas} />
 
-      {/* B.6 — KPI do agente (taxa de aceitação por tipo) */}
-      <AgentKpi />
-
-      {/* E.4 — engajamento da turma + validação antes×depois da gamificação */}
-      <EngagementPanel />
-
-      {/* Saúde das questões (fáceis/difíceis demais, distrator morto) */}
-      <QuestionHealth />
-
-      {/* D.6 — heatmap turma × competência (domínio por BKT) */}
-      <MasteryHeatmap />
-
-      <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-        {/* Tabela da turma */}
-        <div className="overflow-hidden card">
-          <div className="lab mb-0 border-b border-line px-5 py-3.5">
-            <span>{t("Alunos", "Students")}</span>
-            {/* Plano 5 (19.4): a linha abre o detalhe do aluno. */}
-            <span>{t("clique para ver o detalhe", "click for details")}</span>
-          </div>
-          <p className="num border-b border-line px-5 py-2 text-[11px] text-muted sm:hidden">
-            {t("Deslize para ver mais →", "Swipe to see more →")}
-          </p>
-          <div
-            className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
-            tabIndex={0}
-            role="region"
-            aria-label={t("Tabela de alunos (role na horizontal)", "Students table (scrolls horizontally)")}
-          >
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="k k-muted bg-bg text-[10.5px]">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">{t("Aluno", "Student")}</th>
-                  <th className="px-3 py-3 font-semibold">{t("Consumo", "Progress")}</th>
-                  <th className="px-3 py-3 font-semibold">{t("Erro quiz", "Error rate")}</th>
-                  <th className="px-3 py-3 font-semibold">{t("Sem acesso", "Inactive")}</th>
-                  <th className="px-3 py-3 font-semibold">{t("Risco", "Risk")}</th>
-                  <th className="px-3 py-3 font-semibold">{t("Alertas", "Alerts")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {alunos.map((a) => {
-                  // Plano 5 (19.4): navega para o detalhe via hash (#/aluno/:id),
-                  // reaproveitando o roteador por hash do App.
-                  const abrir = () => { window.location.hash = `#/aluno/${a.student_id}`; };
-                  return (
-                  <tr
-                    key={a.student_id}
-                    onClick={abrir}
-                    className="cursor-pointer border-t border-line transition hover:bg-surface-2"
-                  >
-                    <td className="px-5 py-3 font-semibold text-ink">
-                      {/* Botão = alvo focável por teclado (Enter/Espaço). O onClick
-                          da linha é só conveniência do mouse (mesmo destino). */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); abrir(); }}
-                        className="rounded text-left font-semibold text-ink underline-offset-2 hover:underline focus-visible:underline"
-                        aria-label={t(`Ver desempenho de ${a.nome}`, `View ${a.nome}'s performance`)}
-                      >
-                        {a.nome}
-                      </button>{" "}
-                      <span className="font-normal text-muted">· {t("RA", "ID")} {a.ra}</span>
-                    </td>
-                    <td className="num px-3 py-3">{a.consumo_percentual}%</td>
-                    <td className="px-3 py-3">
-                      {a.taxa_erro != null ? (
-                        <span className={(a.taxa_erro > 0.5 ? "text-trail-text" : "text-ink") + " num inline-flex items-center gap-1 font-semibold"}>
-                          {a.taxa_erro > 0.5 && <StatusIcon kind="low" />}
-                          {Math.round(a.taxa_erro * 100)}%
-                          {a.taxa_erro > 0.5 && <span className="sr-only">{t("(alto)", "(high)")}</span>}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="num px-3 py-3">{a.dias_sem_acesso != null ? `${a.dias_sem_acesso}d` : "—"}</td>
-                    <td className="px-3 py-3">
-                      {a.risco ? (
-                        <span
-                          className={
-                            "tag " +
-                            (a.risco.em_risco ? "tag-low" : a.risco.score > 0 ? "tag-mid" : "tag-ok")
-                          }
-                          // O motivo principal é o que diz ao professor COMO
-                          // agir: sumiu, está esquecendo ou está errando.
-                          title={riscoDetalhe(a.risco, t)}
-                        >
-                          <StatusIcon kind={a.risco.em_risco ? "low" : a.risco.score > 0 ? "mid" : "ok"} />
-                          {a.risco.score}
-                          {a.risco.principal && <span>· {motivoLabel(a.risco.principal, t)}</span>}
-                          <span className="sr-only">. {riscoDetalhe(a.risco, t)}</span>
-                        </span>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      {a.alertas_abertos > 0 ? (
-                        <span className="tag tag-low">
-                          {a.alertas_abertos}
-                        </span>
-                      ) : (
-                        <span className="text-muted">0</span>
-                      )}
-                    </td>
-                  </tr>
-                  );
-                })}
-                {alunos.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-6 text-muted">
-                      {t("Nenhum aluno com atividade ainda nesta turma.", "No students with activity in this class yet.")}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Central de alertas */}
-        <aside className="card p-5">
+      {/* Central de alertas */}
+      <div>
+        <section className="card p-5" aria-label={t("Central de alertas", "Alert center")}>
           <h2 className="lab">
             <span>{t("Central de alertas", "Alert center")}</span>
             <span>{alertasAbertos} {t("abertos", "open")}</span>
           </h2>
-          <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {alertas.length === 0 && (
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted sm:col-span-2 xl:col-span-3">
                 {t("Sem alertas. Clique em", "No alerts. Click")} <strong>"{t("Analisar turma", "Analyze class")}"</strong> {t("para a Learnia avaliar os alunos.", "for Learnia to evaluate the students.")}
               </p>
             )}
@@ -390,8 +305,14 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
               </div>
             ))}
           </div>
-        </aside>
+        </section>
       </div>
+
+      {/* B.5 — fila de aprovação das ações propostas pelo agente */}
+      <ApprovalQueue />
+
+      {/* D.6 — heatmap turma × competência (domínio por BKT) */}
+      <MasteryHeatmap />
     </section>
   );
 };
