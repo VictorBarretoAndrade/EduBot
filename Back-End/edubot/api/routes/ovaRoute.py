@@ -12,6 +12,8 @@ from collections import defaultdict
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.subjects import Subjects
 from edubot.data.models.ovas import OVAs
+from edubot.data.models.ova_draft import OvaDraft
+from edubot.data.models.students import Students
 from edubot.api.auth import get_current_student, require_auth
 from edubot.api.http import get_lang
 from edubot.services.ova_content import get_content, ova_visible_to, visible_in_course
@@ -118,6 +120,16 @@ def show_ova_content(ova_id):
         if not ova_visible_to(g.student, OVAs.get_or_none(OVAs.ova_id == ova_id)):
             return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
         content = get_content(ova_id, get_lang())
+        if content is not None:
+            # Campos opcionais: OVA publicado pela autoria (tem rascunho de origem)
+            # é "gerado com IA e revisado" pelo professor que o publicou. OVA legado
+            # (sem rascunho) segue sem os campos.
+            origem = OvaDraft.select(OvaDraft.author_id).where(
+                OvaDraft.published_ova_id == ova_id).first()
+            if origem is not None:
+                autor = Students.get_or_none(Students.student_id == origem.author_id)
+                content = {**content, "generated_with_ai": True,
+                           "reviewed_by": (autor.student_name if autor else None)}
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500

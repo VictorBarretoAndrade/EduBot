@@ -273,6 +273,9 @@ def answer_question():
                 emit_event(student, "answered", "question", question.question_id,
                            correct=is_correct,
                            response_ms=answer_data.get("response_ms"),
+                           # alternativa escolhida: alimenta "Saúde das questões"
+                           # (distrator nunca escolhido); attempts não a guarda.
+                           selected=selected[:1] or None,
                            competency_id=question.competency_id.competency_id)
                 # D.2 — atualiza o modelo do aluno (BKT) por competência. Síncrono
                 # (1 upsert). Best-effort: nunca quebra a correção do quiz.

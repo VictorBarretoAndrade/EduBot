@@ -12,6 +12,7 @@ import { useToast } from "./ui/Toast";
 import { MasteryHeatmap } from "./MasteryHeatmap";
 import { ApprovalQueue } from "./ApprovalQueue";
 import { AgentKpi } from "./AgentKpi";
+import { QuestionHealth } from "./QuestionHealth";
 import { EngagementPanel } from "./EngagementPanel";
 import { AddStudentForm } from "./demoMode/AddStudentForm";
 import { useLanguage, useT } from "../i18n";
@@ -203,6 +204,9 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
 
       {/* E.4 — engajamento da turma + validação antes×depois da gamificação */}
       <EngagementPanel />
+
+      {/* Saúde das questões (fáceis/difíceis demais, distrator morto) */}
+      <QuestionHealth />
 
       {/* D.6 — heatmap turma × competência (domínio por BKT) */}
       <MasteryHeatmap />
