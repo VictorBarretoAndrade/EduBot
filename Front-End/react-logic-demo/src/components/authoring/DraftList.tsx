@@ -1,4 +1,4 @@
-import { CheckCircle2, ExternalLink, FileText, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, FileText, Layers, LoaderCircle, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
 import {
@@ -13,10 +13,11 @@ import { useToast } from "../ui/Toast";
 interface DraftListProps {
   subjects: AuthoringSubject[];
   onStartNew: () => void;
+  onStartBatch?: () => void;
   onOpenDraft: (draftId: number) => void;
 }
 
-export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps) => {
+export const DraftList = ({ subjects, onStartNew, onStartBatch, onOpenDraft }: DraftListProps) => {
   const t = useT();
   const { lang } = useLanguage();
   const toast = useToast();
@@ -80,14 +81,26 @@ export const DraftList = ({ subjects, onStartNew, onOpenDraft }: DraftListProps)
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onStartNew}
-          className="btn btn-acc"
-        >
-          <Plus size={18} aria-hidden="true" />
-          {t("Novo OVA", "New module")}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onStartBatch && (
+            <button
+              type="button"
+              onClick={onStartBatch}
+              className="btn btn-gh"
+            >
+              <Layers size={18} aria-hidden="true" />
+              {t("Vários módulos a partir de um material", "Multiple modules from material")}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onStartNew}
+            className="btn btn-acc"
+          >
+            <Plus size={18} aria-hidden="true" />
+            {t("Novo OVA", "New module")}
+          </button>
+        </div>
       </div>
 
       {loadError && (

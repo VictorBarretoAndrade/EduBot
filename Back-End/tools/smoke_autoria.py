@@ -140,7 +140,7 @@ def checar_qualidade(pacote, en):
     """Devolve lista de (rotulo, ok, detalhe) com as checagens de qualidade."""
     res = []
     # 1. "[Exemplo]" remanescente
-    n_exemplo = sum(t.count("[Exemplo]") for t in _textos(
+    n_exemplo = sum(t.count("[Exemplo]") + t.count("[Example]") for t in _textos(
         {k: pacote.get(k) for k in ("outline", "sections", "questions")}))
     res.append(("textos com [Exemplo]", n_exemplo == 0, str(n_exemplo)))
 

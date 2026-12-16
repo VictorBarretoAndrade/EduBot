@@ -361,6 +361,46 @@ def list_subjects():
     } for o in offerings])
 
 
+# ------------------------------------------------------- vários módulos de um material
+@app_authoring.route("/authoring/plan-modules", methods=["POST"])
+@cross_origin()
+@staff_only
+def plan_modules():
+    """Propõe uma aula por módulo a partir do material da matéria. Não grava nada."""
+    body = get_payload()
+    errors = []
+    subject_id = body.get("subject_id")
+    if isinstance(subject_id, bool) or not isinstance(subject_id, int):
+        errors.append("subject_id: obrigatório (inteiro)")
+    source_text = body.get("source_text")
+    if not isinstance(source_text, str) or not source_text.strip():
+        errors.append("source_text: obrigatório (texto não vazio)")
+    elif len(source_text) > MAX_SOURCE_CHARS:
+        errors.append(f"source_text: máximo de {MAX_SOURCE_CHARS} caracteres")
+    if body.get("rights_ack") is not True:
+        errors.append("rights_ack: confirme que tem direito de usar o material")
+    max_modules = body.get("max_modules", 6)
+    if max_modules is None:
+        max_modules = 6
+    if isinstance(max_modules, bool) or not isinstance(max_modules, int) or not 1 <= max_modules <= 12:
+        errors.append("max_modules: inteiro de 1 a 12")
+    instructions = body.get("instructions")
+    if instructions is not None and (not isinstance(instructions, str) or len(instructions) > 2000):
+        errors.append("instructions: texto de até 2000 caracteres")
+    if errors:
+        raise _ApiError(422, "Dados inválidos", errors)
+    _resolve_course(subject_id, body.get("course_id"))
+    subject = _subject_dict(subject_id)
+    lang = get_lang()
+
+    def run():
+        mock = authoring._is_mock()
+        return authoring.plan_modules(source_text, subject, max_modules, instructions, lang), mock
+
+    modules, mock = _generate(run)
+    return jsonify({"modules": modules, "mock": bool(mock)})
+
+
 # -------------------------------------------------------------------- rascunhos
 @app_authoring.route("/authoring/drafts", methods=["GET"])
 @cross_origin()

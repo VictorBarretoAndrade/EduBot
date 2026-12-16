@@ -1,32 +1,28 @@
 /*
-Plano 5 (20.3) — Painel do GESTOR: "tudo que o sistema consegue medir" da turma.
+Visão do programa (#/gestor) — painel estratégico do coordenador com dados
+agregados da turma (sem olhar aluno por aluno, papel de "Minha turma"):
+  - 5 KPIs do programa (alunos ativos, em risco, progresso médio, quiz e competências na meta);
+  - saúde por matéria em cards (aproveitamento, acertos/erros, domínio médio e competências na meta);
+  - competências da turma agrupadas por matéria (OutcomesOverview);
+  - engajamento, eficácia do agente Learnia e saúde das questões;
+  - vídeo (consumo real), onde a turma trava, lacunas de conteúdo e catálogo de rastreamento recolhido.
 
-Consolida numa só tela, com números reais agregados:
-  - KPIs da turma (alunos ativos, em risco, alertas, consumo, acertos/erros);
-  - acertos × erros POR ASSUNTO (gráfico + números brutos), do /tutor/overview;
-  - domínio da turma (heatmap BKT) e engajamento — reuso dos painéis existentes;
-  - um CATÁLOGO do que é rastreado hoje (com a contagem real de registros) e do
-    que ainda NÃO é rastreado — transparência para os gerentes do projeto.
-
-A11y: cada bloco é uma região com heading; os números aparecem sempre em texto
-(não só dentro do gráfico); nada depende só de cor.
+A11y: cada bloco é uma região com heading em ordem; os números aparecem sempre
+em texto; nada depende só de cor.
 */
-import {
-  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis
-} from "recharts";
-import { AlertTriangle, Bell, CheckCircle2, Gauge, Users, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
-import { TutorOverview, getTutorOverview } from "../services/api";
+import { AlertTriangle, CheckCircle2, ChevronDown, Gauge, Target, Users, XCircle } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { MasteryColumn, SubjectRollup, TutorOverview, getTutorMastery, getTutorOverview } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { resourceTypeLabel } from "../services/labels";
 import { formatNumber } from "../services/format";
-import { MasteryHeatmap } from "./MasteryHeatmap";
-import { C, axisProps, categoryAxis, useNarrow, barRadius, gridProps, legendProps, tooltipProps } from "./ui/chartTheme";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { EngagementPanel } from "./EngagementPanel";
+import { OutcomesOverview } from "./OutcomesOverview";
+import { AgentKpi } from "./AgentKpi";
+import { QuestionHealth } from "./QuestionHealth";
 
-// Catálogo: chave vinda do backend (rastreamento) -> rótulo amigável. Tudo aqui
-// PERSISTE no banco (é justamente o que o sistema já grava).
+// Catálogo: chave vinda do backend (rastreamento) -> rótulo amigável.
 const CATALOGO: { key: string; pt: string; en: string }[] = [
   { key: "interacoes", pt: "Interações (scroll, clique, vídeo)", en: "Interactions (scroll, click, video)" },
   { key: "ova_progress", pt: "Progresso por módulo (tempo e % de leitura)", en: "Module progress (time and % read)" },
@@ -34,46 +30,77 @@ const CATALOGO: { key: string; pt: string; en: string }[] = [
   { key: "tentativas_quiz", pt: "Tentativas de quiz (certas e erradas)", en: "Quiz attempts (correct and incorrect)" },
   { key: "eventos_aprendizado", pt: "Eventos de aprendizado (login, tutor, mídia)", en: "Learning events (sign-in, AI chat, media)" },
   { key: "linhas_mastery", pt: "Domínio estimado por competência (BKT)", en: "Estimated mastery per learning outcome (BKT)" },
-  // Fase 2 do Plano de Rastreabilidade — leitura por seção do OVA.
   { key: "leitura_por_secao", pt: "Leitura por seção do módulo (onde o aluno travou)", en: "Reading by module section (where students get stuck)" },
   { key: "consentimentos", pt: "Consentimentos LGPD", en: "GDPR/LGPD consents" }
 ];
 
-// O que ainda NÃO é rastreado (honestidade com o gestor).
-// "% de vídeo efetivamente assistido" SAIU desta lista na Fase 1: passou a ser
-// medido de verdade (tempo assistido + cobertura da linha do tempo).
+// O que ainda NÃO é rastreado (transparência com a coordenação).
 const NAO_RASTREADO: { pt: string; en: string }[] = [
   { pt: "Submissão e correção de atividades práticas", en: "Hands-on activity submission and grading" }
 ];
 
 interface KpiProps {
-  icon: React.ReactNode;
+  icon: ReactNode;
   label: string;
   value: string;
   alerta?: boolean;
 }
 const Kpi = ({ icon, label, value, alerta }: KpiProps) => (
   <div className="card p-5">
-    <div className="k k-muted flex items-center justify-between gap-2">{label} <span className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span></div>
-    <div className={`mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] [font-variant-numeric:tabular-nums] ${alerta ? "text-trail-text" : "text-ink"}`}>{value}</div>
+    <div className="k k-muted flex items-center justify-between gap-2">
+      {label}
+      <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{icon}</span>
+    </div>
+    <div
+      className={`num mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] [font-variant-numeric:tabular-nums] ${
+        alerta ? "text-trail-text" : "text-ink"
+      }`}
+    >
+      {value}
+    </div>
   </div>
 );
+
+function competenciasDaMateria(s: SubjectRollup, competencias: MasteryColumn[]): MasteryColumn[] {
+  return competencias.filter((c) => {
+    if (c.subject_id != null) return c.subject_id === s.subject_id;
+    if (c.subject_nome) return c.subject_nome.trim().toLowerCase() === s.subject_nome.trim().toLowerCase();
+    return false;
+  });
+}
 
 export const ManagerDashboard = () => {
   const t = useT();
   const { lang } = useLanguage();
-  const narrow = useNarrow();
   const [data, setData] = useState<TutorOverview | null>(null);
+  const [competencias, setCompetencias] = useState<MasteryColumn[]>([]);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    getTutorOverview().then(setData).catch(() => setError(true));
+    let ativo = true;
+    Promise.all([
+      getTutorOverview(),
+      getTutorMastery()
+        .then((r) => r.competencias ?? [])
+        .catch(() => [] as MasteryColumn[])
+    ])
+      .then(([overview, comps]) => {
+        if (!ativo) return;
+        setData(overview);
+        setCompetencias(comps);
+      })
+      .catch(() => {
+        if (ativo) setError(true);
+      });
+    return () => {
+      ativo = false;
+    };
   }, []);
 
   if (error) {
     return (
       <div className="rounded border border-trail/40 bg-trail/10 p-6 text-trail-text" role="alert">
-        {t("Não foi possível carregar a visão do gestor.", "Couldn't load the program overview.")}
+        {t("Não foi possível carregar a visão do programa.", "Couldn't load the program overview.")}
       </div>
     );
   }
@@ -86,144 +113,171 @@ export const ManagerDashboard = () => {
     );
   }
 
-  const kLabel = t("acertos", "correct");
-  const eLabel = t("erros", "incorrect");
-  const assuntoChart = data.por_assunto.map((s) => ({
-    nome: s.subject_nome,
-    [kLabel]: s.acertos,
-    [eLabel]: s.erros
-  }));
-  const aproveitamento = data.quiz.tentativas
-    ? Math.round((100 * data.quiz.acertos) / (data.quiz.acertos + data.quiz.erros))
-    : null;
+  const totalRespostasQuiz = data.quiz.acertos + data.quiz.erros;
+  const aproveitamento =
+    totalRespostasQuiz > 0 ? Math.round((100 * data.quiz.acertos) / totalRespostasQuiz) : null;
+
+  const compsComDado = competencias.filter((c) => c.n > 0);
+  const compsNaMeta = compsComDado.filter((c) => c.media != null && c.media >= 0.8);
 
   return (
     <section className="space-y-6">
-      <div>
-        <p className="k k-muted">{t("Coordenação", "Program coordination")}</p>
-        <h1 className="h-display mt-2 text-ink">{t("Visão do Gestor", "Program Coordinator Overview")}</h1>
-        <p className="mt-2 text-muted">
-          {t("Tudo que o sistema consegue medir da turma, com números reais.", "Everything the platform measures across the class, with live data.")}
-        </p>
-      </div>
-
-      {/* KPIs da turma */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon={<Users size={18} />} label={t("Alunos ativos", "Active students")} value={String(data.turma.alunos_ativos)} />
-        <Kpi icon={<AlertTriangle size={18} />} label={t("Em risco", "At risk")} value={String(data.turma.em_risco)} alerta={data.turma.em_risco > 0} />
-        <Kpi icon={<Bell size={18} />} label={t("Alertas abertos", "Open alerts")} value={String(data.turma.alertas_abertos)} alerta={data.turma.alertas_abertos > 0} />
-        <Kpi icon={<Gauge size={18} />} label={t("Consumo médio", "Average progress")} value={`${data.consumo.percentual_medio}%`} />
-      </div>
-
-      {/* Acertos x erros totais da turma (número cru) */}
-      <div className="card p-6">
-        <h2 className="lab">{t("Quiz da turma", "Class quiz performance")}</h2>
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded border border-line bg-bg p-4">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 size={22} className="text-mata" aria-hidden="true" />
-            <span className="text-2xl font-bold text-mata">{data.quiz.acertos}</span>
-            <span className="text-sm text-muted">{t("acertos", "correct")}</span>
-          </div>
-          <span className="text-muted" aria-hidden="true">|</span>
-          <div className="flex items-center gap-2">
-            <XCircle size={22} className="text-trail-text" aria-hidden="true" />
-            <span className="text-2xl font-bold text-trail-text">{data.quiz.erros}</span>
-            <span className="text-sm text-muted">{t("erros", "incorrect")}</span>
-          </div>
-          {aproveitamento !== null && (
-            <>
-              <span className="text-muted" aria-hidden="true">|</span>
-              <div className="flex items-center gap-2">
-                <span className="text-2xl font-bold text-ink">{aproveitamento}%</span>
-                <span className="text-sm text-muted">{t("de aproveitamento", "accuracy")}</span>
-              </div>
-            </>
-          )}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="k k-muted">{t("Coordenação", "Program coordination")}</p>
+          <h1 className="h-display mt-2 text-ink">{t("Visão do programa", "Program overview")}</h1>
+          <p className="mt-2 max-w-3xl text-muted">
+            {t(
+              "Como vão as matérias, as competências e a própria Learnia. Para ver aluno por aluno, use Minha turma.",
+              "How courses, learning outcomes, and Learnia itself are performing. To inspect individual students, use My class."
+            )}
+          </p>
         </div>
+        <button
+          type="button"
+          className="btn btn-gh shrink-0"
+          onClick={() => {
+            window.location.hash = "#/tutor";
+          }}
+        >
+          {t("Ver alunos", "View students")}
+        </button>
       </div>
 
-      {/* Acertos x erros POR ASSUNTO — gráfico + números brutos */}
+      {/* KPIs do programa (5) */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <Kpi
+          icon={<Users size={18} />}
+          label={t("Alunos ativos", "Active students")}
+          value={String(data.turma.alunos_ativos)}
+        />
+        <Kpi
+          icon={<AlertTriangle size={18} />}
+          label={t("Em risco", "At risk")}
+          value={String(data.turma.em_risco)}
+          alerta={data.turma.em_risco > 0}
+        />
+        <Kpi
+          icon={<Gauge size={18} />}
+          label={t("Progresso médio", "Average progress")}
+          value={`${data.consumo.percentual_medio}%`}
+        />
+        <Kpi
+          icon={<CheckCircle2 size={18} />}
+          label={t("Aproveitamento no quiz", "Quiz accuracy")}
+          value={aproveitamento !== null ? `${aproveitamento}%` : "—"}
+        />
+        <Kpi
+          icon={<Target size={18} />}
+          label={t("Competências na meta", "Outcomes on target")}
+          value={`${compsNaMeta.length}/${compsComDado.length}`}
+        />
+      </div>
+
+      {/* Saúde por matéria — cards agregados em grid 1/2/3 colunas */}
       <div className="card p-6">
-        <h2 className="lab">{t("Acertos e erros por assunto (turma)", "Correct and incorrect answers by course (class)")}</h2>
+        <h2 className="lab">{t("Saúde por matéria", "Course health")}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {t(
+            "Aproveitamento nos quizzes, domínio médio estimado e competências que já atingiram a meta (≥ 80%).",
+            "Quiz accuracy, average estimated mastery, and learning outcomes on target (≥ 80%)."
+          )}
+        </p>
         {data.por_assunto.length === 0 ? (
           <p className="mt-4 rounded bg-bg p-4 text-sm text-muted">
             {t("Ainda não há respostas registradas nesta turma.", "No answers recorded in this class yet.")}
           </p>
         ) : (
-          <>
-            <div className="mt-5 h-72">
-              <ResponsiveContainer>
-                <BarChart data={assuntoChart}>
-                  <CartesianGrid {...gridProps} />
-                  <XAxis dataKey="nome" {...categoryAxis(narrow)} />
-                  <YAxis allowDecimals={false} {...axisProps} />
-                  <Tooltip {...tooltipProps} />
-                  <Legend {...legendProps} />
-                  <Bar dataKey={kLabel} fill={C.ink} radius={barRadius} />
-                  <Bar dataKey={eLabel} fill={C.trail} radius={barRadius} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            {/* Números brutos (o gráfico é o resumo; aqui vem a tabela exata) */}
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-muted">
-                  <tr>
-                    <th className="py-2 pr-4 font-semibold">{t("Assunto", "Course")}</th>
-                    <th className="py-2 pr-4 font-semibold">{t("Acertos", "Correct")}</th>
-                    <th className="py-2 pr-4 font-semibold">{t("Erros", "Incorrect")}</th>
-                    <th className="py-2 pr-4 font-semibold">{t("Aproveitamento", "Accuracy")}</th>
-                    <th className="py-2 pr-4 font-semibold">{t("Domínio médio", "Avg. mastery")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.por_assunto.map((s) => {
-                    const resp = s.acertos + s.erros;
-                    const perc = resp ? Math.round((100 * s.acertos) / resp) : null;
-                    return (
-                      <tr key={s.subject_id} className="border-t border-line">
-                        <td className="py-2 pr-4 font-semibold text-ink">{s.subject_nome}</td>
-                        <td className="py-2 pr-4 text-mata">{s.acertos}</td>
-                        <td className="py-2 pr-4 text-trail-text">{s.erros}</td>
-                        <td className="py-2 pr-4 font-semibold text-ink">{perc != null ? `${perc}%` : "—"}</td>
-                        <td className="py-2 pr-4">{s.dominio_medio != null ? `${Math.round(s.dominio_medio * 100)}%` : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {data.por_assunto.map((s) => {
+              const resp = s.acertos + s.erros;
+              const perc = resp > 0 ? Math.round((100 * s.acertos) / resp) : null;
+              const dominio = s.dominio_medio != null ? Math.round(s.dominio_medio * 100) : null;
+              const colsMateria = competenciasDaMateria(s, competencias);
+              const colsMateriaComDado = colsMateria.filter((c) => c.n > 0);
+              const colsMateriaNaMeta = colsMateriaComDado.filter((c) => c.media != null && c.media >= 0.8);
+
+              return (
+                <div
+                  key={s.subject_id}
+                  className="flex flex-col justify-between rounded border border-line bg-bg p-4"
+                >
+                  <div>
+                    <h3 className="text-base font-bold text-ink">{s.subject_nome}</h3>
+                    <div className="mt-3 flex items-baseline justify-between gap-2">
+                      <div>
+                        <span className="num text-2xl font-bold text-ink">
+                          {perc != null ? `${perc}%` : "—"}
+                        </span>
+                        <span className="ml-1.5 text-xs text-muted">
+                          {t("no quiz", "quiz accuracy")}
+                        </span>
+                      </div>
+                      <span className="text-xs text-muted num">
+                        <span className="text-mata font-medium">
+                          {s.acertos} {s.acertos === 1 ? t("acerto", "correct") : t("acertos", "correct")}
+                        </span>
+                        {" · "}
+                        <span className="text-trail-text font-medium">
+                          {s.erros} {s.erros === 1 ? t("erro", "incorrect") : t("erros", "incorrect")}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted">{t("Domínio médio", "Avg. mastery")}</dt>
+                      <dd className="num mt-0.5 font-semibold text-ink">
+                        {dominio != null ? `${dominio}%` : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted">{t("Competências na meta", "Outcomes on target")}</dt>
+                      <dd className="num mt-0.5 font-semibold text-ink">
+                        {colsMateriaComDado.length > 0
+                          ? `${colsMateriaNaMeta.length}/${colsMateriaComDado.length}`
+                          : "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {/* Reuso: domínio da turma (heatmap BKT) + engajamento */}
-      <MasteryHeatmap />
+      {/* Competências agregadas, engajamento, eficácia do agente e saúde das questões */}
+      <OutcomesOverview competencias={competencias} />
       <EngagementPanel />
+      <AgentKpi />
+      <QuestionHealth />
 
-      {/* Fase 1 — consumo REAL de vídeo. A métrica anterior era a posição
-          máxima do player: um seek para o fim marcava 100% sem assistir nada. */}
+      {/* Fase 1 — consumo REAL de vídeo */}
       {data.video && data.video.segundos_assistidos > 0 && (
         <div className="card p-6">
           <h2 className="lab">{t("Vídeo — consumo real", "Video — actual watch time")}</h2>
           <p className="mt-1 text-sm text-muted">
-            {t("Cobertura é o trecho do vídeo efetivamente percorrido (pular à frente não conta).",
-               "Coverage is the portion of the video actually played through (skipping ahead doesn't count).")}
+            {t(
+              "Cobertura é o trecho do vídeo efetivamente percorrido (pular à frente não conta).",
+              "Coverage is the portion of the video actually played through (skipping ahead doesn't count)."
+            )}
           </p>
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <div>
-              <div className="text-2xl font-bold text-ink">{data.video.cobertura_media}%</div>
+              <div className="num text-2xl font-bold text-ink">{data.video.cobertura_media}%</div>
               <div className="k k-muted">{t("cobertura média", "average coverage")}</div>
             </div>
             <div>
-              <div className="text-2xl font-bold text-ink">
+              <div className="num text-2xl font-bold text-ink">
                 {Math.round(data.video.segundos_assistidos / 60)} min
               </div>
               <div className="k k-muted">{t("assistidos pela turma", "watched by the class")}</div>
             </div>
             {data.video.ponto_abandono_medio != null && (
               <div>
-                <div className="text-2xl font-bold text-ink">
+                <div className="num text-2xl font-bold text-ink">
                   {Math.floor(data.video.ponto_abandono_medio / 60)}m
                   {String(data.video.ponto_abandono_medio % 60).padStart(2, "0")}s
                 </div>
@@ -234,13 +288,15 @@ export const ManagerDashboard = () => {
         </div>
       )}
 
-      {/* Fase 2 — onde a turma trava. Só aparece quando já há leitura por seção. */}
+      {/* Fase 2 — onde a turma trava */}
       {data.secoes_dificeis && data.secoes_dificeis.length > 0 && (
         <div className="card p-6">
           <h2 className="lab">{t("Onde a turma trava", "Where the class gets stuck")}</h2>
           <p className="mt-1 text-sm text-muted">
-            {t("Seções com maior tempo de leitura e mais releituras — candidatas a revisão do conteúdo.",
-               "Sections with the longest reading time and most re-reads — candidates for content revision.")}
+            {t(
+              "Seções com maior tempo de leitura e mais releituras — candidatas a revisão do conteúdo.",
+              "Sections with the longest reading time and most re-reads — candidates for content revision."
+            )}
           </p>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -258,11 +314,11 @@ export const ManagerDashboard = () => {
                   <tr key={`${s.ova_id}-${s.section_id}`} className="border-t border-line">
                     <td className="px-4 py-2 font-semibold text-ink">{s.section_id}</td>
                     <td className="px-3 py-2 text-muted">{s.ova_nome}</td>
-                    <td className="px-3 py-2">{s.alunos}</td>
-                    <td className="px-3 py-2">
+                    <td className="num px-3 py-2">{s.alunos}</td>
+                    <td className="num px-3 py-2">
                       {Math.floor(s.segundos_medios / 60)}m{String(s.segundos_medios % 60).padStart(2, "0")}s
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="num px-3 py-2">
                       <span className={s.releituras_por_aluno > 1 ? "font-bold text-ink" : "text-ink"}>
                         {s.releituras_por_aluno}×
                       </span>
@@ -275,9 +331,7 @@ export const ManagerDashboard = () => {
         </div>
       )}
 
-      {/* Fase 4 (§6.2) — lacunas de conteúdo: competências que o reforço não
-          consegue atender. É informação acionável para o GESTOR (trabalho
-          editorial), não um erro de software. */}
+      {/* Fase 4 (§6.2) — lacunas de conteúdo */}
       {data.lacunas_conteudo && data.lacunas_conteudo.length > 0 && (
         <div className="rounded border border-line-strong bg-surface-2 p-6">
           <h2 className="flex items-center gap-2 text-xl font-bold text-ink">
@@ -285,8 +339,10 @@ export const ManagerDashboard = () => {
             {t("Lacunas de conteúdo para o reforço", "Content gaps for personalized practice")}
           </h2>
           <p className="mt-1 text-sm text-ink">
-            {t("Estas competências não têm material suficiente para a Learnia montar um reforço eficaz: são necessárias ao menos 3 questões e 2 formatos de material.",
-               "These learning outcomes don't have enough material for Learnia to build effective practice paths: at least 3 questions and 2 resource formats are needed.")}
+            {t(
+              "Estas competências não têm material suficiente para a Learnia montar um reforço eficaz: são necessárias ao menos 3 questões e 2 formatos de material.",
+              "These learning outcomes don't have enough material for Learnia to build effective practice paths: at least 3 questions and 2 resource formats are needed."
+            )}
           </p>
           <ul className="mt-4 space-y-2">
             {data.lacunas_conteudo.map((c) => (
@@ -306,40 +362,52 @@ export const ManagerDashboard = () => {
         </div>
       )}
 
-      {/* Catálogo de rastreamento — transparência com o gestor */}
-      <div className="card p-6">
-        <h2 className="lab">{t("O que o sistema rastreia", "What the platform tracks")}</h2>
-        <p className="mt-1 text-sm text-muted">
-          {t("Cada sinal com a contagem real de registros da turma. Tudo abaixo persiste no banco.",
-             "Each learning signal and its live record count for this class.")}
-        </p>
-        <ul className="mt-4 divide-y divide-line">
-          {CATALOGO.map((c) => (
-            <li key={c.key} className="flex items-center justify-between gap-3 py-3">
-              <span className="flex items-center gap-2 text-sm text-ink">
-                <CheckCircle2 size={16} className="text-mata" aria-hidden="true" />
-                {t(c.pt, c.en)}
-              </span>
-              <span className="shrink-0 text-sm">
-                <strong className="text-ink">{formatNumber(data.rastreamento[c.key] ?? 0, lang)}</strong>{" "}
-                <span className="text-muted">{t("registros", "records")}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+      {/* Catálogo de rastreamento — fechado por padrão em <details> */}
+      <details className="card group p-6">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
+          <h2 className="lab">{t("O que a plataforma rastreia", "What the platform tracks")}</h2>
+          <ChevronDown
+            size={18}
+            className="shrink-0 text-muted transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
 
-        <h3 className="k mt-6 text-muted">
-          {t("Ainda não rastreado", "Not tracked yet")}
-        </h3>
-        <ul className="mt-2 space-y-2">
-          {NAO_RASTREADO.map((c) => (
-            <li key={c.pt} className="flex items-center gap-2 text-sm text-muted">
-              <XCircle size={16} className="text-muted" aria-hidden="true" />
-              {t(c.pt, c.en)}
-            </li>
-          ))}
-        </ul>
-      </div>
+        <div className="mt-3">
+          <p className="text-sm text-muted">
+            {t(
+              "Cada sinal com a contagem real de registros da turma. Tudo abaixo persiste no banco.",
+              "Each learning signal and its live record count for this class."
+            )}
+          </p>
+          <ul className="mt-4 divide-y divide-line">
+            {CATALOGO.map((c) => (
+              <li key={c.key} className="flex items-center justify-between gap-3 py-3">
+                <span className="flex items-center gap-2 text-sm text-ink">
+                  <CheckCircle2 size={16} className="text-mata" aria-hidden="true" />
+                  {t(c.pt, c.en)}
+                </span>
+                <span className="num shrink-0 text-sm">
+                  <strong className="text-ink">{formatNumber(data.rastreamento[c.key] ?? 0, lang)}</strong>{" "}
+                  <span className="text-muted">{t("registros", "records")}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <h3 className="k mt-6 text-muted">
+            {t("Ainda não rastreado", "Not tracked yet")}
+          </h3>
+          <ul className="mt-2 space-y-2">
+            {NAO_RASTREADO.map((c) => (
+              <li key={c.pt} className="flex items-center gap-2 text-sm text-muted">
+                <XCircle size={16} className="text-muted" aria-hidden="true" />
+                {t(c.pt, c.en)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
     </section>
   );
 };

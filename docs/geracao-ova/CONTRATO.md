@@ -94,6 +94,7 @@ Todas com `@require_auth`. `/authoring/*` exige `is_staff` (tutor/admin). Erros:
 | `GET /ova/<id>/content?lang=pt\|en` | → `OvaContent` (última versão; EN cai no PT). 404 se o OVA não tem conteúdo no banco |
 | `GET /authoring/subjects` | → `[{subject_id, name, name_en, course_id, competencies:[{id, description}]}]` das matérias do curso do professor (admin sem curso: todas) |
 | `GET /authoring/drafts` | → `[draft resumido]` do autor (admin: todos), sem `package` |
+| `POST /authoring/plan-modules` | `{subject_id, source_text, rights_ack: true, max_modules?: 1..12 (6), instructions?, course_id?}` → `{modules:[{title, objective, topics[1..10], capacities[], source_excerpt}], mock}`. Não grava nada; o front cria um rascunho por módulo. 422/404/429/502/501 como as demais; conta como UMA chamada de geração |
 | `POST /authoring/drafts` | `{subject_id, plan, source_text?, course_id?}` → `draft` (201). Valida matéria no curso |
 | `GET /authoring/drafts/<id>` | → `draft` |
 | `DELETE /authoring/drafts/<id>` | → `{ok: true}` (status `descartado`) |
