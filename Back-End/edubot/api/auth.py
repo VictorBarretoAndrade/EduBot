@@ -215,7 +215,8 @@ def login_throttled(ra, ip, max_attempts=None):
     # O teto por IP só vale para chamadas com o limite padrão (login/esqueci a
     # senha); quem passa max_attempts próprio (demoRoute) mantém seu limite.
     # O balde do IP só recebe falhas (record_login_failure).
-    ip_over = max_attempts is None and len(ip_hits) >= LOGIN_IP_MAX_ATTEMPTS
+    ip_over = (max_attempts is None and _ip_is_public(ip)
+               and len(ip_hits) >= LOGIN_IP_MAX_ATTEMPTS)
     if not ip_hits:
         del _login_hits[ip_key]
     if len(hits) >= (max_attempts or LOGIN_MAX_ATTEMPTS) or ip_over:
@@ -224,6 +225,18 @@ def login_throttled(ra, ip, max_attempts=None):
         return True
     hits.append(now)
     return False
+
+
+def _ip_is_public(ip):
+    """O teto por IP só vale para IP público. Endereço privado/loopback é, na
+    prática, o proxy (Caddy) sem EDUBOT_PROXY_HOPS ou a rede local da escola:
+    contar ali faria as falhas de alguns travarem o login de todos. O limite
+    por RA continua valendo nesses casos."""
+    import ipaddress
+    try:
+        return ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
 
 
 def record_login_failure(ip):

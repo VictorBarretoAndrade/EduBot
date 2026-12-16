@@ -649,6 +649,16 @@ export const OvaReader = ({
 
         {content && activeStep === "conteudo" && (
           <div className="space-y-6">
+            {content.generated_with_ai && (
+              <p className="flex items-center gap-1.5 text-sm text-muted">
+                <Sparkles size={14} aria-hidden="true" />
+                {content.reviewed_by
+                  ? t(`Conteúdo gerado com IA e revisado por ${content.reviewed_by}.`,
+                      `AI-generated content, reviewed by ${content.reviewed_by}.`)
+                  : t("Conteúdo gerado com IA e revisado pelo professor.",
+                      "AI-generated content, reviewed by the instructor.")}
+              </p>
+            )}
             {/* Hero / introdução — Relevo: Folha com curvas de nível, sem gradiente. */}
             {content.intro && (
               <section className="card relative overflow-hidden p-8">

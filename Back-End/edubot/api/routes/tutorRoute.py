@@ -37,6 +37,7 @@ from edubot.api.http import get_lang, get_payload
 from edubot.i18n import tr
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
+from edubot.services.ova_content import visible_in_course
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
                                      mastery_trend_batch,
@@ -855,6 +856,135 @@ def _video_stats(sids):
         "segundos_assistidos": int(row["segundos"] or 0),
         "ponto_abandono_medio": int(row["abandono"]) if row["abandono"] is not None else None,
     }
+
+
+# --- Saúde das questões (Plano de geração de OVAs, Fase 4) -------------------
+QH_MIN_RESPOSTAS = 5          # abaixo disso a taxa de acerto é ruído
+QH_MIN_DISTRATOR = 10         # amostra mínima para chamar um distrator de "morto"
+QH_FACIL = 0.95
+QH_DIFICIL = 0.10
+QH_LIMITE = 50
+_QH_GRAVIDADE = {"dificil_demais": 3, "facil_demais": 2, "distrator_morto": 1}
+_QH_LETRAS = "abcdefgh"
+
+
+def _alternativas(raw):
+    """Lista de textos das alternativas, venha como {"alternatives": [...]},
+    lista direta ou dict letra->texto."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    if isinstance(raw, dict):
+        raw = raw.get("alternatives", raw)
+        if isinstance(raw, dict):
+            raw = [raw[k] for k in sorted(raw)]
+    return list(raw) if isinstance(raw, list) else []
+
+
+@app_tutor.route("/tutor/question-health", methods=["GET"])
+@cross_origin()
+@require_auth
+def tutor_question_health():
+    """Questões com comportamento estranho (fácil/difícil demais, distrator morto).
+
+    Escopo: só OVAs visíveis no curso do tutor e só respostas de alunos do curso.
+    Consultas agregadas (sem query por questão). Nunca devolve o gabarito."""
+    if not _is_tutor():
+        return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    try:
+        lang = get_lang()
+        course = g.student.course_id
+        course_id = course.course_id if course else None
+
+        acertos_expr = fn.SUM(Case(None, [(Attempts.is_correct == True, 1)], 0))  # noqa: E712
+        agg = (Attempts
+               .select(Attempts.question_id.alias("qid"),
+                       fn.COUNT(Attempts.attempt_id).alias("total"),
+                       acertos_expr.alias("acertos"))
+               .join(Students, on=(Attempts.student_id == Students.student_id))
+               .join(Questions, on=(Attempts.question_id == Questions.question_id))
+               .join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+               .where((Students.course_id == course_id) & visible_in_course(course_id))
+               .group_by(Attempts.question_id)
+               .having(fn.COUNT(Attempts.attempt_id) >= QH_MIN_RESPOSTAS)
+               .dicts())
+        stats = {r["qid"]: (int(r["total"]), int(r["acertos"] or 0)) for r in agg}
+        if not stats:
+            return json.dumps({"min_respostas": QH_MIN_RESPOSTAS, "questoes": []}), 200
+        qids = list(stats)
+
+        # alternativas escolhidas: 1 consulta nos eventos "answered" (context.selected)
+        escolhidas = {}
+        ev = (LearningEvents
+              .select(LearningEvents.object_id, LearningEvents.context)
+              .join(Students, on=(LearningEvents.student_id == Students.student_id))
+              .where((LearningEvents.verb == "answered") &
+                     (LearningEvents.object_type == "question") &
+                     (LearningEvents.object_id.in_(qids)) &
+                     (Students.course_id == course_id))
+              .tuples())
+        for oid, ctx in ev:
+            if isinstance(ctx, str):
+                try:
+                    ctx = json.loads(ctx)
+                except ValueError:
+                    continue
+            sel = str((ctx or {}).get("selected") or "").strip().lower()
+            if sel:
+                escolhidas.setdefault(oid, {}).setdefault(sel, 0)
+                escolhidas[oid][sel] += 1
+
+        meta = {q["question_id"]: q for q in
+                (Questions
+                 .select(Questions.question_id, Questions.statement, Questions.statement_en,
+                         Questions.alternatives, Questions.answer, Questions.ova_id,
+                         OVAs.ova_name, OVAs.ova_name_en)
+                 .join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+                 .where(Questions.question_id.in_(qids))
+                 .dicts())}
+
+        saida = []
+        for qid, (total, acertos) in stats.items():
+            m = meta.get(qid)
+            if m is None:
+                continue
+            taxa = acertos / total
+            anomalias = []
+            if taxa >= QH_FACIL:
+                anomalias.append("facil_demais")
+            if taxa <= QH_DIFICIL:
+                anomalias.append("dificil_demais")
+            n_alts = len(_alternativas(m["alternatives"]))
+            certa = str(m["answer"] or "").strip().lower()
+            contagem = escolhidas.get(qid, {})
+            com_escolha = sum(contagem.values())
+            nunca = []
+            if com_escolha >= QH_MIN_DISTRATOR:
+                nunca = [l for l in _QH_LETRAS[:n_alts] if l != certa and not contagem.get(l)]
+                if nunca:
+                    anomalias.append("distrator_morto")
+            if not anomalias:
+                continue
+            enun = tr(m["statement"], m["statement_en"], lang) or ""
+            saida.append({
+                "question_id": qid,
+                "enunciado": enun if len(enun) <= 120 else enun[:117] + "...",
+                "ova_id": m["ova_id"],
+                "ova_nome": tr(m["ova_name"], m["ova_name_en"], lang),
+                "respostas": total,
+                "taxa_acerto": round(taxa, 2),
+                "alternativas_nunca_escolhidas": nunca,
+                "anomalias": anomalias,
+            })
+        saida.sort(key=lambda q: (-max(_QH_GRAVIDADE[a] for a in q["anomalias"]),
+                                  -len(q["anomalias"]), -q["respostas"]))
+        return json.dumps({"min_respostas": QH_MIN_RESPOSTAS,
+                           "questoes": saida[:QH_LIMITE]}), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
 
 
 @app_tutor.route("/tutor/overview", methods=["GET"])

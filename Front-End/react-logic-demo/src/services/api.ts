@@ -663,6 +663,20 @@ export interface ContentGap {
   formatos: string[];
   ok: boolean;
 }
+
+// Saúde das questões: só questões com anomalia (nunca traz o gabarito).
+export interface QuestionHealthItem {
+  question_id: number;
+  enunciado: string;
+  ova_id: number;
+  ova_nome: string;
+  respostas: number;
+  taxa_acerto: number;
+  alternativas_nunca_escolhidas: string[];
+  anomalias: ("facil_demais" | "dificil_demais" | "distrator_morto")[];
+}
+export const getQuestionHealth = () =>
+  request<{ min_respostas: number; questoes: QuestionHealthItem[] }>(withLang("/tutor/question-health"));
 export const getTutorOverview = () => request<TutorOverview>(withLang("/tutor/overview"));
 export const evaluateTurma = () =>
   request<{ alertas_criados: number }>("/tutor/evaluate", { method: "POST" });

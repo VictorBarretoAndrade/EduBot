@@ -44,6 +44,9 @@ export interface OvaContent {
   heroLabel: string | null;
   intro: string | null;
   sections: OvaSection[];
+  // Opcionais: presentes só em OVA publicado pela autoria (gerado com IA e revisado).
+  generated_with_ai?: boolean;
+  reviewed_by?: string | null;
 }
 
 // As imagens dos OVAs são referenciadas como "../../imagens/x.png" (relativo ao

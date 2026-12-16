@@ -42,6 +42,14 @@ def test_throttle_por_ip_conta_so_falhas():
     assert auth_mod.login_throttled("ra0", "8.8.8.8") is False  # outro IP livre
 
 
+
+def test_throttle_por_ip_ignora_ip_privado_do_proxy():
+    """Atrás do Caddy sem EDUBOT_PROXY_HOPS, todos chegam com o IP do proxy."""
+    for _ in range(auth_mod.LOGIN_IP_MAX_ATTEMPTS + 5):
+        auth_mod.record_login_failure("172.18.0.5")
+    assert auth_mod.login_throttled("qualquer", "172.18.0.5") is False
+
+
 def test_turma_inteira_no_mesmo_ip_consegue_logar(client, seeded_db):
     from edubot.api.auth import hash_password
     from edubot.data.models.students import Students
