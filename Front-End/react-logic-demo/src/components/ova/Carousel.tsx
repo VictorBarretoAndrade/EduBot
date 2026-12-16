@@ -62,7 +62,7 @@ export const Carousel = ({ items, onInteract }: CarouselProps) => {
         <div className="mt-5 flex items-center justify-between">
           <button
             onClick={() => go(-1)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-ink transition hover:bg-surface-2"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-line-strong bg-surface text-ink transition hover:bg-surface-2"
             aria-label={t("Anterior", "Previous")}
           >
             <ChevronLeft size={20} />
@@ -74,14 +74,14 @@ export const Carousel = ({ items, onInteract }: CarouselProps) => {
                 onClick={() => setIndex(dot)}
                 aria-label={t(`Ir para o item ${dot + 1}`, `Go to item ${dot + 1}`)}
                 className={`h-2.5 rounded-[1px] transition-all ${
-                  dot === index ? "w-6 bg-ink" : "w-2.5 bg-line hover:bg-line-strong"
+                  dot === index ? "w-6 bg-ink" : "w-2.5 bg-line-strong hover:bg-ink"
                 }`}
               />
             ))}
           </div>
           <button
             onClick={() => go(1)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-ink transition hover:bg-surface-2"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-line-strong bg-surface text-ink transition hover:bg-surface-2"
             aria-label={t("Próximo", "Next")}
           >
             <ChevronRight size={20} />

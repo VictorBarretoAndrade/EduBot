@@ -122,7 +122,7 @@ export const PerformanceCharts = ({ profile, radarExtra }: PerformanceChartsProp
               <YAxis domain={[0, 100]} {...axisProps} />
               <Tooltip
                 {...tooltipProps}
-                formatter={(value: number) => [`${value}%`, t("acertos", "correct")]}
+                formatter={(value: number) => [`${value}%`, t("domínio estimado", "estimated mastery")]}
                 labelFormatter={(label: string) => {
                   const item = competencyData.find((entry) => entry.nome === label);
                   return item ? `${item.completo} (${competencyStatusLabel(item.status, lang)})` : label;

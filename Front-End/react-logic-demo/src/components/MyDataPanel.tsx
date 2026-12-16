@@ -51,19 +51,30 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
   const t = useT();
   const [consents, setConsents] = useState<Consent[] | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [consentError, setConsentError] = useState<"load" | "toggle" | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [deleteStatus, setDeleteStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    getConsents().then((r) => setConsents(r.consents)).catch(() => setConsents([]));
+    getConsents()
+      .then((r) => {
+        setConsentError(null);
+        setConsents(r.consents);
+      })
+      .catch(() => {
+        setConsents([]);
+        setConsentError("load");
+      });
   }, []);
 
   const toggle = async (purpose: Consent["purpose"], granted: boolean) => {
     setSaving(purpose);
+    setConsentError(null);
     try {
       const r = await setConsent(purpose, granted);
       setConsents(r.consents);
     } catch {
-      /* mantém o estado anterior */
+      setConsentError("toggle");
     } finally {
       setSaving(null);
     }
@@ -79,11 +90,14 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
   };
 
   const askDeletion = async () => {
+    setDeleting(true);
     try {
       const r = await requestDataDeletion();
       setDeleteStatus(r.status);
     } catch {
       setDeleteStatus("erro");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -96,25 +110,37 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
         {t("Controle como seus dados são usados (LGPD).", "Control how your data is used (GDPR/LGPD).")}
       </p>
 
+      {consentError && (
+        <p role="alert" className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text">
+          {consentError === "load"
+            ? t("Não foi possível carregar suas preferências de consentimento.", "Couldn't load your consent preferences.")
+            : t("Não foi possível atualizar sua preferência de consentimento.", "Couldn't update your consent preference.")}
+        </p>
+      )}
+
       <div className="mt-4 space-y-3">
         {(consents ?? []).map((c) => {
           const label = labelFor(c.purpose);
+          const titleId = `consent-title-${c.purpose}`;
           return (
             <div key={c.purpose} className="rounded border border-line p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="font-semibold text-ink">{t(label.pt, label.en)}</div>
+                  <div id={titleId} className="font-semibold text-ink">{t(label.pt, label.en)}</div>
                   <p className="mt-1 text-xs text-muted">{t(label.desc_pt, label.desc_en)}</p>
                 </div>
                 <label className="relative inline-flex shrink-0 cursor-pointer items-center">
                   <input
                     type="checkbox"
+                    role="switch"
+                    aria-checked={c.granted}
+                    aria-labelledby={titleId}
                     className="peer sr-only"
                     checked={c.granted}
                     disabled={!c.opt_in || saving === c.purpose}
                     onChange={(e) => toggle(c.purpose, e.target.checked)}
                   />
-                  <div className="h-6 w-11 rounded-full bg-surface-2 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-surface after:transition-all peer-checked:bg-ink peer-checked:after:translate-x-5 peer-disabled:opacity-60" />
+                  <div className="h-6 w-11 rounded-full bg-surface-2 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-surface after:transition-all peer-checked:bg-ink peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-trail peer-disabled:opacity-60" />
                 </label>
               </div>
               {!c.opt_in && (
@@ -140,7 +166,7 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
         </button>
         <button
           onClick={askDeletion}
-          disabled={deleteStatus === "pendente"}
+          disabled={deleting || deleteStatus === "pendente"}
           className="flex h-11 w-full items-center justify-center gap-2 rounded border border-trail/40 font-semibold text-trail-text disabled:opacity-60"
         >
           <Trash2 size={18} />

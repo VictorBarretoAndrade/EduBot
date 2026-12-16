@@ -27,14 +27,19 @@ export const MasteryHeatmap = () => {
   const { lang } = useLanguage();
   const [cols, setCols] = useState<MasteryColumn[] | null>(null);
   const [rows, setRows] = useState<MasteryRow[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
+    setLoadFailed(false);
     getTutorMastery()
       .then((d) => {
         setCols(d.competencias);
         setRows(d.matriz);
       })
-      .catch(() => setCols([]));
+      .catch(() => {
+        setCols([]);
+        setLoadFailed(true);
+      });
   }, []);
 
   // Plano 5: agrupa as colunas por ASSUNTO (as competências vêm ordenadas por
@@ -61,6 +66,10 @@ export const MasteryHeatmap = () => {
 
       {cols === null ? (
         <div className="flex justify-center py-6"><RelevoLoader size={32} /></div>
+      ) : loadFailed ? (
+        <p role="alert" className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text">
+          {t("Não foi possível carregar os dados de domínio da turma.", "Couldn't load class mastery data.")}
+        </p>
       ) : rows.length === 0 ? (
         <p className="mt-4 rounded bg-bg p-4 text-sm text-muted">
           {t("Ainda não há dados de domínio da turma.", "No class mastery data yet.")}

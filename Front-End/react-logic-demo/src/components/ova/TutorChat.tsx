@@ -31,7 +31,7 @@ interface TutorChatProps {
 
 function tutorName(personaId: string, lang: "pt" | "en", t: (pt: string, en: string) => string): string {
   const p = AVATAR_PERSONAS.find((x) => x.id === personaId);
-  return p ? personaName(p, lang) : lang === "en" ? "Learnia tutor" : "Tutor Learnia";
+  return p ? personaName(p, lang) : t("Tutor Learnia", "Learnia tutor");
 }
 
 export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClose }: TutorChatProps) => {

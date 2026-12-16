@@ -252,7 +252,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onGraded, onGoToContent, 
                   className={`flex cursor-pointer items-center rounded border px-4 py-3 text-[15px] transition-colors duration-rapido ${
                     answers[question.question_id] === optionIndex
                       ? "border-ink bg-surface-2"
-                      : "border-line-strong/40 bg-surface hover:border-ink"
+                      : "border-line-strong bg-surface hover:border-ink"
                   }`}
                 >
                   <input

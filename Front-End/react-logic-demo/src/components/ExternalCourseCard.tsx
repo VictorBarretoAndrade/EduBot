@@ -104,7 +104,7 @@ export const ExternalCourseCard = ({ course, onApproved }: ExternalCourseCardPro
             <button
               onClick={() => inputRef.current?.click()}
               disabled={sending}
-              className="flex h-10 items-center gap-2 rounded bg-ink px-4 text-sm font-semibold text-on-ink transition hover:bg-ink/85 disabled:bg-line"
+              className="btn btn-pri btn-sm h-10 px-4"
             >
               {sending ? <LoaderCircle className="animate-spin" size={16} aria-hidden="true" /> : <FileUp size={16} aria-hidden="true" />}
               {sending ? t("Conferindo certificado…", "Checking certificate…") : t("Enviar certificado (PDF)", "Upload certificate (PDF)")}

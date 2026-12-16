@@ -30,6 +30,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   AchievementState,
+  ApiError,
   GamificationMe,
   Leaderboard,
   WeeklyGoal,
@@ -257,7 +258,7 @@ const LeaderboardCard = ({ onJoined }: { onJoined: () => void }) => {
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [nickname, setNickname] = useState("");
   const [saving, setSaving] = useState(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<"taken" | "generic" | null>(null);
 
   const load = () => getLeaderboard().then(setBoard).catch(() => setBoard(null));
   useEffect(() => { load(); }, []);
@@ -271,13 +272,8 @@ const LeaderboardCard = ({ onJoined }: { onJoined: () => void }) => {
       await load();
       onJoined();
     } catch (err) {
-      // 409 = apelido já usado na turma; mostra a mensagem do backend
-      try {
-        const body = JSON.parse((err as Error).message);
-        setJoinError(t("Não foi possível entrar no ranking agora.", "Couldn't join the leaderboard right now."));
-      } catch {
-        setJoinError(t("Não foi possível entrar agora.", "Couldn't join right now."));
-      }
+      // 409 = apelido já usado na turma
+      setJoinError(err instanceof ApiError && err.status === 409 ? "taken" : "generic");
     } finally {
       setSaving(false);
     }
@@ -337,6 +333,7 @@ const LeaderboardCard = ({ onJoined }: { onJoined: () => void }) => {
               onChange={(e) => setNickname(e.target.value)}
               maxLength={40}
               placeholder={t("Seu apelido", "Your nickname")}
+              aria-label={t("Seu apelido", "Your nickname")}
               className="field h-10 flex-1 py-0 text-sm"
             />
             <button
@@ -349,7 +346,11 @@ const LeaderboardCard = ({ onJoined }: { onJoined: () => void }) => {
             </button>
           </div>
           {joinError && (
-            <p role="alert" className="mt-2 text-xs font-semibold text-trail-text">{joinError}</p>
+            <p role="alert" className="mt-2 text-xs font-semibold text-trail-text">
+              {joinError === "taken"
+                ? t("Esse apelido já está em uso.", "That nickname is already taken.")
+                : t("Não foi possível entrar no ranking agora.", "Couldn't join the leaderboard right now.")}
+            </p>
           )}
         </div>
       )}
