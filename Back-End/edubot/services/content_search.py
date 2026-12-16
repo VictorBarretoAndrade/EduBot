@@ -84,7 +84,7 @@ def search_videos(query, lang="pt", limit=3):
     return [dict(x) for x in out]
 
 
-def _wikipedia(query, lang, limit):
+def _wikipedia_pages(query, lang, limit):
     params = urllib.parse.urlencode({"q": query, "limit": limit})
     data = _get_json(f"https://{lang}.wikipedia.org/w/rest.php/v1/search/page?{params}")
     out = []
@@ -99,6 +99,14 @@ def _wikipedia(query, lang, limit):
             "source": "wikipedia",
             "snippet": _clean(page.get("excerpt") or page.get("description"))[:300],
         })
+    return out
+
+
+def _wikipedia(query, lang, limit):
+    """Busca na Wikipedia do idioma; se a `pt` voltar vazia, tenta a `en`."""
+    out = _wikipedia_pages(query, lang, limit)
+    if not out and lang != "en":
+        out = _wikipedia_pages(query, "en", limit)
     return out
 
 

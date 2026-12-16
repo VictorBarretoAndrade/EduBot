@@ -350,6 +350,32 @@ def get_client():
     return _client
 
 
+# Modelos que já recusaram tool_choice forçado nesta execução do processo.
+_NO_FORCED_TOOL_CHOICE = set()
+
+
+def _forced_tool_name(tool_choice):
+    if isinstance(tool_choice, dict) and tool_choice.get("type") == "tool":
+        return tool_choice.get("name")
+    return None
+
+
+def _is_forced_tool_choice_rejection(err):
+    return getattr(err, "status_code", None) == 400 and "tool_choice" in str(err)
+
+
+def _degrade_forced_tool_choice(kwargs, tool_name):
+    """Troca o tool_choice forçado por "auto" e pede a ferramenta no system."""
+    kwargs["tool_choice"] = {"type": "auto"}
+    hint = (f"Responda obrigatoriamente chamando a ferramenta `{tool_name}`, "
+            "sem texto fora dela.")
+    system = kwargs.get("system")
+    if isinstance(system, list):
+        kwargs["system"] = list(system) + [{"type": "text", "text": hint}]
+    else:
+        kwargs["system"] = ((system or "").rstrip() + "\n\n" + hint).strip()
+
+
 def messages_create(system, messages, tools=None, max_tokens=None, model=None,
                     tool_choice=None, timeout=None, breaker="default"):
     """Chamada unificada à Messages API (compatível com Azure, Bedrock e Anthropic).
@@ -390,8 +416,25 @@ def messages_create(system, messages, tools=None, max_tokens=None, model=None,
             kwargs["tool_choice"] = tool_choice
     if timeout:
         kwargs["timeout"] = timeout
+    # Revisão Opus: a autoria já faz a própria nova tentativa (authoring._structured);
+    # sem isto o SDK repetiria mais 2 vezes por baixo (até 6 requisições por etapa).
+    if breaker == "authoring" and hasattr(client, "with_options"):
+        client = client.with_options(max_retries=0)
+    forced = _forced_tool_name(tool_choice) if tools else None
+    if forced and kwargs["model"] in _NO_FORCED_TOOL_CHOICE:
+        _degrade_forced_tool_choice(kwargs, forced)
     try:
-        resp = client.messages.create(**kwargs)
+        try:
+            resp = client.messages.create(**kwargs)
+        except Exception as err:
+            # Modelos novos (Claude Opus 5.5, Sonnet 5.5, Fable 5.1+) recusam
+            # tool_choice forçado com 400. Repete uma vez com "auto" + instrução
+            # explícita no system e lembra do modelo para as próximas chamadas.
+            if not (forced and _is_forced_tool_choice_rejection(err)):
+                raise
+            _NO_FORCED_TOOL_CHOICE.add(kwargs["model"])
+            _degrade_forced_tool_choice(kwargs, forced)
+            resp = client.messages.create(**kwargs)
     except Exception:
         # B.4: alimenta o circuit breaker e repropaga — os chamadores já tratam
         # a exceção degradando para template/mock (padrão best-effort).

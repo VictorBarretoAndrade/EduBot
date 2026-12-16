@@ -131,3 +131,55 @@ def test_teto_da_autoria_por_variavel(seeded_db, monkeypatch):
     monkeypatch.setenv("EDUBOT_AUTHORING_DAILY_BUDGET_USD", "1.0")
     decisions.record_decision(None, "authoring", model_id="claude-sonnet-4-6", mock=False, output_tokens=100_000)
     assert decisions.authoring_budget_exceeded() is True
+
+
+class _Rejected(Exception):
+    status_code = 400
+
+
+class _FakeClient:
+    """Cliente Anthropic falso que recusa tool_choice forçado, como Opus/Sonnet 5.5."""
+
+    def __init__(self):
+        self.calls = []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if (kwargs.get("tool_choice") or {}).get("type") == "tool":
+            raise _Rejected("tool_choice: type \"tool\" and \"any\" are not supported for this model.")
+        return type("R", (), {"content": [], "stop_reason": "tool_use", "model": kwargs["model"]})()
+
+
+def test_bedrock_recusa_tool_choice_forcado_repete_com_auto(monkeypatch):
+    fake = _FakeClient()
+    monkeypatch.setattr(llm, "PROVIDER", "bedrock")
+    monkeypatch.setattr(llm, "_client", fake)
+    monkeypatch.setattr(llm, "_NO_FORCED_TOOL_CHOICE", set())
+    kw = dict(tools=[TOOL], tool_choice={"type": "tool", "name": "registrar"},
+              model="us.anthropic.modelo-novo", breaker="authoring")
+
+    llm.messages_create("Sistema.", [{"role": "user", "content": "oi"}], **kw)
+    assert [c["tool_choice"]["type"] for c in fake.calls] == ["tool", "auto"]
+    assert "`registrar`" in fake.calls[1]["system"] and fake.calls[1]["system"].startswith("Sistema.")
+    assert not llm.circuit_open("authoring")
+
+    # Segunda chamada ao mesmo modelo já vai direto com "auto".
+    llm.messages_create("Sistema.", [{"role": "user", "content": "oi"}], **kw)
+    assert [c["tool_choice"]["type"] for c in fake.calls] == ["tool", "auto", "auto"]
+
+
+def test_bedrock_outro_erro_400_nao_e_mascarado(monkeypatch):
+    class _Client(_FakeClient):
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            raise _Rejected("max_tokens: too large")
+
+    fake = _Client()
+    monkeypatch.setattr(llm, "PROVIDER", "bedrock")
+    monkeypatch.setattr(llm, "_client", fake)
+    monkeypatch.setattr(llm, "_NO_FORCED_TOOL_CHOICE", set())
+    with pytest.raises(_Rejected):
+        llm.messages_create("s", [{"role": "user", "content": "oi"}], tools=[TOOL],
+                            tool_choice={"type": "tool", "name": "registrar"}, breaker="authoring")
+    assert len(fake.calls) == 1
