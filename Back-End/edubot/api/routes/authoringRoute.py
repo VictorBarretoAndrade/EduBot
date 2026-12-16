@@ -1,4 +1,5 @@
 import logging
+import os
 # Autoria de OVAs por IA (CONTRATO.md §4): o professor cria um rascunho a partir
 # do plano de aula, a IA gera esboço/seções/questões/mídias, o professor revisa e
 # publica. Tudo sob /authoring/*, só para tutor/admin.
@@ -16,14 +17,14 @@ from flask import Blueprint, g, jsonify, request
 from flask_cors import cross_origin
 from peewee import PeeweeException
 
-from edubot.agent import authoring
+from edubot.agent import authoring, llm
 from edubot.api.auth import is_staff, require_auth
 from edubot.api.http import get_lang, get_payload
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.subjects import Subjects
-from edubot.services import ova_schema
+from edubot.services import demo, ova_schema
 from edubot.services.ova_content import draft_to_dict, publish_draft
 
 app_authoring = Blueprint("authoring", __name__)
@@ -38,8 +39,21 @@ GEN_WINDOW_SECONDS = 60
 _gen_calls = defaultdict(deque)
 
 
+# Cota diária da DEMO pública com IA real (as contas da demo são anônimas: sem
+# isto, visitantes esgotariam o teto diário da autoria de todo mundo). Conta
+# chamadas de geração (cada OVA usa ~9: esboço, seções, questões, mídia,
+# tradução). Em memória: zera ao reiniciar o processo, o que é aceitável aqui.
+_demo_day = {"day": None, "total": 0, "by_author": defaultdict(int)}
+
+
+def _demo_limits():
+    return (int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY") or 30),
+            int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY") or 150))
+
+
 def reset_generation_limit():
     _gen_calls.clear()
+    _demo_day.update(day=None, total=0, by_author=defaultdict(int))
 
 
 class _ApiError(Exception):
@@ -88,6 +102,24 @@ def _check_rate_limit():
     if len(calls) >= GEN_LIMIT:
         raise _ApiError(429, "Muitas gerações em pouco tempo; aguarde um minuto.")
     calls.append(time.monotonic())
+    _check_demo_quota()
+
+
+def _check_demo_quota():
+    if not llm.is_real(breaker="authoring"):
+        return  # mock: sem custo
+    if not demo.is_demo_course(_own_course_id()):
+        return
+    today = datetime.date.today()
+    if _demo_day["day"] != today:
+        _demo_day.update(day=today, total=0, by_author=defaultdict(int))
+    per_author, per_day = _demo_limits()
+    author = g.student.student_id
+    if _demo_day["by_author"][author] >= per_author or _demo_day["total"] >= per_day:
+        raise _ApiError(429, "A demonstração atingiu o limite diário de gerações com IA. "
+                             "Tente de novo amanhã.")
+    _demo_day["by_author"][author] += 1
+    _demo_day["total"] += 1
 
 
 def _generate(fn, *args):

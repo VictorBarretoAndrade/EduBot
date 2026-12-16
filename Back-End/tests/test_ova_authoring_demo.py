@@ -64,3 +64,30 @@ def test_coordenador_da_demo_publica_ova_isolado_no_curso_dele(client, auth, mon
     assert all(o["ova_id"] != ova_id for o in _j(client.get(f"/ova/subject/{subject_id}")))
     # Professor do curso real também não vê (é de outro curso).
     assert client.get(f"/ova/{ova_id}/content", headers=auth(2)).status_code == 404
+
+
+def test_demo_com_ia_real_tem_cota_diaria_de_geracoes(client, auth, monkeypatch):
+    """Com provider real, a demo anônima tem cota diária por autor e global; em mock
+    (e para professores de cursos reais) não há cota."""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("EDUBOT_DEMO_SEM_LOGIN", "1")
+    monkeypatch.setenv("EDUBOT_CONTENT_SEARCH", "off")
+    monkeypatch.setenv("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY", "2")
+    authoringRoute.reset_generation_limit()
+    # Só a rota "acha" que a IA é real; o gerador segue em mock (sem rede).
+    monkeypatch.setattr(authoringRoute, "llm", SimpleNamespace(is_real=lambda breaker="default": True))
+
+    coord = _j(client.post("/auth/demo", json={}))
+    h = _h(coord["token"])
+    subjects = _j(client.get("/authoring/subjects", headers=h))
+    subjects = subjects.get("subjects", subjects) if isinstance(subjects, dict) else subjects
+    plan = {"title": "Cota da demo", "topics": ["A"], "rights_ack": True}
+    draft = _j(_post(client, h, "/authoring/drafts", {"subject_id": subjects[0]["subject_id"], "plan": plan}))
+    url = f"/authoring/drafts/{draft['draft_id']}/outline"
+    assert [_post(client, h, url).status_code for _ in range(3)] == [200, 200, 429]
+    assert "limite diário" in _j(_post(client, h, url))["error"]
+
+    # Em mock (sem custo) a cota não se aplica.
+    monkeypatch.setattr(authoringRoute, "llm", SimpleNamespace(is_real=lambda breaker="default": False))
+    assert _post(client, h, url).status_code == 200
