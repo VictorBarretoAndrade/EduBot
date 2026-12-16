@@ -182,6 +182,16 @@ export function quizLockFromError(err: unknown): QuizLock | null {
   return null;
 }
 
+// C8: o desafio recusa com 403 + {error:"challenge_locked"} (sem material liberado).
+export function isChallengeLockedError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 403) return false;
+  try {
+    return JSON.parse(err.body ?? "")?.error === "challenge_locked";
+  } catch {
+    return false;
+  }
+}
+
 // Fase 4 (A12): idioma atual (mesma chave do i18n.tsx). As rotas de CONTEÚDO
 // recebem ?lang= e o backend serve as traduções do banco com fallback PT —
 // o dicionário manual contentDict.ts foi aposentado.
@@ -407,7 +417,7 @@ export const ackIntervention = (interventionId: number) =>
 // message=null quando a IA não está disponível — o frontend usa o texto local.
 export const getCoachMessage = (lang: string) =>
   request<{ message: string | null; ai: boolean; model_id?: string }>(
-    `/edubot/coach-message?lang=${lang}`
+    `/edubot/coach-message?lang=${lang === "en" ? "en" : "pt"}`
   );
 
 // ---------------------------------------------------------------------------
@@ -454,7 +464,7 @@ export interface CreatedPersonalizedOVA {
 // (o aluno acabou de errar AQUELA competência), para a trilha ser sobre o que
 // ele estudou agora — sem ele, o agente escolhe a mais fraca do curso inteiro.
 export const createPersonalizedOVA = (competencyId?: number) =>
-  request<CreatedPersonalizedOVA>("/edubot/personalized-ova", {
+  request<CreatedPersonalizedOVA>(withLang("/edubot/personalized-ova"), {
     method: "POST",
     body: competencyId != null ? { competency_id: competencyId } : {}
   });

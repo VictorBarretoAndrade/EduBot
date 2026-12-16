@@ -285,7 +285,7 @@ def edubot_external_resources():
 @cross_origin()
 @require_auth
 def edubot_coach_message():
-    lang = request.args.get("lang", "pt")
+    lang = get_lang()   # C6: normalizado (pt|en), igual às demais rotas
     persona = request.args.get("persona")   # CP.4: estilo do personagem (opcional)
     if _ai_rate_limited(g.student.student_id):
         return _too_many_requests()
@@ -294,7 +294,7 @@ def edubot_coach_message():
     if llm.is_real() and budget_exceeded():
         return json.dumps({"message": None, "ai": False}), 200
     try:
-        profile = build_student_profile(g.student)
+        profile = build_student_profile(g.student, lang=lang)
     except PeeweeException as err:
         return json.dumps({"Error": f"{err}"}), 500
 

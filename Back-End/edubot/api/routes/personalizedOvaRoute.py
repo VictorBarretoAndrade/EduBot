@@ -90,7 +90,9 @@ def create_personalized_ova():
                                "Error": "Teto diário de IA atingido; tente amanhã."}), 429
     try:
         # 1. Perfil completo do aluno logado (mesma entrada do EduBot 4.3)
-        profile = build_student_profile(g.student)
+        # C6 — o idioma da tela vale também para o perfil (nomes de competência) e
+        # para a resposta; o mock grava PT e EN e a resposta escolhe por `lang`.
+        profile = build_student_profile(g.student, lang=get_lang())
 
         # Fase 4 — alvo explícito (opcional): o CTA de uma intervenção de reforço
         # manda a competência que o aluno acabou de errar, para a trilha ser
@@ -219,6 +221,9 @@ def get_personalized_ova(pova_id):
                     # bitmap em vez de recomeçar a barra do zero a cada visita.
                     "coverage_perc": rp.coverage_perc if rp else 0,
                     "coverage_bitmap": rp.coverage_bitmap if rp else None,
+                    # C7 — mesmo formato do /ova/<id>/resources: retomada do vídeo.
+                    "watched_seconds": rp.watched_seconds if rp else 0,
+                    "last_position_seconds": rp.last_position_seconds if rp else None,
                 })
             elif item.item_kind == "question" and item.question_id is not None:
                 question = Questions.get_or_none(Questions.question_id == item.question_id)
