@@ -86,6 +86,14 @@ def _now():
 
 
 def _is_admin():
+    """Coordenação geral (vê e publica em qualquer curso).
+
+    Auditoria 2026-12-16: o coordenador da DEMO (anônimo ou login Google) também é
+    role="admin", mas só do curso-sandbox dele; sem esta exclusão um visitante
+    listava/lia rascunhos de professores reais e publicava em cursos reais."""
+    data = getattr(g.student, "__data__", {}) or {}
+    if data.get("demo_kind") or data.get("demo_owner_id"):
+        return False
     return (getattr(g.student, "role", None) or "aluno") == "admin"
 
 
