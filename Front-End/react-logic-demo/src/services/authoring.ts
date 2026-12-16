@@ -191,6 +191,33 @@ export const createAuthoringDraft = (payload: {
     body: payload
   });
 
+// Vários módulos a partir de um material (ex.: o PDF do descritivo da matéria):
+// a IA propõe uma lista de aulas; o professor revisa e cria um rascunho por aula.
+export interface ModuleProposal {
+  title: string;
+  objective: string;
+  topics: string[];
+  capacities: string[];
+  /** Trecho do material que apoia este módulo (vira o source_text do rascunho). */
+  source_excerpt: string;
+}
+
+export const MAX_PLAN_MODULES = 12;
+
+export const planModulesFromMaterial = (payload: {
+  subject_id: number;
+  source_text: string;
+  rights_ack: true;
+  max_modules?: number;
+  instructions?: string;
+  course_id?: number | null;
+}) =>
+  request<{ modules: ModuleProposal[]; mock: boolean }>("/authoring/plan-modules", {
+    method: "POST",
+    body: payload,
+    timeoutMs: IA_TIMEOUT_MS
+  });
+
 export const getAuthoringDraft = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}`);
 
