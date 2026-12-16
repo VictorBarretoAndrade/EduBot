@@ -12,6 +12,7 @@ from peewee import Case, JOIN, PeeweeException, fn
 import json
 
 from edubot.data.models.students import Students
+from edubot.data.models.base import db
 from edubot.data.models.ova_progress import OVAProgress
 from edubot.data.models.attempts import Attempts
 from edubot.data.models.alerts import Alerts
@@ -233,10 +234,13 @@ def tutor_reset_password():
         alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
         temp = "".join(secrets.choice(alphabet) for _ in range(8))
         student = alert.student_id
-        student.student_password = hash_password(temp)
-        student.save()
-        alert.read = True
-        alert.save()
+        # B7: senha nova + alerta tratado gravam juntos (senão o pedido ficaria
+        # aberto com a senha já trocada).
+        with db.atomic():
+            student.student_password = hash_password(temp)
+            student.save()
+            alert.read = True
+            alert.save()
         return json.dumps({"ok": True, "aluno": student.student_name, "ra": student.ra,
                            "senha_temporaria": temp}), 200
     except PeeweeException as err:
@@ -437,11 +441,13 @@ def tutor_queue_approve():
         if alert is None:
             # 404 também se já foi tratado (idempotência: aprova UMA vez).
             return json.dumps({"Error": "Item da fila não encontrado ou já tratado"}), 404
-        done = _execute_proposed_action(alert)
-        alert.status = "aprovado"
-        alert.read = True
-        alert.save()
-        _set_decision_outcome(alert.decision_id, "aceita")
+        # B7: ação proposta + status do item + outcome da decisão: tudo ou nada.
+        with db.atomic():
+            done = _execute_proposed_action(alert)
+            alert.status = "aprovado"
+            alert.read = True
+            alert.save()
+            _set_decision_outcome(alert.decision_id, "aceita")
         return json.dumps({"ok": True, "alert_id": alert.alert_id, "executado": done}), 200
     except PeeweeException as err:
         return json.dumps({"Error": f"{err}"}), 500
@@ -457,10 +463,11 @@ def tutor_queue_reject():
         alert = _queue_alert(get_payload().get("alert_id"))
         if alert is None:
             return json.dumps({"Error": "Item da fila não encontrado ou já tratado"}), 404
-        alert.status = "rejeitado"
-        alert.read = True
-        alert.save()
-        _set_decision_outcome(alert.decision_id, "dispensada")
+        with db.atomic():
+            alert.status = "rejeitado"
+            alert.read = True
+            alert.save()
+            _set_decision_outcome(alert.decision_id, "dispensada")
         return json.dumps({"ok": True, "alert_id": alert.alert_id}), 200
     except PeeweeException as err:
         return json.dumps({"Error": f"{err}"}), 500

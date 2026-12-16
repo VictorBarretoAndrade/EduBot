@@ -15,6 +15,12 @@ from edubot.api.auth import get_current_student, require_auth
 from edubot.api.http import get_lang
 from edubot.services.ova_content import get_content, ova_visible_to, visible_in_course
 
+
+def visible_in_course_alias(o, course_id):
+    """visible_in_course para a tabela com alias `o`: globais ou do próprio curso."""
+    return o.course_id.is_null() | (o.course_id == course_id)
+
+
 # Create a route blueprint as a reusable component
 app_ova = Blueprint("ova", __name__)
 
@@ -22,16 +28,24 @@ app_ova = Blueprint("ova", __name__)
 @app_ova.route("/ova/course/<int:course_id>", methods=["GET"])
 # Enable cross-origin requests from other domains
 @cross_origin()
+# Exige token: nenhum código do front/integrações usa a rota sem login, e ela
+# listava OVAs (inclusive de cursos de demo) a qualquer anônimo.
+@require_auth
 def show_course_OVAs(course_id):
     if request.method == "GET":
         try:
+            # Só o próprio curso (admin sem curso = coordenação geral vê qualquer um).
+            own = g.student.__data__.get("course_id")
+            is_admin = g.student.__data__.get("role") == "admin" or bool(g.student.__data__.get("is_admin"))
+            if course_id != own and not (is_admin and own is None):
+                return json.dumps({"Error": "Acesso restrito"}), 403
             # Create aliases for less verbose queries
             of = Offerings.alias()
             s = Subjects.alias()
             o = OVAs.alias()
             
             # Query all OVAs for the specified course, joining the tables by their IDs and filtering by course ID
-            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where(of.course_id == course_id).order_by(
+            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where((of.course_id == course_id) & visible_in_course_alias(o, course_id)).order_by(
                 s.subject_id, fn.COALESCE(o.position, o.ova_id), o.ova_id)
             
             # Initialize a defaultdict to handle missing keys automatically

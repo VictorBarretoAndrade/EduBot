@@ -15,7 +15,7 @@ from edubot.data.models.courses import Courses
 # Fase 4d (A5): verificação por hash PBKDF2 + upgrade-on-login do seed legado
 # A.3: rate-limit contra força bruta (RA enumerável, senha do seed = RA)
 from edubot.api.auth import (generate_token, hash_password, is_hashed,
-                             login_throttled, verify_password)
+                             login_throttled, record_login_failure, verify_password)
 
 # Create a route blueprint as a reusable component
 app_login = Blueprint('login', __name__)
@@ -52,6 +52,7 @@ def login():
             # vez e imediatamente reescritas como hash (upgrade-on-login).
             password = login_data.get("password") or ""
             if not student or not verify_password(password, student.student_password):
+                record_login_failure(request.remote_addr or "?")
                 return "Wrong RA or Password", 401
 
             if not is_hashed(student.student_password):
@@ -67,23 +68,29 @@ def login():
                 pass
             
             # Retrieve the student's course
-            course = Courses.select().where(Courses.course_id == student.course_id).first()
+            course = Courses.select().where(Courses.course_id == student.course_id_id).first()
             
             ids = {
-                "course_id": course.course_id,
+                # Admin sem curso: course é None -> course_id None (sem 500).
+                "course_id": course.course_id if course is not None else None,
                 "student_id": student.student_id
             }
-            
+
             # MELHORIA (4.2): a signed session token is now returned along with the
             # IDs. The frontend stores it and sends "Authorization: Bearer <token>"
             # on subsequent requests, so protected routes know who is logged in.
-            return json.dumps({
+            body = {
                 "Message": "Logged successfully!",
                 "ids": ids,
                 "is_admin": student.is_admin,
                 "role": getattr(student, "role", "aluno") or "aluno",
                 "token": generate_token(student.student_id)
-            }), 200
+            }
+            # Campo opcional: só aparece para contas de demo (como no demoRoute).
+            demo_kind = getattr(student, "demo_kind", None)
+            if demo_kind:
+                body["demo"] = demo_kind
+            return json.dumps(body), 200
         # Handle errors and return the error description
         except PeeweeException as err:
             return json.dumps({"Error": f"{err}"}), 500
@@ -114,6 +121,7 @@ def forgot_password():
             return json.dumps({"Error": "Informe seu RA ou usuário."}), 400
         if login_throttled(f"forgot:{ra}", request.remote_addr or "?"):
             return json.dumps({"Error": "Muitas tentativas. Tente novamente em instantes."}), 429, {"Retry-After": "60"}
+        record_login_failure(request.remote_addr or "?")
 
         student = (Students
                    .select()

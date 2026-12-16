@@ -19,6 +19,7 @@ from edubot.api.auth import require_auth
 from edubot.api.http import get_lang, get_payload
 from edubot.services import gamification as G
 from edubot.services.consents import set_consent
+from edubot.data.models.base import db
 
 app_gamification = Blueprint("gamification", __name__)
 
@@ -70,7 +71,10 @@ def gamification_participate():
     """Entra no ranking (opt-in): grava apelido + consentimento. Também usado para
     trocar o apelido. Apelido é obrigatório para participar."""
     try:
-        nickname = (get_payload().get("nickname") or "").strip()[:40]
+        nickname = get_payload().get("nickname") or ""
+        if not isinstance(nickname, str):
+            return json.dumps({"error": "Apelido inválido."}), 400
+        nickname = nickname.strip()[:40]
         if len(nickname) < 2:
             return json.dumps({"error": "Escolha um apelido (mín. 2 caracteres)."}), 400
         student = g.student
@@ -87,9 +91,11 @@ def gamification_participate():
                  .exists())
         if taken:
             return json.dumps({"error": "Este apelido já está em uso na sua turma."}), 409
-        student.nickname = nickname
-        student.save()
-        set_consent(student, "ranking_turma", True)
+        # B7: apelido + consentimento gravam juntos (ou nenhum).
+        with db.atomic():
+            student.nickname = nickname
+            student.save()
+            set_consent(student, "ranking_turma", True)
         return json.dumps({"ok": True, "nickname": nickname,
                            "participando": True}), 200
     except PeeweeException as err:

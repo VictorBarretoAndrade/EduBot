@@ -27,7 +27,17 @@ from flask import request, g
 
 from edubot.data.models.students import Students
 
-SECRET = os.environ.get("EDUBOT_SECRET", "dev-secret-change-me")
+_DEFAULT_SECRET = "dev-secret-change-me"
+SECRET = os.environ.get("EDUBOT_SECRET", _DEFAULT_SECRET)
+
+# S7: não quebra a inicialização, mas avisa no log sempre que o segredo é o padrão
+# público (o default de EDUBOT_DEBUG é "1", então condicionar ao debug calaria o
+# aviso justamente numa produção que esqueceu as duas variáveis).
+if SECRET == _DEFAULT_SECRET:
+    import logging as _logging
+    _logging.getLogger("edubot.auth").warning(
+        "ATENÇÃO: EDUBOT_SECRET ausente ou igual ao valor padrão público. "
+        "Qualquer pessoa pode forjar tokens de login. Defina EDUBOT_SECRET em produção.")
 TOKEN_TTL_SECONDS = 7 * 24 * 3600  # 7 days
 
 # ---------------------------------------------------------------------------
@@ -59,7 +69,9 @@ def verify_password(password, stored):
         return False
     if not is_hashed(stored):
         # Legado (seed): comparação direta; o chamador deve fazer o upgrade.
-        return hmac.compare_digest(password, stored)
+        # .encode: compare_digest com str só aceita ASCII (TypeError em acentos).
+        return hmac.compare_digest(str(password).encode("utf-8"),
+                                   str(stored).encode("utf-8"))
     try:
         _, iterations, salt, expected = stored.split("$", 3)
         digest = hashlib.pbkdf2_hmac(
@@ -161,20 +173,63 @@ from collections import defaultdict, deque
 LOGIN_MAX_ATTEMPTS = int(os.environ.get("EDUBOT_LOGIN_MAX_ATTEMPTS", "5"))
 LOGIN_WINDOW_SECONDS = int(os.environ.get("EDUBOT_LOGIN_WINDOW_SECONDS", "60"))
 _login_hits = defaultdict(deque)
+# S9: limite de FALHAS por IP somando todos os RAs (impede varrer RAs de um
+# mesmo IP) e teto de chaves no dicionário. Só falhas contam: uma turma inteira
+# atrás do mesmo NAT logando com a senha certa não é barrada (revisão Opus).
+# Na nuvem, EDUBOT_PROXY_HOPS=1 é obrigatório, senão todos chegam com o IP do proxy.
+LOGIN_IP_MAX_ATTEMPTS = int(os.environ.get("EDUBOT_LOGIN_IP_MAX_ATTEMPTS", "30"))
+LOGIN_MAX_KEYS = 10_000
+
+
+def prune_hits(store, window, now, max_keys):
+    """Remove chaves vazias/expiradas de `store` (dict de deques de timestamps).
+    Se ainda passar de `max_keys`, descarta as chaves com atividade mais antiga."""
+    for key in list(store.keys()):
+        hits = store[key]
+        while hits and now - hits[0] > window:
+            hits.popleft()
+        if not hits:
+            del store[key]
+    excess = len(store) - max_keys
+    if excess > 0:
+        oldest = sorted(store.keys(), key=lambda k: store[k][-1])[:excess]
+        for key in oldest:
+            del store[key]
 
 
 def login_throttled(ra, ip, max_attempts=None):
     """True se (ra, ip) já excedeu o limite (padrão LOGIN_MAX_ATTEMPTS) na
-    janela. Registra a tentativa atual quando ainda dentro do limite."""
+    janela, ou se o IP excedeu LOGIN_IP_MAX_ATTEMPTS somando todos os RAs.
+    Registra a tentativa atual quando ainda dentro dos limites."""
     key = f"{ra}|{ip}"
+    ip_key = f"@ip|{ip}"
     now = _time.time()
+    if len(_login_hits) > LOGIN_MAX_KEYS:
+        prune_hits(_login_hits, LOGIN_WINDOW_SECONDS, now, LOGIN_MAX_KEYS)
+    ip_hits = _login_hits[ip_key]
+    while ip_hits and now - ip_hits[0] > LOGIN_WINDOW_SECONDS:
+        ip_hits.popleft()
     hits = _login_hits[key]
     while hits and now - hits[0] > LOGIN_WINDOW_SECONDS:
         hits.popleft()
-    if len(hits) >= (max_attempts or LOGIN_MAX_ATTEMPTS):
+    # O teto por IP só vale para chamadas com o limite padrão (login/esqueci a
+    # senha); quem passa max_attempts próprio (demoRoute) mantém seu limite.
+    # O balde do IP só recebe falhas (record_login_failure).
+    ip_over = max_attempts is None and len(ip_hits) >= LOGIN_IP_MAX_ATTEMPTS
+    if not ip_hits:
+        del _login_hits[ip_key]
+    if len(hits) >= (max_attempts or LOGIN_MAX_ATTEMPTS) or ip_over:
+        if not hits:
+            del _login_hits[key]
         return True
     hits.append(now)
     return False
+
+
+def record_login_failure(ip):
+    """Conta uma falha (senha errada, RA inexistente, pedido de 'esqueci a senha')
+    no balde do IP usado por login_throttled."""
+    _login_hits[f"@ip|{ip}"].append(_time.time())
 
 
 def reset_login_throttle():

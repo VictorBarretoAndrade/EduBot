@@ -226,7 +226,11 @@ def catalog_questions():
         include_answer = request.args.get("include_answer", "0").lower() in ("1", "true", "yes")
         if include_answer:
             fields.append(Questions.answer)
-        query = Questions.select(*fields)
+        # API de parceiros: só questões de OVAs globais (course_id nulo); as de OVAs
+        # de um curso/demo não saem (nem com gabarito).
+        query = (Questions.select(*fields)
+                 .join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+                 .where(OVAs.course_id.is_null()))
         ova_id = _int_arg("ova_id")
         if ova_id is not None:
             query = query.where(Questions.ova_id == ova_id)

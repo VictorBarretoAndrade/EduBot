@@ -19,6 +19,8 @@ from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 import datetime
+import time
+from collections import defaultdict, deque
 
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.questions import Questions
@@ -34,15 +36,58 @@ from edubot.i18n import tr
 from edubot.services.student_context import build_student_profile
 # A.6: _alternatives_list agora vem da fonte única (era duplicada com questionRoute).
 from edubot.services.quiz import alternatives_list as _alternatives_list
-from edubot.agent import run_personalized_ova_agent
+from edubot.agent import run_personalized_ova_agent, llm
+from edubot.services.consents import has_consent
+from edubot.services.decisions import budget_exceeded
 
 app_personalized_ova = Blueprint("personalized_ova", __name__)
+
+# Rate limit simples em memória, por usuário (mesma ideia do _check_rate_limit da
+# autoria). Chaves sem chamadas recentes são descartadas a cada checagem.
+PERSONALIZED_LIMIT = 20
+PERSONALIZED_WINDOW_SECONDS = 60
+_personalized_calls = defaultdict(deque)
+
+
+def reset_personalized_rate_limit():
+    _personalized_calls.clear()
+
+
+def _rate_limited(student_id):
+    """True se o usuário estourou o limite na janela (a chamada barrada não conta)."""
+    now = time.monotonic()
+    cutoff = now - PERSONALIZED_WINDOW_SECONDS
+    for key in [k for k, dq in list(_personalized_calls.items()) if not dq or dq[-1] < cutoff]:
+        del _personalized_calls[key]
+    calls = _personalized_calls[student_id]
+    while calls and calls[0] < cutoff:
+        calls.popleft()
+    if len(calls) >= PERSONALIZED_LIMIT:
+        return True
+    calls.append(now)
+    return False
+
+
+def _too_many_requests():
+    return (json.dumps({"Error": "Muitas requisições em pouco tempo; aguarde um minuto."}),
+            429, {"Retry-After": str(PERSONALIZED_WINDOW_SECONDS)})
 
 
 @app_personalized_ova.route("/edubot/personalized-ova", methods=["POST"])
 @cross_origin()
 @require_auth
 def create_personalized_ova():
+    if _rate_limited(g.student.student_id):
+        return _too_many_requests()
+    # Com LLM real, o agente lê o perfil do aluno: exige consentimento
+    # `ia_sobre_dados` e respeita o teto diário (o mock não tem custo nem envia
+    # dado a terceiros, então segue livre).
+    if llm.is_real():
+        if not has_consent(g.student, "ia_sobre_dados"):
+            return json.dumps({"error": "consent_required", "purpose": "ia_sobre_dados"}), 403
+        if budget_exceeded():
+            return json.dumps({"error": "budget_exceeded",
+                               "Error": "Teto diário de IA atingido; tente amanhã."}), 429
     try:
         # 1. Perfil completo do aluno logado (mesma entrada do EduBot 4.3)
         profile = build_student_profile(g.student)

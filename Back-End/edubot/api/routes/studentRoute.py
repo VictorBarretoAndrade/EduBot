@@ -42,7 +42,10 @@ def student_me():
 @cross_origin()
 @require_auth
 def set_persona():
-    persona = (get_payload().get("persona") or "").strip().lower()
+    persona = get_payload().get("persona") or ""
+    if not isinstance(persona, str):
+        return json.dumps({"error": "invalid_persona"}), 400
+    persona = persona.strip().lower()
     if persona not in VALID_PERSONAS:
         return json.dumps({"error": "invalid_persona"}), 400
     try:

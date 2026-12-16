@@ -15,6 +15,8 @@ from edubot.api.http import get_payload
 from peewee import PeeweeException
 import json
 import datetime
+import time
+from collections import defaultdict, deque
 
 from edubot.data.models.interventions import Interventions
 from edubot.data.models.ovas import OVAs
@@ -24,15 +26,49 @@ from edubot.api.auth import require_auth
 from edubot.api.http import get_lang
 from edubot.i18n import tr
 from edubot.services.student_context import build_student_profile
-from edubot.services.decisions import record_decision
+from edubot.services.decisions import record_decision, budget_exceeded
+from edubot.services.ova_content import ova_visible_to
 from edubot.services.events import emit as emit_event
 from edubot.services.consents import has_consent
 from edubot.agent import get_recommendation
-from edubot.agent.tutor import tutor_reply
+from edubot.agent import llm
+from edubot.agent.tutor import tutor_reply, MAX_CONTEXT_CHARS
 from edubot.agent.external_sources import search_external
 from edubot.agent.coach import coach_message
 
 app_edubot = Blueprint("edubot", __name__)
+
+# Rate limit simples em memória, por usuário, para os endpoints que podem chamar a
+# LLM (tutor-chat e coach-message compartilham o mesmo balde). Mesma ideia do
+# _check_rate_limit da autoria; chaves sem chamadas recentes são descartadas.
+AI_LIMIT = 20
+AI_WINDOW_SECONDS = 60
+_ai_calls = defaultdict(deque)
+
+
+def reset_ai_rate_limit():
+    _ai_calls.clear()
+
+
+def _ai_rate_limited(student_id):
+    """True se o usuário estourou AI_LIMIT chamadas na janela (a chamada não conta)."""
+    now = time.monotonic()
+    cutoff = now - AI_WINDOW_SECONDS
+    # limpeza: descarta usuários cuja última chamada já saiu da janela
+    for key in [k for k, dq in list(_ai_calls.items()) if not dq or dq[-1] < cutoff]:
+        del _ai_calls[key]
+    calls = _ai_calls[student_id]
+    while calls and calls[0] < cutoff:
+        calls.popleft()
+    if len(calls) >= AI_LIMIT:
+        return True
+    calls.append(now)
+    return False
+
+
+def _too_many_requests():
+    return (json.dumps({"Error": "Muitas requisições em pouco tempo; aguarde um minuto."}),
+            429, {"Retry-After": str(AI_WINDOW_SECONDS)})
 
 
 @app_edubot.route("/edubot/recommendation", methods=["GET"])
@@ -133,9 +169,14 @@ def edubot_tutor_chat():
         return json.dumps({"Error": "Invalid payload"}), 400
 
     ova_id = data.get("ova_id")
-    ova = OVAs.get_or_none(OVAs.ova_id == ova_id) if ova_id is not None else None
+    if isinstance(ova_id, bool) or not isinstance(ova_id, int):
+        return json.dumps({"Error": "Unknown ova_id"}), 400
+    ova = OVAs.get_or_none(OVAs.ova_id == ova_id)
     if ova is None:
         return json.dumps({"Error": "Unknown ova_id"}), 400
+    # OVA fora do escopo do aluno (outro curso/demo): 404, sem revelar existência.
+    if not ova_visible_to(g.student, ova):
+        return json.dumps({"Error": "OVA não encontrado"}), 404
 
     # Aceita apenas papéis válidos e mensagens não vazias (sanitização básica).
     # Tetos de tamanho: o front aceitava 24 mil caracteres numa pergunta, e com a
@@ -156,13 +197,29 @@ def edubot_tutor_chat():
     if not messages or messages[-1]["role"] != "user":
         return json.dumps({"Error": "A última mensagem deve ser do aluno (user)."}), 400
 
+    # `context` vai à LLM: só texto, com teto (o mesmo do tutor).
+    context = data.get("context")
+    if context is None:
+        context = ""
+    if not isinstance(context, str):
+        return json.dumps({"Error": "context deve ser texto"}), 400
+    context = context[:MAX_CONTEXT_CHARS]
+
+    if _ai_rate_limited(g.student.student_id):
+        return _too_many_requests()
+    # Com LLM real, só com consentimento `ia_sobre_dados` e dentro do teto diário;
+    # fora disso o tutor responde pelo caminho sem LLM (mesmo do mock), como o
+    # resto da plataforma degrada, em vez de quebrar o chat com 403/429.
+    allow_llm = (not llm.is_real()) or (has_consent(g.student, "ia_sobre_dados") and not budget_exceeded())
+
     lang = get_lang()
     result = tutor_reply(
         titulo=tr(ova.ova_name, ova.ova_name_en, lang),
-        context=data.get("context") or "",
+        context=context,
         messages=messages,
         lang=lang,
         persona=data.get("persona"),   # CP.4: estilo do personagem (tom, não regras)
+        allow_llm=allow_llm,
     )
 
     # D.1 — `asked_tutor` é o sinal diagnóstico mais rico (é o que torna a
@@ -230,6 +287,12 @@ def edubot_external_resources():
 def edubot_coach_message():
     lang = request.args.get("lang", "pt")
     persona = request.args.get("persona")   # CP.4: estilo do personagem (opcional)
+    if _ai_rate_limited(g.student.student_id):
+        return _too_many_requests()
+    # Teto diário estourado: degrada para o texto local (message=null), como
+    # quando a IA não está disponível.
+    if llm.is_real() and budget_exceeded():
+        return json.dumps({"message": None, "ai": False}), 200
     try:
         profile = build_student_profile(g.student)
     except PeeweeException as err:

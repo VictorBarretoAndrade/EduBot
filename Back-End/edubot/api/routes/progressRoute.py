@@ -31,8 +31,31 @@ from edubot.services.proactivity import trigger_evaluation
 from edubot.services.events import emit as emit_event
 from edubot.services.media import merge_bitmap, COVERAGE_COMPLETED_PERC
 from edubot.services.reinforcement import suggest_for_ova
+from edubot.services.ova_content import ova_visible_to
+from edubot.data.models.base import db
+import math
 
 app_progress = Blueprint("progress", __name__)
+
+# Tetos plausíveis por sincronização (o front manda um delta a cada ~15 s).
+MAX_SECONDS_DELTA = 600
+MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE = 0.25, 4.0
+
+
+def _bad_request(msg):
+    return json.dumps({"Error": msg}), 400
+
+
+def _scoped_ova(ova_id):
+    """Devolve (ova, resposta_de_erro). Inexistente -> 400 (contrato histórico);
+    existente mas fora do escopo do usuário (outro curso/demo) -> 404."""
+    ova = OVAs.get_or_none(OVAs.ova_id == ova_id) if (
+        isinstance(ova_id, int) and not isinstance(ova_id, bool)) else None
+    if ova is None:
+        return None, (json.dumps({"Error": "Unknown ova_id"}), 400)
+    if not ova_visible_to(g.student, ova):
+        return None, (json.dumps({"Error": "OVA não encontrado"}), 404)
+    return ova, None
 
 
 # Lists every resource of an OVA along with the logged student's progress.
@@ -42,6 +65,9 @@ app_progress = Blueprint("progress", __name__)
 @require_auth
 def ova_resources(ova_id):
     try:
+        # Fora do escopo do aluno (outro curso/demo) -> 404, sem revelar existência.
+        if not ova_visible_to(g.student, OVAs.get_or_none(OVAs.ova_id == ova_id)):
+            return json.dumps({"Error": "OVA não encontrado"}), 404
         lang = get_lang()
         resource_list = []
         for resource in Resources.select().where(Resources.ova_id == ova_id):
@@ -89,9 +115,11 @@ def ova_resources(ova_id):
 def save_ova_progress():
     try:
         data = get_payload()
-        ova = OVAs.get_or_none(OVAs.ova_id == data["ova_id"])
-        if ova is None:
-            return json.dumps({"Error": "Unknown ova_id"}), 400
+        if "ova_id" not in data:
+            return _bad_request("Campo 'ova_id' é obrigatório")
+        ova, err_resp = _scoped_ova(data["ova_id"])
+        if err_resp:
+            return err_resp
 
         progress = OVAProgress.get_or_none(
             (OVAProgress.student_id == g.student) & (OVAProgress.ova_id == ova))
@@ -99,10 +127,13 @@ def save_ova_progress():
         # delta é o caminho novo; read_time absoluto é o legado
         try:
             seconds_delta = data.get("seconds_delta")
-            seconds_delta = max(0, int(seconds_delta)) if seconds_delta is not None else None
+            # Teto por sincronização: corta em vez de recusar. Depois de uma queda de
+            # rede o front reenvia o delta acumulado; recusar travaria o progresso
+            # (e o perc_scrolled que destrava o quiz) pelo resto da sessão.
+            seconds_delta = min(MAX_SECONDS_DELTA, max(0, int(seconds_delta))) if seconds_delta is not None else None
             read_time_abs = int(data.get("read_time", 0) or 0)
             perc_scrolled = min(100, int(data.get("perc_scrolled", 0) or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return json.dumps({"Error": "Campos numéricos inválidos"}), 400
         completed = bool(data.get("completed", False))
 
@@ -193,9 +224,15 @@ def save_ova_progress():
 def save_resource_progress():
     try:
         data = get_payload()
+        if "resource_id" not in data:
+            return _bad_request("Campo 'resource_id' é obrigatório")
         resource = Resources.get_or_none(Resources.resource_id == data["resource_id"])
         if resource is None:
             return json.dumps({"Error": "Unknown resource_id"}), 400
+        # Recurso de OVA fora do escopo do aluno (outro curso/demo) -> 404.
+        if not ova_visible_to(
+                g.student, OVAs.get_or_none(OVAs.ova_id == resource.__data__["ova_id"])):
+            return json.dumps({"Error": "Recurso não encontrado"}), 404
 
         rp = ResourceProgress.get_or_none(
             (ResourceProgress.student_id == g.student) &
@@ -203,12 +240,16 @@ def save_resource_progress():
         try:
             perc = min(100, int(data.get("perc_consumed", 0) or 0))
             seconds = int(data.get("seconds_consumed", 0) or 0)
-            watched_delta = max(0, int(data.get("watched_seconds_delta", 0) or 0))
+            watched_delta = min(MAX_SECONDS_DELTA, max(0, int(data.get("watched_seconds_delta", 0) or 0)))
             last_position = data.get("last_position_s")
             last_position = max(0, int(last_position)) if last_position is not None else None
             playback_rate = data.get("playback_rate")
             playback_rate = float(playback_rate) if playback_rate is not None else None
-        except (TypeError, ValueError):
+            if playback_rate is not None and not (
+                    math.isfinite(playback_rate)
+                    and MIN_PLAYBACK_RATE <= playback_rate <= MAX_PLAYBACK_RATE):
+                return _bad_request("playback_rate deve ser um número entre 0.25 e 4.0")
+        except (TypeError, ValueError, OverflowError):
             return json.dumps({"Error": "Campos numéricos inválidos"}), 400
         completed = bool(data.get("completed", False))
 
@@ -281,9 +322,9 @@ MAX_SECTIONS_PER_BATCH = 60
 def save_ova_section_progress():
     try:
         data = get_payload()
-        ova = OVAs.get_or_none(OVAs.ova_id == data.get("ova_id"))
-        if ova is None:
-            return json.dumps({"Error": "Unknown ova_id"}), 400
+        ova, err_resp = _scoped_ova(data.get("ova_id"))
+        if err_resp:
+            return err_resp
 
         sections = data.get("sections")
         if not isinstance(sections, list):
@@ -291,49 +332,53 @@ def save_ova_section_progress():
 
         now = datetime.datetime.now()
         saved = 0
-        for item in sections[:MAX_SECTIONS_PER_BATCH]:
-            if not isinstance(item, dict):
-                continue
-            section_id = str(item.get("section_id") or "").strip()[:120]
-            if not section_id:
-                continue
-            try:
-                seconds_delta = max(0, int(item.get("seconds_delta", 0) or 0))
-                visits_delta = max(0, int(item.get("visits_delta", 0) or 0))
-                section_index = int(item.get("section_index", 0) or 0)
-                scroll_perc = min(100, max(0, int(item.get("max_scroll_perc", 0) or 0)))
-            except (TypeError, ValueError):
-                continue  # item ruim não derruba o lote (mesma política de /events)
+        # B7: o lote inteiro grava junto ou nada (várias linhas em ova_section_progress).
+        with db.atomic():
+            for item in sections[:MAX_SECTIONS_PER_BATCH]:
+                if not isinstance(item, dict):
+                    continue
+                section_id = str(item.get("section_id") or "").strip()[:120]
+                if not section_id:
+                    continue
+                try:
+                    seconds_delta = min(MAX_SECONDS_DELTA,
+                                        max(0, int(item.get("seconds_delta", 0) or 0)))
+                    visits_delta = max(0, int(item.get("visits_delta", 0) or 0))
+                    section_index = int(item.get("section_index", 0) or 0)
+                    scroll_perc = min(100, max(0, int(item.get("max_scroll_perc", 0) or 0)))
+                except (TypeError, ValueError, OverflowError):
+                    continue  # item ruim não derruba o lote (mesma política de /events)
 
-            row = OVASectionProgress.get_or_none(
-                (OVASectionProgress.student_id == g.student) &
-                (OVASectionProgress.ova_id == ova) &
-                (OVASectionProgress.section_id == section_id))
-            if row is None:
-                OVASectionProgress.create(
-                    student_id=g.student, ova_id=ova, section_id=section_id,
-                    section_index=section_index, active_seconds=seconds_delta,
-                    max_scroll_perc=scroll_perc, visits=visits_delta,
-                    last_access=now)
-            else:
-                # Acumulação NO BANCO (COALESCE + delta): duas abas do mesmo OVA
-                # somam em vez de se sobrescrever — igual ao read_time (A.6).
-                (OVASectionProgress
-                 .update({
-                     OVASectionProgress.active_seconds:
-                         fn.COALESCE(OVASectionProgress.active_seconds, 0) + seconds_delta,
-                     OVASectionProgress.visits:
-                         fn.COALESCE(OVASectionProgress.visits, 0) + visits_delta,
-                     OVASectionProgress.max_scroll_perc:
-                         max(row.max_scroll_perc or 0, scroll_perc),
-                     OVASectionProgress.section_index: section_index,
-                     OVASectionProgress.last_access: now,
-                 })
-                 .where((OVASectionProgress.student_id == g.student) &
-                        (OVASectionProgress.ova_id == ova) &
-                        (OVASectionProgress.section_id == section_id))
-                 .execute())
-            saved += 1
+                row = OVASectionProgress.get_or_none(
+                    (OVASectionProgress.student_id == g.student) &
+                    (OVASectionProgress.ova_id == ova) &
+                    (OVASectionProgress.section_id == section_id))
+                if row is None:
+                    OVASectionProgress.create(
+                        student_id=g.student, ova_id=ova, section_id=section_id,
+                        section_index=section_index, active_seconds=seconds_delta,
+                        max_scroll_perc=scroll_perc, visits=visits_delta,
+                        last_access=now)
+                else:
+                    # Acumulação NO BANCO (COALESCE + delta): duas abas do mesmo OVA
+                    # somam em vez de se sobrescrever — igual ao read_time (A.6).
+                    (OVASectionProgress
+                     .update({
+                         OVASectionProgress.active_seconds:
+                             fn.COALESCE(OVASectionProgress.active_seconds, 0) + seconds_delta,
+                         OVASectionProgress.visits:
+                             fn.COALESCE(OVASectionProgress.visits, 0) + visits_delta,
+                         OVASectionProgress.max_scroll_perc:
+                             max(row.max_scroll_perc or 0, scroll_perc),
+                         OVASectionProgress.section_index: section_index,
+                         OVASectionProgress.last_access: now,
+                     })
+                     .where((OVASectionProgress.student_id == g.student) &
+                            (OVASectionProgress.ova_id == ova) &
+                            (OVASectionProgress.section_id == section_id))
+                     .execute())
+                saved += 1
+
 
         return json.dumps({"saved": saved}), 200
     except PeeweeException as err:

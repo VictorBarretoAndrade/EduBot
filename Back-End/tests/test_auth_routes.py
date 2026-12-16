@@ -6,8 +6,12 @@ def test_question_all_requires_auth(client):
     assert client.get("/question/all").status_code == 401
 
 
-def test_question_all_ok_with_token(client, auth):
-    r = client.get("/question/all", headers=auth(1))
+def test_question_all_forbidden_for_aluno(client, auth):
+    assert client.get("/question/all", headers=auth(1)).status_code == 403
+
+
+def test_question_all_ok_for_tutor(client, auth):
+    r = client.get("/question/all", headers=auth(9))
     assert r.status_code == 200
     assert isinstance(json.loads(r.data.decode()), list)
 

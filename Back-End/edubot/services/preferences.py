@@ -39,7 +39,10 @@ def _consumption_by_type(student_id, profile):
     if profile is None:
         from edubot.data.models.students import Students
         from edubot.services.student_context import build_student_profile
-        profile = build_student_profile(Students.get_by_id(student_id))
+        student = Students.get_or_none(Students.student_id == student_id)
+        if student is None:
+            return {}   # aluno inexistente: sem sinal (degradação segura)
+        profile = build_student_profile(student)
     return (profile.get("recursos", {}) or {}).get("por_tipo", {}) or {}
 
 

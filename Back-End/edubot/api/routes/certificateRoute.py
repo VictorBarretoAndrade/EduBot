@@ -24,6 +24,7 @@ from edubot.data.models.resources import Resources
 from edubot.i18n import tr
 from edubot.services.certificates import MAX_BYTES, evaluate_certificate
 from edubot.services.events import emit as emit_event
+from edubot.services.ova_content import ova_visible_to
 
 app_certificate = Blueprint("certificate", __name__)
 
@@ -90,6 +91,11 @@ def submit_certificate(resource_id):
     lang = get_lang()
     resource = Resources.get_or_none(Resources.resource_id == resource_id)
     if resource is None or resource.resource_type != EXTERNAL_COURSE:
+        return json.dumps({"Error": "Recurso não aceita certificado."}), 404
+    # Recurso de OVA fora do escopo do aluno (outro curso/demo): mesmo 404, para
+    # não revelar a existência.
+    ova = OVAs.get_or_none(OVAs.ova_id == resource.__data__["ova_id"])
+    if not ova_visible_to(g.student, ova):
         return json.dumps({"Error": "Recurso não aceita certificado."}), 404
     upload = request.files.get("file")
     if upload is None:

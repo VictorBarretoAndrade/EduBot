@@ -2,7 +2,7 @@
 from flask import Blueprint, request, g
 from flask_cors import cross_origin
 from edubot.api.http import get_payload
-from peewee import PeeweeException # ORM library
+from peewee import PeeweeException, IntegrityError # ORM library
 import json
 
 # Import the necessary ORM classes
@@ -10,9 +10,10 @@ from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
 from edubot.data.models.attempts import Attempts
 from edubot.data.models.ovas import OVAs
-from edubot.services.ova_content import ova_visible_to
+from edubot.services.ova_content import ova_visible_to, visible_in_course
+from edubot.data.models.base import db
 
-from edubot.api.auth import require_auth
+from edubot.api.auth import require_auth, is_staff
 from edubot.api.http import get_lang
 from edubot.i18n import tr
 from edubot.services.proactivity import trigger_evaluation
@@ -74,9 +75,19 @@ def _gamify_answer(student, question, ova):
 @require_auth
 def show_all_questions():
     if request.method == "GET":
+        # Banco de questões é material de gestão: aluno recebe 403 (nenhum código
+        # do front/integrações usa esta rota).
+        if not is_staff(g.student):
+            return json.dumps({"Error": "Acesso restrito a tutores."}), 403
         try:
-            # Get all the questions
-            questions = Questions.select()
+            # Só questões de OVAs visíveis no curso do usuário (globais + do próprio
+            # curso); admin sem curso (coordenação geral) vê tudo.
+            data = g.student.__data__
+            course_id = data.get("course_id")
+            is_admin = data.get("role") == "admin" or bool(data.get("is_admin"))
+            questions = Questions.select().join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+            if not (is_admin and course_id is None):
+                questions = questions.where(visible_in_course(course_id))
             question_list = []
             # For each question, append its id, statement and alternatives.
             # BUGFIX (B9): the correct answer is no longer sent to the client —
@@ -113,16 +124,20 @@ def show_ova_questions():
             # U.1: gate de liberação — o quiz do módulo só abre após ler o
             # conteúdo (>= ova.quiz_gate_perc). Validado no backend: 403 com o
             # motivo estruturado ({gate, perc}) para o front explicar.
-            ova = OVAs.get_or_none(OVAs.ova_id == question_data["ova_id"])
-            if ova is None or (ova.__data__.get("course_id") is not None
-                               and not ova_visible_to(g.student, ova)):
+            ova_id = question_data.get("ova_id")
+            if isinstance(ova_id, bool) or not isinstance(ova_id, int):
+                return json.dumps({"Error": "Campo 'ova_id' (inteiro) é obrigatório"}), 400
+            ova = OVAs.get_or_none(OVAs.ova_id == ova_id)
+            # Fora do escopo do usuário (outro curso/demo ou matéria não ofertada):
+            # mesma resposta de inexistente (contrato histórico da rota: 400).
+            if ova is None or not ova_visible_to(g.student, ova):
                 return json.dumps({"Error": "Unknown ova_id"}), 400
             unlocked, info = quiz_unlocked(g.student, ova)
             if not unlocked:
                 return json.dumps({"error": "quiz_locked", **info}), 403
 
             # Get all the questions of the given OVA
-            questions = list(Questions.select().where(Questions.ova_id == question_data["ova_id"]))
+            questions = list(Questions.select().where(Questions.ova_id == ova_id))
             mastery_by_comp = mastery_map(g.student.student_id)
             if question_data.get("desafio"):
                 # R.3 — modo desafio: só questões difíceis de competência dominada.
@@ -180,7 +195,10 @@ def answer_question():
             answer_data = get_payload()
 
             student = g.student  # A3: do token, não do payload
-            question = Questions.select().where(Questions.question_id == answer_data["question_id"]).first()
+            question_id = answer_data.get("question_id")
+            if isinstance(question_id, bool) or not isinstance(question_id, int):
+                return json.dumps({"Error": "Campo 'question_id' (inteiro) é obrigatório"}), 400
+            question = Questions.select().where(Questions.question_id == question_id).first()
             if question is None:
                 return json.dumps({"Error": "Unknown question_id"}), 400
 
@@ -188,8 +206,11 @@ def answer_question():
             # bloquear a listagem se o /answer aceitar respostas de quiz travado.
             # Plano 6: questão da prática personalizada do aluno não passa pelo gate
             # do módulo de origem (ver services/quiz.in_practice_path).
-            ova = OVAs.get_or_none(OVAs.ova_id == question.ova_id)
-            if ova is not None and not in_practice_path(student, question.question_id):
+            ova = OVAs.get_or_none(OVAs.ova_id == question.__data__["ova_id"])
+            # Questão de OVA fora do escopo do usuário -> 404 (não revela a existência).
+            if ova is None or not ova_visible_to(student, ova):
+                return json.dumps({"Error": "Unknown question_id"}), 404
+            if not in_practice_path(student, question.question_id):
                 unlocked, info = quiz_unlocked(student, ova)
                 if not unlocked:
                     return json.dumps({"error": "quiz_locked", **info}), 403
@@ -212,21 +233,33 @@ def answer_question():
                 Answers.student_id == student.student_id
             ).first()
 
-            if not (is_correct and already_correct is not None):
-                # IMPROVEMENT (Passo 3): tentativas (certas/erradas) alimentam a
-                # regra do EduBot "errou mais de 50% do quiz".
-                Attempts.create(
-                    student_id = student,
-                    question_id = question,
-                    is_correct = is_correct
-                )
+            # B7: tentativa + 1º acerto gravam juntos (ou nenhum). Duas requisições
+            # concorrentes com o mesmo acerto podem colidir na inserção do acerto:
+            # a perdedora desfaz tudo e é tratada como o reenvio idempotente (A7).
+            try:
+                with db.atomic():
+                    if not (is_correct and already_correct is not None):
+                        # IMPROVEMENT (Passo 3): tentativas (certas/erradas) alimentam a
+                        # regra do EduBot "errou mais de 50% do quiz".
+                        Attempts.create(
+                            student_id = student,
+                            question_id = question,
+                            is_correct = is_correct
+                        )
 
-            # Keep the original behavior: store the first correct answer in "answers"
-            if is_correct and already_correct is None:
-                Answers.create(
-                    student_id = student,
-                    question_id = question
-                )
+                    # Keep the original behavior: store the first correct answer in "answers"
+                    if is_correct and already_correct is None:
+                        Answers.create(
+                            student_id = student,
+                            question_id = question
+                        )
+            except IntegrityError:
+                already_correct = Answers.select().where(
+                    Answers.question_id == question.question_id,
+                    Answers.student_id == student.student_id
+                ).first()
+                if not is_correct or already_correct is None:
+                    raise
 
             # D.1 — evento xAPI-lite. `response_ms` é medido pelo front (do render
             # da questão ao submit) e mandado no payload; é o sinal de esforço que
