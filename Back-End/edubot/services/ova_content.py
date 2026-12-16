@@ -59,6 +59,8 @@ def draft_to_dict(draft, include_package=True):
     if include_package:
         data["source_text"] = draft.source_text
         data["package"] = draft.package_json or {}
+        if isinstance(data["package"], dict) and data["package"].get("plan_changed_after_outline"):
+            data["plan_changed_after_outline"] = True
     return data
 
 

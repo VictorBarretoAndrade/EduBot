@@ -130,6 +130,8 @@ export interface Draft {
   plan: AuthoringPlan;
   source_text?: string | null;
   package: DraftPackage | null;
+  /** Presente (true) quando o plano mudou depois de gerado o esboço. */
+  plan_changed_after_outline?: boolean;
   published_ova_id: number | null;
   created_at: string;
   updated_at: string;
@@ -192,6 +194,15 @@ export const getAuthoringDraft = (draftId: number) =>
 export const deleteAuthoringDraft = (draftId: number) =>
   request<{ ok: boolean }>(`/authoring/drafts/${draftId}`, {
     method: "DELETE"
+  });
+
+export const updateDraftPlan = (
+  draftId: number,
+  payload: { plan: AuthoringPlan; source_text?: string }
+) =>
+  request<Draft>(`/authoring/drafts/${draftId}/plan`, {
+    method: "PUT",
+    body: payload
   });
 
 export const generateDraftOutline = (draftId: number) =>

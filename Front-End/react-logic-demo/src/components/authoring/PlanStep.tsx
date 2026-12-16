@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, LoaderCircle, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, LoaderCircle, Save, Sparkles } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
 import { safeGet, safeRemove } from "../../services/storage";
@@ -11,6 +11,7 @@ import {
   createAuthoringDraft,
   generateDraftOutline,
   parseAuthoringError,
+  updateDraftPlan,
   NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
@@ -20,6 +21,7 @@ interface PlanStepProps {
   draft: Draft | null;
   onDraftCreated: (draft: Draft) => void;
   onOutlineReady: (draft: Draft) => void;
+  onDraftUpdated?: (draft: Draft) => void;
   onGoToOutline?: () => void;
 }
 
@@ -34,6 +36,7 @@ export const PlanStep = ({
   draft,
   onDraftCreated,
   onOutlineReady,
+  onDraftUpdated,
   onGoToOutline
 }: PlanStepProps) => {
   const t = useT();
@@ -77,6 +80,7 @@ export const PlanStep = ({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ParsedAuthoringError | null>(null);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (subjectId === 0 && subjects.length > 0) {
@@ -101,30 +105,15 @@ export const PlanStep = ({
     setRightsAck(Boolean(draft.plan?.rights_ack));
   }, [draft]);
 
+  // Matéria é fixa depois de criado; o resto do plano é editável enquanto for rascunho.
   const isLocked = draft != null;
+  const planLocked = draft != null && draft.status !== "rascunho";
   const hasMaterial = sourceText.trim().length > 0;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (draft) {
-      setBusy(true);
-      try {
-        const updated = await generateDraftOutline(draft.draft_id);
-        toast.success(t("Esboço gerado com sucesso.", "Outline generated successfully."));
-        onOutlineReady(updated);
-      } catch (err) {
-        setError(parseAuthoringError(err, t));
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
+  const validateAndBuildPlan = (): AuthoringPlan | null => {
     if (!subjectId) {
       setError({ message: t("Selecione uma matéria.", "Please select a course."), details: [] });
-      return;
+      return null;
     }
     const cleanTitle = title.trim();
     if (!cleanTitle) {
@@ -132,7 +121,7 @@ export const PlanStep = ({
         message: t("Informe o título da aula.", "Please enter the lesson title."),
         details: []
       });
-      return;
+      return null;
     }
     const topics = splitLines(topicsText);
     if (topics.length < 1 || topics.length > 10) {
@@ -143,7 +132,7 @@ export const PlanStep = ({
         ),
         details: []
       });
-      return;
+      return null;
     }
     if (hasMaterial && !rightsAck) {
       setError({
@@ -153,7 +142,7 @@ export const PlanStep = ({
         ),
         details: []
       });
-      return;
+      return null;
     }
 
     const plan: AuthoringPlan = {
@@ -174,6 +163,52 @@ export const PlanStep = ({
     if (strategy) plan.strategy = strategy;
     if (assessment.trim()) plan.assessment = assessment.trim();
     if (instructions.trim()) plan.instructions = instructions.trim();
+
+    return plan;
+  };
+
+  const handleSave = async () => {
+    if (!draft) return;
+    setError(null);
+    setSaved(false);
+    const plan = validateAndBuildPlan();
+    if (!plan) return;
+    setBusy(true);
+    try {
+      const updated = await updateDraftPlan(draft.draft_id, {
+        plan,
+        source_text: hasMaterial ? sourceText.trim() : ""
+      });
+      setSaved(true);
+      onDraftUpdated?.(updated);
+    } catch (err) {
+      setError(parseAuthoringError(err, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSaved(false);
+
+    if (draft) {
+      setBusy(true);
+      try {
+        const updated = await generateDraftOutline(draft.draft_id);
+        toast.success(t("Esboço gerado com sucesso.", "Outline generated successfully."));
+        onOutlineReady(updated);
+      } catch (err) {
+        setError(parseAuthoringError(err, t));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    const plan = validateAndBuildPlan();
+    if (!plan) return;
 
     const selectedSubject = subjects.find((s) => s.subject_id === subjectId);
 
@@ -214,11 +249,15 @@ export const PlanStep = ({
       {draft && (
         <div className="rounded border border-line bg-surface-2 p-4 text-sm text-ink">
           {t(
-            `Rascunho #${draft.draft_id} salvo. Você pode avançar para o esboço ou gerar um novo esboço a partir deste plano.`,
-            `Draft #${draft.draft_id} saved. You can proceed to the outline or regenerate the outline from this plan.`
+            `Rascunho #${draft.draft_id} salvo. Edite o plano e salve, avance para o esboço ou gere um novo esboço a partir do plano salvo.`,
+            `Draft #${draft.draft_id} saved. Edit the plan and save, proceed to the outline, or regenerate the outline from the saved plan.`
           )}
         </div>
       )}
+
+      <div role="status" className={saved ? "border-l-2 border-mata py-2 pl-4 text-sm font-bold text-ink" : "sr-only"}>
+        {saved ? t("Plano salvo.", "Plan saved.") : ""}
+      </div>
 
       {error && (
         <div
@@ -273,7 +312,7 @@ export const PlanStep = ({
             id="plan-title"
             type="text"
             value={title}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setTitle(e.target.value)}
             required
             placeholder={t("Ex.: Limites laterais e continuidade", "E.g., One-sided limits and continuity")}
@@ -289,7 +328,7 @@ export const PlanStep = ({
             id="plan-date"
             type="date"
             value={lessonDate}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setLessonDate(e.target.value)}
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           />
@@ -305,7 +344,7 @@ export const PlanStep = ({
             min={0.5}
             step={0.5}
             value={workloadHours}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setWorkloadHours(e.target.value)}
             placeholder="2"
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -321,7 +360,7 @@ export const PlanStep = ({
           id="plan-objective"
           rows={2}
           value={objective}
-          disabled={isLocked || busy}
+          disabled={planLocked || busy}
           onChange={(e) => setObjective(e.target.value)}
           placeholder={t(
             "O que o estudante deve compreender ou ser capaz de realizar ao final desta aula?",
@@ -339,7 +378,7 @@ export const PlanStep = ({
           id="plan-topics"
           rows={4}
           value={topicsText}
-          disabled={isLocked || busy}
+          disabled={planLocked || busy}
           onChange={(e) => setTopicsText(e.target.value)}
           required
           placeholder={t("Limites laterais\nContinuidade em um ponto", "One-sided limits\nContinuity at a point")}
@@ -356,7 +395,7 @@ export const PlanStep = ({
             id="plan-capacities"
             rows={3}
             value={capacitiesText}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setCapacitiesText(e.target.value)}
             placeholder={t("Calcular limites laterais em funções reais", "Compute one-sided limits of real functions")}
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -371,7 +410,7 @@ export const PlanStep = ({
             id="plan-socioemotional"
             rows={3}
             value={socioemotionalText}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setSocioemotionalText(e.target.value)}
             placeholder={t("Trabalho em equipe\nPensamento analítico", "Teamwork\nAnalytical thinking")}
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -387,7 +426,7 @@ export const PlanStep = ({
           <select
             id="plan-strategy"
             value={strategy}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setStrategy(e.target.value as AuthoringStrategy | "")}
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -407,7 +446,7 @@ export const PlanStep = ({
             id="plan-assessment"
             rows={2}
             value={assessment}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             onChange={(e) => setAssessment(e.target.value)}
             placeholder={t("Resolução comentada de casos práticos", "Annotated solution of practical cases")}
             className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -423,7 +462,7 @@ export const PlanStep = ({
           id="plan-instructions"
           rows={2}
           value={instructions}
-          disabled={isLocked || busy}
+          disabled={planLocked || busy}
           onChange={(e) => setInstructions(e.target.value)}
           placeholder={t("Ex.: Foque em exemplos de chão de fábrica", "E.g., Focus on shop-floor manufacturing examples")}
           className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
@@ -438,7 +477,7 @@ export const PlanStep = ({
           id="plan-source-text"
           rows={8}
           value={sourceText}
-          disabled={isLocked || busy}
+          disabled={planLocked || busy}
           onChange={(e) => setSourceText(e.target.value)}
           placeholder={t(
             "Cole aqui apostilas, notas de aula ou trechos de referência que devem embasar o conteúdo gerado...",
@@ -454,7 +493,7 @@ export const PlanStep = ({
             id="plan-rights-ack"
             type="checkbox"
             checked={rightsAck}
-            disabled={isLocked || busy}
+            disabled={planLocked || busy}
             required={hasMaterial}
             onChange={(e) => setRightsAck(e.target.checked)}
             className="mt-0.5 h-4 w-4 rounded border-line-strong bg-surface accent-ink"
@@ -484,6 +523,22 @@ export const PlanStep = ({
           >
             {t("Ver esboço atual", "View current outline")}
             <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        )}
+        {draft && !planLocked && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={busy}
+            aria-busy={busy}
+            className="btn btn-gh"
+          >
+            {busy ? (
+              <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Save size={18} aria-hidden="true" />
+            )}
+            {t("Salvar plano", "Save plan")}
           </button>
         )}
         <button

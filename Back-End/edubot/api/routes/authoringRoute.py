@@ -168,18 +168,28 @@ def _pkg(draft):
     return pkg
 
 
-def _save(draft, pkg):
+def _save(draft, pkg, extra=None, expect_updated_at=None):
     # Revisão Opus: UPDATE condicional (só o pacote, só se ainda for rascunho).
     # Um save() completo regravaria status/published_ova_id lidos ANTES de uma
     # publicação concorrente e reabriria o rascunho já publicado.
+    # `extra`: outras colunas a gravar junto (ex.: plano). `expect_updated_at`:
+    # só grava se ninguém alterou o rascunho desde a leitura (edição concorrente).
     now = _now()
-    changed = (OvaDraft.update(package_json=pkg, updated_at=now)
-               .where((OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho"))
-               .execute())
+    cond = (OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho")
+    if expect_updated_at is not None:
+        cond = cond & (OvaDraft.updated_at == expect_updated_at)
+    changed = (OvaDraft.update(package_json=pkg, updated_at=now, **(extra or {}))
+               .where(cond).execute())
     if not changed:
+        if expect_updated_at is not None:
+            fresh = OvaDraft.get_or_none(OvaDraft.draft_id == draft.draft_id)
+            if fresh is not None and fresh.status == "rascunho":
+                raise _ApiError(409, "O rascunho foi alterado em outra aba; recarregue e tente de novo.")
         raise _ApiError(409, "O rascunho não está mais em edição (publicado ou descartado).")
     draft.package_json = pkg
     draft.updated_at = now
+    for key, value in (extra or {}).items():
+        setattr(draft, key, value)
     return jsonify(draft_to_dict(draft))
 
 
@@ -387,9 +397,33 @@ def generate_outline(draft_id):
         raise _ApiError(502, "A IA devolveu um esboço inválido", errors)
     pkg["outline"] = outline
     pkg["outline_approved"] = False
+    pkg.pop("plan_changed_after_outline", None)
     _prune_to_outline(pkg)
     _mark_en_stale(pkg)
     return _save(draft, pkg)
+
+
+@app_authoring.route("/authoring/drafts/<int:draft_id>/plan", methods=["PUT"])
+@cross_origin()
+@staff_only
+def update_plan(draft_id):
+    draft = _load_draft(draft_id, editable=True)
+    body = get_payload()
+    plan = body.get("plan")
+    source_text = body.get("source_text", draft.source_text)
+    errors = _plan_errors(plan, source_text)
+    if errors:
+        raise _ApiError(422, "Plano inválido", errors)
+    lesson_date = _parse_date(plan.get("lesson_date"))
+    new_source = source_text or None
+    pkg = _pkg(draft)
+    # Editar o plano não apaga o esboço: só avisa que ele veio do plano anterior.
+    if (isinstance(pkg.get("outline"), dict)
+            and (plan != (draft.plan_json or {}) or new_source != (draft.source_text or None))):
+        pkg["plan_changed_after_outline"] = True
+    return _save(draft, pkg,
+                 extra={"plan_json": plan, "source_text": new_source, "lesson_date": lesson_date},
+                 expect_updated_at=draft.updated_at)
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["PUT"])

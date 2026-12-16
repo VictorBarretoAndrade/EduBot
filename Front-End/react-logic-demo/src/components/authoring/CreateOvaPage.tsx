@@ -278,6 +278,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
               onNavigate(`#/criar-ova/${updated.draft_id}`);
             }
           }}
+          onDraftUpdated={setDraft}
           onGoToOutline={hasOutline ? () => setActiveStep(2) : undefined}
         />
       )}
