@@ -130,6 +130,20 @@ def test_teto_atingido_no_meio_da_chamada_tambem_pausa(client, monkeypatch):
     assert client.calls == 0
 
 
+def test_timeout_conta_por_cima_e_outros_erros_nao(client):
+    class APITimeoutError(Exception):
+        pass
+    client.error = ValueError("recusado")
+    with pytest.raises(ValueError):
+        _call()
+    assert AiUsage.select().count() == 0
+    client.error = APITimeoutError()
+    with pytest.raises(APITimeoutError):
+        llm.messages_create("s" * 3000, [{"role": "user", "content": "oi"}], max_tokens=4000)
+    row = AiUsage.get()
+    assert row.input_tokens >= 1000 and row.output_tokens == 4000 and row.cost_usd > 0.06
+
+
 def test_mock_nao_consulta_o_teto(monkeypatch, seeded_db):
     monkeypatch.setattr(llm, "PROVIDER", "mock")
     monkeypatch.setattr(ai_budget, "paused", lambda: pytest.fail("não deveria consultar"))
