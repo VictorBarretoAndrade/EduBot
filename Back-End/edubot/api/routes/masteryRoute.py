@@ -8,7 +8,6 @@
 # (<= 8 queries, teste de contrato); a tendência só é pedida na tela de desempenho.
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 
@@ -22,7 +21,6 @@ app_mastery = Blueprint("mastery", __name__)
 
 
 @app_mastery.route("/mastery/trend", methods=["GET"])
-@cross_origin()
 @require_auth
 def get_mastery_trend():
     try:

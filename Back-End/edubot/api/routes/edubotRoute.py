@@ -10,7 +10,6 @@
 
 
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException
 import json
@@ -72,7 +71,6 @@ def _too_many_requests():
 
 
 @app_edubot.route("/edubot/recommendation", methods=["GET"])
-@cross_origin()
 @require_auth
 def edubot_recommendation():
     try:
@@ -160,7 +158,6 @@ MAX_CHAT_MESSAGES = 20
 
 
 @app_edubot.route("/edubot/tutor-chat", methods=["POST"])
-@cross_origin()
 @require_auth
 def edubot_tutor_chat():
     try:
@@ -262,7 +259,6 @@ def edubot_tutor_chat():
 # MELHORIA (Roteiro Cena 4) — materiais externos (bases científicas) por
 # competência. Cruza a lacuna de competência com artigos de fora da plataforma.
 @app_edubot.route("/edubot/external-resources", methods=["GET"])
-@cross_origin()
 @require_auth
 def edubot_external_resources():
     competency_id = request.args.get("competency_id", type=int)
@@ -282,7 +278,6 @@ def edubot_external_resources():
 # gerada por IA (Bedrock) sob demanda. Se a IA não estiver disponível, devolve
 # message=null e o frontend usa o texto local (determinístico).
 @app_edubot.route("/edubot/coach-message", methods=["GET"])
-@cross_origin()
 @require_auth
 def edubot_coach_message():
     lang = get_lang()   # C6: normalizado (pt|en), igual às demais rotas
@@ -314,7 +309,6 @@ def edubot_coach_message():
 # São as intervenções criadas pelos gatilhos por evento e pela varredura
 # agendada; o aluno as vê no dashboard sem precisar pedir uma recomendação.
 @app_edubot.route("/edubot/interventions", methods=["GET"])
-@cross_origin()
 @require_auth
 def edubot_interventions():
     try:
@@ -338,7 +332,6 @@ def edubot_interventions():
 
 
 @app_edubot.route("/edubot/intervention/ack", methods=["POST"])
-@cross_origin()
 @require_auth
 def edubot_intervention_ack():
     data = get_payload()

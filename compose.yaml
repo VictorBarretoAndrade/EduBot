@@ -1,6 +1,7 @@
 services:
   ova_mysql:
     container_name: ova_db
+    restart: unless-stopped
     build:
       context: "./Database"
       dockerfile: Dockerfile
@@ -10,7 +11,8 @@ services:
       MYSQL_PASSWORD: "Password-1"
       MYSQL_DATABASE: "ova_db"
     ports:
-      - 3310:3306
+      # Só nesta máquina: de fora, o banco e o Flask só são alcançados pelo Caddy.
+      - 127.0.0.1:3310:3306
     # Healthcheck (A18): o Flask só deve subir quando o MySQL estiver realmente
     # aceitando conexões. Sem isto, o backend subia antes do banco e — com o
     # fallback antigo — caía num SQLite vazio (A4).
@@ -25,6 +27,7 @@ services:
 
   ova_flask:
     container_name: ova_back_end
+    restart: unless-stopped
     build:
       context: "./Back-End"
       dockerfile: Dockerfile
@@ -40,7 +43,7 @@ services:
       EDUBOT_SECRET: ${EDUBOT_SECRET:-dev-secret-change-me}
       # A.3: origem(ns) permitidas de CORS (o app React servido pelo Apache).
       # Vírgula separa múltiplas; "*" libera geral (só dev).
-      EDUBOT_CORS_ORIGINS: ${EDUBOT_CORS_ORIGINS:-http://localhost:8010}
+      EDUBOT_CORS_ORIGINS: ${EDUBOT_CORS_ORIGINS:-}
       # Migration 026 — modo DEMO. EDUBOT_DEMO_SEM_LOGIN=1 mostra o botão "Entrar
       # no Demo" (sem cadastro, uma turma por navegador); 0 esconde. Com o client
       # id do Google preenchido, a demo passa a EXIGIR o login com Google e o botão
@@ -62,6 +65,7 @@ services:
       EDUBOT_SCHEDULER_HOUR: ${EDUBOT_SCHEDULER_HOUR:-3}
       EDUBOT_SCHEDULER_INTERVAL_MINUTES: ${EDUBOT_SCHEDULER_INTERVAL_MINUTES:-}
       EDUBOT_DEBUG: ${EDUBOT_DEBUG:-0}
+      EDUBOT_HTTP_THREADS: ${EDUBOT_HTTP_THREADS:-64}
       # IA do EduBot — padrão mockado. Defina estas variáveis num arquivo .env
       # na raiz do projeto (o compose o carrega automaticamente) para ligar o
       # Claude real na AWS Bedrock sem tocar no código.
@@ -135,7 +139,7 @@ services:
       EDUBOT_COLLECT_ORIGINS: ${EDUBOT_COLLECT_ORIGINS:-*}
       EDUBOT_COLLECT_RATE_LIMIT: ${EDUBOT_COLLECT_RATE_LIMIT:-600}
     ports:
-      - 5010:8090
+      - 127.0.0.1:5010:8090
     volumes:
       - ./Back-End:/api
     depends_on:
@@ -172,11 +176,12 @@ services:
 
   ova_apache:
     container_name: ova_front_end
+    restart: unless-stopped
     build:
       context: "./Front-End"
       dockerfile: Dockerfile
     ports:
-      - 8010:80
+      - 127.0.0.1:8010:80
     volumes:
       - ./Front-End/files:/usr/local/apache2/htdocs/
     depends_on:
@@ -195,6 +200,8 @@ services:
     environment:
       # Domínio(s) servido(s) pelo Caddy, com HTTPS automático (Let's Encrypt).
       EDUBOT_DOMAIN: ${EDUBOT_DOMAIN:-edubot-project.chilecentral.cloudapp.azure.com}
+      # Sites que podem abrir o Learnia num <iframe> (ex.: o endereço do Canvas).
+      EDUBOT_FRAME_ANCESTORS: ${EDUBOT_FRAME_ANCESTORS:-}
     ports:
       - "80:80"
       - "443:443"

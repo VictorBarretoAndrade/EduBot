@@ -3,7 +3,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException # ORM library
 import json
@@ -26,8 +25,6 @@ app_login = Blueprint('login', __name__)
 
 # Define a route to verify if a user is in the database
 @app_login.route("/login", methods=["POST"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 def login():
     if request.method == "POST":
         if not password_login_enabled():
@@ -116,7 +113,6 @@ FORGOT_TYPE = "redefinir_senha"
 
 
 @app_login.route("/login/forgot-password", methods=["POST"])
-@cross_origin()
 def forgot_password():
     import datetime
     from peewee import fn

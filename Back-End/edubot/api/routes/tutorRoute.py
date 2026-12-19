@@ -9,7 +9,6 @@
 # Todas exigem token (@require_auth) E papel de tutor/admin (g.student.role).
 import logging
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 from peewee import Case, JOIN, PeeweeException, fn
 import json
 
@@ -270,7 +269,6 @@ def _apply_subject(rows, subject_id):
 
 
 @app_tutor.route("/tutor/classes", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_classes():
     """"Minhas turmas" (modelo Canvas): um bloco por matéria e turma que a cursa.
@@ -295,7 +293,6 @@ def tutor_classes():
 
 
 @app_tutor.route("/tutor/turma", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_turma():
     if not _is_tutor():
@@ -314,7 +311,6 @@ def tutor_turma():
 
 
 @app_tutor.route("/tutor/alerts", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_alerts():
     if not _is_tutor():
@@ -354,7 +350,6 @@ def tutor_alerts():
 # aberto para sempre e SUPRIMIA todos os futuros do mesmo tipo daquele aluno — a
 # central de alertas do tutor parava de crescer após o primeiro dia.
 @app_tutor.route("/tutor/alert/ack", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_alert_ack():
     if not _is_tutor():
@@ -380,7 +375,6 @@ def tutor_alert_ack():
 
 
 @app_tutor.route("/tutor/reset-password", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_reset_password():
     """Plano 6 — atende o pedido "Esqueci minha senha": gera uma senha temporária
@@ -421,7 +415,6 @@ def tutor_reset_password():
 
 
 @app_tutor.route("/tutor/students", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_create_student():
     """Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
@@ -461,7 +454,6 @@ def tutor_create_student():
 
 
 @app_tutor.route("/tutor/mastery", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_mastery():
     """D.6 — heatmap turma × competência a partir de `student_mastery`.
@@ -589,7 +581,6 @@ def _queue_alert(alert_id):
 
 
 @app_tutor.route("/tutor/queue", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_queue():
     """Ações propostas pelo EduBot que aguardam aprovação do tutor (B.5)."""
@@ -621,7 +612,6 @@ def tutor_queue():
 
 
 @app_tutor.route("/tutor/queue/approve", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_queue_approve():
     if not _is_tutor():
@@ -645,7 +635,6 @@ def tutor_queue_approve():
 
 
 @app_tutor.route("/tutor/queue/reject", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_queue_reject():
     if not _is_tutor():
@@ -678,7 +667,6 @@ def _set_decision_outcome(decision_id, outcome):
 
 
 @app_tutor.route("/tutor/agent-kpi", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_agent_kpi():
     """B.6 — KPI do agente: taxa de aceitação das intervenções por tipo, na
@@ -744,7 +732,6 @@ def tutor_agent_kpi():
 
 
 @app_tutor.route("/tutor/engagement", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_engagement():
     """E.4 (Plano 2) — engajamento da turma: participação no ranking, distribuição
@@ -866,7 +853,6 @@ def tutor_engagement():
 
 
 @app_tutor.route("/tutor/evaluate", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_evaluate():
     if not _is_tutor():
@@ -885,7 +871,6 @@ def tutor_evaluate():
 
 
 @app_tutor.route("/tutor/student/<int:student_id>", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_student_detail(student_id):
     """Plano 5 (17.3) — perfil DETALHADO de um aluno, para o professor.
@@ -1005,7 +990,6 @@ def _alternativas(raw):
 
 
 @app_tutor.route("/tutor/question-health", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_question_health():
     """Questões com comportamento estranho (fácil/difícil demais, distrator morto).
@@ -1109,7 +1093,6 @@ def tutor_question_health():
 
 
 @app_tutor.route("/tutor/overview", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_overview():
     """Plano 5 (17.4) — rollup da turma para o painel do GESTOR.

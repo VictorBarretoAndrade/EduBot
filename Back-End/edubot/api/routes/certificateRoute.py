@@ -12,7 +12,6 @@ import hashlib
 import json
 
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 from peewee import PeeweeException
 
 from edubot.api.auth import login_throttled, require_auth
@@ -64,7 +63,6 @@ def _course_resources(student):
 
 
 @app_certificate.route("/external-courses", methods=["GET"])
-@cross_origin()
 @require_auth
 def external_courses():
     try:
@@ -86,7 +84,6 @@ def external_courses():
 
 
 @app_certificate.route("/resource/<int:resource_id>/certificate", methods=["POST"])
-@cross_origin()
 @require_auth
 def submit_certificate(resource_id):
     lang = get_lang()

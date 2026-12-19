@@ -14,7 +14,6 @@ from functools import wraps
 from urllib.parse import urlparse
 
 from flask import Blueprint, g, jsonify, request
-from flask_cors import cross_origin
 from peewee import PeeweeException
 
 from edubot.agent import authoring, llm
@@ -333,7 +332,6 @@ def _parse_date(value):
 
 # --------------------------------------------------------------------- matérias
 @app_authoring.route("/authoring/subjects", methods=["GET"])
-@cross_origin()
 @staff_only
 def list_subjects():
     query = (Offerings.select(Offerings.course_id, Subjects)
@@ -373,7 +371,6 @@ def list_subjects():
 
 # ------------------------------------------------------- vários módulos de um material
 @app_authoring.route("/authoring/plan-modules", methods=["POST"])
-@cross_origin()
 @staff_only
 def plan_modules():
     """Propõe uma aula por módulo a partir do material da matéria. Não grava nada."""
@@ -413,7 +410,6 @@ def plan_modules():
 
 # -------------------------------------------------------------------- rascunhos
 @app_authoring.route("/authoring/drafts", methods=["GET"])
-@cross_origin()
 @staff_only
 def list_drafts():
     query = OvaDraft.select().where(OvaDraft.status != "descartado")
@@ -429,7 +425,6 @@ def list_drafts():
 
 
 @app_authoring.route("/authoring/drafts", methods=["POST"])
-@cross_origin()
 @staff_only
 def create_draft():
     body = get_payload()
@@ -455,14 +450,12 @@ def create_draft():
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>", methods=["GET"])
-@cross_origin()
 @staff_only
 def get_draft(draft_id):
     return jsonify(draft_to_dict(_load_draft(draft_id)))
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>", methods=["DELETE"])
-@cross_origin()
 @staff_only
 def discard_draft(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -474,7 +467,6 @@ def discard_draft(draft_id):
 
 # ----------------------------------------------------------------------- esboço
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_outline(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -494,7 +486,6 @@ def generate_outline(draft_id):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/plan", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_plan(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -517,7 +508,6 @@ def update_plan(draft_id):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_outline(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -550,7 +540,6 @@ def update_outline(draft_id):
 
 # ----------------------------------------------------------------------- seções
 @app_authoring.route("/authoring/drafts/<int:draft_id>/sections/<sid>/generate", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_section(draft_id, sid):
     draft = _load_draft(draft_id, editable=True)
@@ -580,7 +569,6 @@ def generate_section(draft_id, sid):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/sections/<sid>", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_section(draft_id, sid):
     draft = _load_draft(draft_id, editable=True)
@@ -600,7 +588,6 @@ def update_section(draft_id, sid):
 
 # ---------------------------------------------------------------------- questões
 @app_authoring.route("/authoring/drafts/<int:draft_id>/questions/generate", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_questions(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -640,7 +627,6 @@ def _question_errors(questions, outline):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/questions", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_questions(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -657,7 +643,6 @@ def update_questions(draft_id):
 
 # ------------------------------------------------------------------------ mídias
 @app_authoring.route("/authoring/drafts/<int:draft_id>/media/search", methods=["POST"])
-@cross_origin()
 @staff_only
 def search_media(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -724,7 +709,6 @@ def _media_errors(items, outline, require_url=False):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/media", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_media(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -740,7 +724,6 @@ def update_media(draft_id):
 
 # --------------------------------------------------------------------- tradução
 @app_authoring.route("/authoring/drafts/<int:draft_id>/translate", methods=["POST"])
-@cross_origin()
 @staff_only
 def translate(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -766,7 +749,6 @@ def translate(draft_id):
 
 # --------------------------------------------------------------------- publicar
 @app_authoring.route("/authoring/drafts/<int:draft_id>/publish", methods=["POST"])
-@cross_origin()
 @staff_only
 def publish(draft_id):
     draft = _load_draft(draft_id)

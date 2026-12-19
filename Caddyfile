@@ -1,6 +1,26 @@
 # Domínio(s) por env (EDUBOT_DOMAIN no .env; vírgula separa, ex.: "learnia.com.br, www.learnia.com.br").
 # Sem a variável, vale o domínio da VM da Azure.
 {$EDUBOT_DOMAIN:edubot-project.chilecentral.cloudapp.azure.com} {
+    # Cabeçalhos de segurança em todas as respostas.
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        # allow-popups: a janela do login com Google precisa falar com a página.
+        Cross-Origin-Opener-Policy same-origin-allow-popups
+        -Server
+        -Via
+    }
+
+    # Só o próprio site (e EDUBOT_FRAME_ANCESTORS) pode abrir o Learnia num <iframe>.
+    # No app, os scripts só vêm daqui, do login do Google e do player do YouTube: um
+    # texto malicioso que chegue à tela não consegue carregar código de fora.
+    @app path /app/*
+    @site not path /app/*
+    header @site Content-Security-Policy "frame-ancestors 'self' {$EDUBOT_FRAME_ANCESTORS}; object-src 'none'; base-uri 'self'"
+    header @app Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' blob: data: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' {$EDUBOT_FRAME_ANCESTORS}"
+
     # Rotas do Flask; o resto vai para o Apache (home, /app/ e OVAs estáticos).
     # A API de parceiros e a coleta do edubot-tracker.js vivem sob /api/v1/.
     @api {

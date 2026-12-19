@@ -3,7 +3,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException # ORM library
 import json
@@ -20,8 +19,6 @@ app_interaction = Blueprint("interaction", __name__)
 
 # Define a route to register a user interaction with an OVA
 @app_interaction.route("/interaction/register", methods=["POST"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 # A3: exige token. O aluno vem SEMPRE do token (g.student), nunca do payload —
 # antes qualquer um podia registrar interação em nome de outro aluno (IDOR).
 @require_auth

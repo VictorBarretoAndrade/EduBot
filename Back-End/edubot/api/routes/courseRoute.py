@@ -3,7 +3,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from peewee import PeeweeException # ORM library
 import json
 
@@ -20,8 +19,6 @@ app_course = Blueprint("course", __name__)
 
 # Define a route to return all courses
 @app_course.route("/courses", methods=["GET"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 def get_courses():
     if request.method == "GET":
         try:
@@ -49,8 +46,6 @@ def get_courses():
 
 # Define a route to return all subjects for a specific course ID
 @app_course.route("/course/<int:course_id>/subjects", methods=["GET"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 # Exige token e esconde cursos-sandbox da demo (nada sem login depende desta rota).
 @require_auth
 def get_course_subjects(course_id):

@@ -58,9 +58,26 @@ from edubot.api.routes.authoringRoute import app_authoring
 # A unica excecao e' POST /api/v1/collect (collectRoute), que existe justamente
 # para ser chamado do navegador: ele abre CORS na propria rota, e a chave dele
 # (escopo events:write) e' publica por desenho - so' grava, nunca le.
+#
+# Nenhuma outra rota usa @cross_origin(): sem argumento ele devolve "*" e anula,
+# naquela rota, a lista definida aqui.
 app = Flask(__name__)
-_cors_origins = os.environ.get("EDUBOT_CORS_ORIGINS", "http://localhost:8010")
-cors = CORS(app, origins=[o.strip() for o in _cors_origins.split(",") if o.strip()])
+_DEV_ORIGINS = "http://localhost:8010,http://localhost:5173,http://127.0.0.1:5173"
+_proxy_hops = int(os.environ.get("EDUBOT_PROXY_HOPS", "0") or 0)
+
+
+def cors_origins(configured, proxy_hops):
+    """Lista do .env; vazia, só o desenvolvimento local e nunca atrás do proxy (nuvem),
+    onde o app e a API têm o mesmo endereço e não precisam de CORS."""
+    raw = configured or ("" if proxy_hops > 0 else _DEV_ORIGINS)
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
+
+cors = CORS(app, origins=cors_origins(os.environ.get("EDUBOT_CORS_ORIGINS"), _proxy_hops))
+
+# Teto do corpo da requisição: cabe o maior envio real (certificado em PDF de 5 MB)
+# e impede que um corpo gigante esgote a memória do servidor. Acima disso, 413.
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 
 logger = logging.getLogger("edubot.api")
 
@@ -68,10 +85,19 @@ logger = logging.getLogger("edubot.api")
 # proxy para TODOS os clientes — os rate-limits por IP virariam globais. Com
 # EDUBOT_PROXY_HOPS=N, confia nos N últimos saltos do X-Forwarded-For. Padrão 0
 # (acesso direto): sem proxy, o cabeçalho seria forjável pelo cliente.
-_proxy_hops = int(os.environ.get("EDUBOT_PROXY_HOPS", "0") or 0)
 if _proxy_hops > 0:
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxy_hops, x_proto=_proxy_hops)
+
+
+# O servidor de produção reaproveita as threads: sem fechar a conexão ao fim de cada
+# requisição, ela envelheceria aberta até o MySQL a derrubar por inatividade.
+# No SQLite em memória (testes) fechar apagaria o banco.
+@app.teardown_request
+def close_db_connection(_exc):
+    from edubot.data.models.base import DB_BACKEND, db
+    if DB_BACKEND != "sqlite" and not db.is_closed():
+        db.close()
 
 
 # Error handler global (A10) — respostas de erro coerentes em JSON.
@@ -116,16 +142,36 @@ app.register_blueprint(app_certificate)
 app.register_blueprint(app_demo)
 app.register_blueprint(app_authoring)
 
+def check_secret(secret, default, proxy_hops):
+    """Na nuvem (atrás do proxy) o servidor não sobe com o segredo público: com ele,
+    qualquer pessoa assinaria um token válido para qualquer conta."""
+    if proxy_hops > 0 and (not secret or secret == default):
+        raise SystemExit("EDUBOT_SECRET ausente ou igual ao valor padrão público. "
+                         "Defina um valor longo e aleatório no .env.")
+
+
 # Start the application
 if __name__ == "__main__":
-    import os
+    from edubot.api import auth
+    check_secret(auth.SECRET, auth._DEFAULT_SECRET, _proxy_hops)
 
     # Scheduler in-process (A13). Só no processo que serve de fato: sob o
     # reloader do Flask debug, o Werkzeug reexecuta o script num filho com
     # WERKZEUG_RUN_MAIN=true — iniciar só ali evita rodar a varredura duas vezes.
-    debug = os.environ.get("EDUBOT_DEBUG", "1").lower() in ("1", "true", "on", "yes")
+    debug = os.environ.get("EDUBOT_DEBUG", "0").lower() in ("1", "true", "on", "yes")
     if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or not debug:
         from edubot.services.scheduler import start_scheduler
         start_scheduler()
 
-    app.run(debug=debug, host="0.0.0.0", port=8090)
+    if debug:
+        # O depurador do Werkzeug executa código pelo navegador: só com EDUBOT_DEBUG=1.
+        app.run(debug=True, host="0.0.0.0", port=8090)
+    else:
+        # Um processo só, com threads: os limites por IP e o agendador vivem na memória.
+        # clear_untrusted_proxy_headers=False mantém o X-Forwarded-For do Caddy, que só
+        # é usado quando EDUBOT_PROXY_HOPS > 0 (ProxyFix acima).
+        from waitress import serve
+        serve(app, host="0.0.0.0", port=8090, ident=None,
+              threads=int(os.environ.get("EDUBOT_HTTP_THREADS") or 64),
+              max_request_body_size=app.config["MAX_CONTENT_LENGTH"],
+              clear_untrusted_proxy_headers=False)

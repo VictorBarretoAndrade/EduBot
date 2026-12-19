@@ -8,7 +8,6 @@
 # best-effort por item: um item inválido não derruba o lote inteiro.
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 
@@ -20,7 +19,6 @@ app_event = Blueprint("event", __name__)
 
 
 @app_event.route("/events", methods=["POST"])
-@cross_origin()
 @require_auth
 def post_events():
     try:

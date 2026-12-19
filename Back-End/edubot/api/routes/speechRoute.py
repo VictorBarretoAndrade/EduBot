@@ -8,7 +8,6 @@
 #        não sensível: é a voz do BOT). Sem auth para o <audio> do navegador
 #        conseguir tocar (o <audio src> não manda header Authorization).
 from flask import Blueprint, request, send_file, g
-from flask_cors import cross_origin
 import json
 import time
 from collections import defaultdict, deque
@@ -52,7 +51,6 @@ def _too_many_requests():
 
 
 @app_speech.route("/edubot/speak", methods=["POST"])
-@cross_origin()
 @require_auth
 def speak():
     data = get_payload()
@@ -81,7 +79,6 @@ def speak():
 
 
 @app_speech.route("/edubot/speech/<key>.mp3", methods=["GET"])
-@cross_origin()
 def speech_mp3(key):
     path = speech.cached_mp3_path(key)
     if path is None:
