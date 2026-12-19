@@ -27,7 +27,7 @@ MODEL_PRICES = {
 }
 DEFAULT_PRICE = (3.0, 15.0)  # fallback tier-Sonnet
 
-DAILY_BUDGET_USD = float(os.environ.get("EDUBOT_DAILY_BUDGET_USD", "1.00"))
+DAILY_BUDGET_USD = float(os.environ.get("EDUBOT_DAILY_BUDGET_USD", "5.00"))
 
 
 def estimate_cost(model_id, input_tokens, output_tokens):

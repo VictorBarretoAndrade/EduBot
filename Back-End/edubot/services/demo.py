@@ -28,6 +28,7 @@ from edubot.api.auth import hash_password
 from edubot.data.models.base import db
 from edubot.data.models.answers import Answers
 from edubot.data.models.attempts import Attempts
+from edubot.data.models.classes import Classes, ClassSubjects
 from edubot.data.models.consents import Consents
 from edubot.data.models.courses import Courses
 from edubot.data.models.interactions import Interactions
@@ -71,6 +72,21 @@ SAMPLE_STUDENTS = (
     ("Bruno Costa", "mediano"),
     ("Carla Mendes", "em_risco"),
     ("Diego Almeida", "inativo"),
+)
+# Turmas do workspace (migration_028). `materias` são posições na lista de matérias
+# do curso base (None = todas): turmas diferentes cursam conjuntos diferentes, para a
+# tela "Minhas turmas" mostrar que o OVA da matéria só chega a quem a cursa. A
+# primeira é a do aluno de teste e cursa tudo, então ele vê qualquer OVA publicado.
+DEMO_CLASSES = (
+    {"term": "2024.2", "name": "Engenharia de Computação", "name_en": "Computer Engineering",
+     "materias": None, "alunos": SAMPLE_STUDENTS},
+    {"term": "2023.1", "name": "Engenharia de Produção", "name_en": "Industrial Engineering",
+     "materias": (1, 2),
+     "alunos": (("Elisa Nogueira", "mediano"), ("Fábio Santana", "em_risco"),
+                ("Gabriela Lopes", "destaque"))},
+    {"term": "2025.1", "name": "Engenharia Elétrica", "name_en": "Electrical Engineering",
+     "materias": (0, 1),
+     "alunos": (("Heitor Pires", "mediano"), ("Isabela Rocha", "inativo"))},
 )
 
 
@@ -164,6 +180,7 @@ def get_or_create_workspace(google_sub, email, name, lang="pt"):
         if email and existing.email != email:
             existing.email = email
             existing.save()
+        ensure_classes(existing.course_id)
         return existing
 
     try:
@@ -202,9 +219,56 @@ def _create_workspace(google_sub, email, name, lang="pt"):
         _grant_consents(coord, now)
         _grant_consents(test_student, now)
 
-        for sample_name, profile in SAMPLE_STUDENTS:
-            create_student(coord, sample_name, profile=profile, kind=KIND_SAMPLE)
+        _create_classes(course, coord, now)
     return coord
+
+
+def _create_classes(course, coord, now):
+    """Cria as turmas da demo, com matérias e alunos de exemplo.
+
+    Alunos que o curso já tinha sem turma (workspace anterior à migration_028) vão
+    para a primeira turma, que cursa tudo: ninguém perde matéria."""
+    subject_ids = [off.__data__["subject_id"] for off in
+                   Offerings.select().where(Offerings.course_id == course)
+                   .order_by(Offerings.subject_id)]
+    had_samples = Students.select().where(
+        (Students.course_id == course) & (Students.demo_kind == KIND_SAMPLE)).exists()
+    for i, spec in enumerate(DEMO_CLASSES):
+        cls = Classes.create(course_id=course, class_name=spec["name"],
+                             class_name_en=spec["name_en"], term=spec["term"], created_at=now)
+        wanted = subject_ids
+        if spec["materias"] is not None:
+            # Curso base com poucas matérias: a turma fica com todas, nunca sem nenhuma.
+            wanted = [subject_ids[p] for p in spec["materias"] if p < len(subject_ids)] or subject_ids
+        for sid in wanted:
+            ClassSubjects.create(class_id=cls, subject_id=sid)
+        if i == 0:
+            Students.update(class_id=cls.class_id).where(
+                (Students.course_id == course) & (Students.role == "aluno") &
+                Students.class_id.is_null()).execute()
+            if had_samples:
+                continue
+        for sample_name, profile in spec["alunos"]:
+            create_student(coord, sample_name, profile=profile, kind=KIND_SAMPLE,
+                           class_id=cls.class_id)
+
+
+def ensure_classes(course):
+    """Workspace da demo criado antes da migration_028 ganha as turmas (idempotente)."""
+    if not course.is_demo or Classes.select().where(Classes.course_id == course).exists():
+        return
+    coord = Students.get_or_none((Students.course_id == course) &
+                                 (Students.demo_kind == KIND_COORD))
+    if coord is None:
+        return
+    try:
+        with db.atomic():
+            _create_classes(course, coord, datetime.datetime.now())
+    except IntegrityError:
+        # Duas requisições ao mesmo tempo: a outra criou (unique em classes) e esta
+        # transação foi desfeita inteira.
+        import logging
+        logging.getLogger("edubot.demo").warning("Turmas da demo já criadas por outra requisição", exc_info=True)
 
 
 def workspace_owner(student):
@@ -235,22 +299,27 @@ def switch_target(student):
 # ---------------------------------------------------------------------------
 # Criação de aluno (coordenador) e dados de exemplo
 # ---------------------------------------------------------------------------
-def create_student(coordinator, name, profile=None, kind=KIND_CREATED):
+def create_student(coordinator, name, profile=None, kind=KIND_CREATED, class_id=None):
     """Cria um aluno no curso do coordenador. Devolve (aluno, senha_em_texto).
 
     `profile` (só em curso DEMO) gera um histórico sintético coerente para o aluno
-    aparecer no painel com risco, domínio e alertas — em curso real é ignorado."""
+    aparecer no painel com risco, domínio e alertas — em curso real é ignorado.
+    Sem `class_id`, entra na primeira turma do curso (se houver)."""
     now = datetime.datetime.now()
     password = _new_password()
     course_id = coordinator.course_id_id
     demo = is_demo_course(course_id)
+    if class_id is None:
+        first = (Classes.select(Classes.class_id).where(Classes.course_id == course_id)
+                 .order_by(Classes.class_id).first())
+        class_id = first.class_id if first is not None else None
     with db.atomic():
         student = Students.create(
             ra=_new_ra("d"), student_password=hash_password(password),
             student_name=name.strip()[:100], course_id=course_id, is_admin=False,
             role="aluno",
             demo_owner_id=(coordinator.demo_owner_id or coordinator.student_id) if demo else None,
-            demo_kind=kind if demo else None)
+            demo_kind=kind if demo else None, class_id=class_id)
         if demo and profile in PROFILES:
             _seed_activity(student, course_id, PROFILES[profile], now)
             _evaluate(student)
@@ -259,11 +328,11 @@ def create_student(coordinator, name, profile=None, kind=KIND_CREATED):
     return student, password
 
 
-def _course_content(course_id):
-    from edubot.services.ova_content import visible_in_course
+def _student_content(student, course_id):
+    from edubot.services.ova_content import offered_to, visible_in_course
     ovas = list(OVAs.select()
                 .join(Offerings, on=(OVAs.subject_id == Offerings.subject_id))
-                .where((Offerings.course_id == course_id) & visible_in_course(course_id))
+                .where(offered_to(student) & visible_in_course(course_id))
                 .order_by(OVAs.ova_id))
     ova_ids = [o.ova_id for o in ovas]
     questions = list(Questions.select().where(Questions.ova_id.in_(ova_ids))
@@ -276,7 +345,7 @@ def _seed_activity(student, course_id, prof, now):
     rng = random.Random(student.student_id)
     today = now.date()
     last_seen = now - datetime.timedelta(days=prof["dias_sem_acesso"], hours=rng.randint(1, 5))
-    ovas, questions, resources = _course_content(course_id)
+    ovas, questions, resources = _student_content(student, course_id)
     if not ovas:
         return
 

@@ -72,9 +72,9 @@ def test_login_google_cria_workspace_isolado(client, google):
 
     turma = _j(client.get("/tutor/turma", headers=_bearer(body["token"])))
     nomes = {a["nome"] for a in turma["alunos"]}
-    # Aluno de teste + 4 de exemplo; NENHUM aluno real do curso 1.
+    # Aluno de teste + 9 de exemplo (3 turmas, migration_028); NENHUM aluno real do curso 1.
     assert "Maria (aluno de teste)" in nomes and "Ana Ribeiro" in nomes
-    assert len(nomes) == 5
+    assert len(nomes) == 10
     assert not nomes & {"Ana Souza", "Bia Lima"}
 
 
