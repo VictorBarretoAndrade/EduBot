@@ -22,7 +22,7 @@ import random
 import secrets
 import string
 
-from peewee import IntegrityError, fn
+from peewee import IntegrityError, OperationalError, fn
 
 from edubot.api.auth import hash_password
 from edubot.data.models.base import db
@@ -264,8 +264,8 @@ def ensure_classes(course):
     try:
         with db.atomic():
             _create_classes(course, coord, datetime.datetime.now())
-    except IntegrityError:
-        # Duas requisições ao mesmo tempo: a outra criou (unique em classes) e esta
+    except (IntegrityError, OperationalError):
+        # Duas requisições ao mesmo tempo (unique em classes ou deadlock): a outra criou e esta
         # transação foi desfeita inteira.
         import logging
         logging.getLogger("edubot.demo").warning("Turmas da demo já criadas por outra requisição", exc_info=True)

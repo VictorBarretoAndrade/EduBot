@@ -6,25 +6,40 @@ seu tutor") ou rejeita. Nada chega ao aluno sem aprovação.
 */
 import { CheckCircle2, Inbox, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { QueueItem, approveQueueItem, getTutorQueue, rejectQueueItem } from "../services/api";
+import { QueueItem, TutorScope, approveQueueItem, getTutorQueue, rejectQueueItem } from "../services/api";
 import { useToast } from "./ui/Toast";
 import { useLanguage, useT } from "../i18n";
 import { noticeTypeLabel } from "../services/labels";
 import { RelevoLoader } from "./brand/RelevoLoader";
 
-export const ApprovalQueue = () => {
+export const ApprovalQueue = ({ scope }: { scope?: TutorScope }) => {
   const t = useT();
   const { lang } = useLanguage();
   const [fila, setFila] = useState<QueueItem[] | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const toast = useToast();
 
-  const load = () =>
-    getTutorQueue().then((r) => setFila(r.fila)).catch(() => setFila([]));
+  const scopeClassId = scope?.classId;
+  const scopeSubjectId = scope?.subjectId;
 
   useEffect(() => {
-    load();
-  }, []);
+    let active = true;
+    const currentScope =
+      scopeClassId != null && scopeSubjectId != null
+        ? { classId: scopeClassId, subjectId: scopeSubjectId }
+        : undefined;
+    setFila(null);
+    getTutorQueue(currentScope)
+      .then((r) => {
+        if (active) setFila(r.fila);
+      })
+      .catch(() => {
+        if (active) setFila([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [scopeClassId, scopeSubjectId, lang]);
 
   const act = async (item: QueueItem, approve: boolean) => {
     setBusy(item.alert_id);
@@ -45,7 +60,7 @@ export const ApprovalQueue = () => {
   return (
     <div className="card p-6">
       <div className="flex items-center gap-2">
-        <Inbox size={20} className="text-ink" />
+        <Inbox size={20} className="text-ink" aria-hidden="true" />
         <h2 className="lab">{t("Aguardando sua aprovação", "Awaiting your approval")}</h2>
         {fila && <span className="rounded-sm bg-ink px-2 py-0.5 text-xs font-bold text-on-ink">{fila.length}</span>}
       </div>
@@ -82,14 +97,14 @@ export const ApprovalQueue = () => {
                   disabled={busy === item.alert_id}
                   className="flex h-10 items-center gap-2 rounded bg-mata px-4 text-sm font-bold text-on-ink disabled:bg-line"
                 >
-                  <CheckCircle2 size={16} /> {t("Aprovar", "Approve")}
+                  <CheckCircle2 size={16} aria-hidden="true" /> {t("Aprovar", "Approve")}
                 </button>
                 <button
                   onClick={() => act(item, false)}
                   disabled={busy === item.alert_id}
                   className="flex h-10 items-center gap-2 rounded border border-trail/40 px-4 text-sm font-bold text-trail-text disabled:opacity-60"
                 >
-                  <XCircle size={16} /> {t("Rejeitar", "Reject")}
+                  <XCircle size={16} aria-hidden="true" /> {t("Rejeitar", "Reject")}
                 </button>
               </div>
             </li>

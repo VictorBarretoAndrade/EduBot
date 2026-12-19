@@ -128,8 +128,8 @@ export const ManagerDashboard = () => {
           <h1 className="h-display mt-2 text-ink">{t("Visão do programa", "Program overview")}</h1>
           <p className="mt-2 max-w-3xl text-muted">
             {t(
-              "Como vão as matérias, as competências e a própria Learnia. Para ver aluno por aluno, use Minha turma.",
-              "How courses, learning outcomes, and Learnia itself are performing. To inspect individual students, use My class."
+              "Como vão as matérias, as competências e a própria Learnia. Para ver aluno por aluno, use Minhas turmas.",
+              "How courses, learning outcomes, and Learnia itself are performing. To inspect individual students, use My classes."
             )}
           </p>
         </div>

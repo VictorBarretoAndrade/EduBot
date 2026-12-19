@@ -21,6 +21,7 @@ import {
   translateAuthoringDraft
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
+import { ReceivingClasses } from "./ReceivingClasses";
 
 interface PublishStepProps {
   draft: Draft;
@@ -196,6 +197,7 @@ export const PublishStep = ({
                     `Published module ID: #${publishedOvaId}.`
                   )}
                 </p>
+                <ReceivingClasses subject={subject} published />
               </div>
             </div>
 
@@ -386,6 +388,8 @@ export const PublishStep = ({
           {t("Padrão: 70%. Use 0 para liberar sem trava.", "Default: 70%. Use 0 for no lock.")}
         </p>
       </div>
+
+      {publishedOvaId == null && <ReceivingClasses subject={subject} />}
 
       {/* Ações */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">

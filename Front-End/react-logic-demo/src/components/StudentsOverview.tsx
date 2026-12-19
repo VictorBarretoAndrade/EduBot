@@ -262,6 +262,12 @@ export const StudentsOverview = ({ alunos, mastery, alertas }: StudentsOverviewP
           <p className="num mt-1 text-sm text-muted">
             {`${resumoAtencao} · ${resumoAcompanhar} · ${resumoNoCaminho}`}
           </p>
+          <p className="mt-1 text-xs text-muted">
+            {t(
+              "Consumo, erros e domínio são desta matéria; risco e alertas consideram o aluno em todas.",
+              "Progress, error rate, and mastery are for this course; risk and alerts cover all of the student's courses."
+            )}
+          </p>
         </div>
 
         <div

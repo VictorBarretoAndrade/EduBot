@@ -6,7 +6,7 @@ na cota (≥ 80, limiar do BKT) = Mata com ✓. A cor reforça; o número e o s�
 são o sinal (nunca só a cor).
 */
 import { useEffect, useState } from "react";
-import { MasteryColumn, MasteryRow, getTutorMastery } from "../services/api";
+import { MasteryColumn, MasteryRow, TutorScope, getTutorMastery } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { competencyStatusLabel } from "../services/labels";
@@ -22,25 +22,40 @@ function cellColor(p: number | null): string {
 
 const cellMark = (p: number | null) => (p == null ? "" : p >= 0.8 ? "✓ " : p < 0.4 ? "▲ " : "");
 
-export const MasteryHeatmap = () => {
+export const MasteryHeatmap = ({ scope }: { scope?: TutorScope }) => {
   const t = useT();
   const { lang } = useLanguage();
   const [cols, setCols] = useState<MasteryColumn[] | null>(null);
   const [rows, setRows] = useState<MasteryRow[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
 
+  const scopeClassId = scope?.classId;
+  const scopeSubjectId = scope?.subjectId;
+
   useEffect(() => {
+    let active = true;
+    const currentScope =
+      scopeClassId != null && scopeSubjectId != null
+        ? { classId: scopeClassId, subjectId: scopeSubjectId }
+        : undefined;
+    setCols(null);
     setLoadFailed(false);
-    getTutorMastery()
+    getTutorMastery(currentScope)
       .then((d) => {
+        if (!active) return;
         setCols(d.competencias);
         setRows(d.matriz);
       })
       .catch(() => {
+        if (!active) return;
         setCols([]);
+        setRows([]);
         setLoadFailed(true);
       });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [scopeClassId, scopeSubjectId, lang]);
 
   // Plano 5: agrupa as colunas por ASSUNTO (as competências vêm ordenadas por
   // disciplina do backend). Vira uma linha de cabeçalho que spania as colunas.
