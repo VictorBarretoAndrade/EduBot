@@ -306,8 +306,16 @@ def _azure_messages_create(system, messages, tools=None, max_tokens=None, model=
 def is_real(breaker="default"):
     """True quando um provider de LLM real está configurado (não-mock) E o
     circuit breaker (B.4) não está aberto. Com o breaker aberto, os caminhos de
-    IA degradam para template/mock sem tentar a rede."""
-    return PROVIDER in ("bedrock", "anthropic", "azure", "openai") and not circuit_open(breaker)
+    IA degradam para template/mock sem tentar a rede. O mesmo vale quando o teto
+    TOTAL de gasto foi atingido (services/ai_budget.py)."""
+    return (PROVIDER in ("bedrock", "anthropic", "azure", "openai")
+            and not circuit_open(breaker) and not ai_paused())
+
+
+def ai_paused():
+    """True quando o teto total de gasto com IA foi atingido."""
+    from edubot.services import ai_budget  # tardio: services importa agent
+    return ai_budget.paused()
 
 
 def model_id(model=None):
@@ -378,6 +386,21 @@ def _degrade_forced_tool_choice(kwargs, tool_name):
 
 def messages_create(system, messages, tools=None, max_tokens=None, model=None,
                     tool_choice=None, timeout=None, breaker="default"):
+    """Porta única das chamadas pagas: confere o teto total antes e grava o gasto depois.
+
+    Parâmetros em `_send`. Com o teto atingido levanta `ai_budget.AiPaused` sem tocar na
+    rede nem no circuit breaker."""
+    from edubot.services import ai_budget  # tardio: services importa agent
+    ai_budget.ensure_available()
+    resp = _send(system, messages, tools=tools, max_tokens=max_tokens, model=model,
+                 tool_choice=tool_choice, timeout=timeout, breaker=breaker)
+    ai_budget.record(PROVIDER, getattr(resp, "model", None) or model_id(model),
+                     getattr(resp, "usage", None))
+    return resp
+
+
+def _send(system, messages, tools=None, max_tokens=None, model=None,
+          tool_choice=None, timeout=None, breaker="default"):
     """Chamada unificada à Messages API (compatível com Azure, Bedrock e Anthropic).
 
     `model` sobrescreve o modelo padrão nesta chamada (ex.: coach com modelo

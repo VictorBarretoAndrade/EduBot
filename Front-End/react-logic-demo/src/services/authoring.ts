@@ -340,6 +340,16 @@ export function parseAuthoringError(
         details
       };
     }
+    if (err.status === 503) {
+      return {
+        status: 503,
+        message: t(
+          "A criação com IA está pausada: o limite de gasto foi atingido",
+          "AI creation is paused: the spending limit was reached"
+        ),
+        details
+      };
+    }
     if (err.status === 502) {
       return {
         status: 502,

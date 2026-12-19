@@ -138,6 +138,8 @@ def _generate(fn, *args):
     _check_rate_limit()
     try:
         return fn(*args)
+    except authoring.AuthoringPaused as err:
+        raise _ApiError(503, str(err))
     except authoring.AuthoringBudgetExceeded as err:
         raise _ApiError(429, str(err) or "Teto diário de geração atingido.")
     except authoring.AuthoringError as err:
