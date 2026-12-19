@@ -152,12 +152,19 @@ export interface SubjectCompetency {
   description: string;
 }
 
+export interface AuthoringSubjectClass {
+  class_id: number;
+  nome: string;
+  periodo: string | null;
+}
+
 export interface AuthoringSubject {
   subject_id: number;
   name: string;
   name_en?: string | null;
   course_id: number | null;
   competencies: SubjectCompetency[];
+  classes?: AuthoringSubjectClass[];
 }
 
 export interface OvaStoredContent {

@@ -1,5 +1,6 @@
 # MELHORIA (Roteiro Cena 4) — Painel do Tutor + Central de Alertas.
 #
+#   GET  /tutor/classes   -> "Minhas turmas": um bloco por (matéria, turma)
 #   GET  /tutor/turma     -> alunos (com atividade) do curso do tutor + KPIs
 #   GET  /tutor/alerts    -> alertas preventivos da turma
 #   POST /tutor/evaluate  -> roda as regras do EduBot sobre a turma, gerando
@@ -7,7 +8,7 @@
 #
 # Todas exigem token (@require_auth) E papel de tutor/admin (g.student.role).
 import logging
-from flask import Blueprint, g
+from flask import Blueprint, g, request
 from flask_cors import cross_origin
 from peewee import Case, JOIN, PeeweeException, fn
 import json
@@ -37,6 +38,7 @@ from edubot.api.http import get_lang, get_payload
 from edubot.i18n import tr
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
+from edubot.services import classes as classes_service
 from edubot.services.ova_content import visible_in_course
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
@@ -65,9 +67,61 @@ def _is_tutor():
     return is_staff(g.student)
 
 
-def _turma_students():
+class _ScopeError(Exception):
+    """?class_id= / ?subject_id= inválido ou de outro curso."""
+
+
+@app_tutor.errorhandler(_ScopeError)
+def _handle_scope_error(err):
+    return json.dumps({"Error": str(err)}), 404
+
+
+def _int_arg(name):
+    raw = request.args.get(name)
+    if raw in (None, ""):
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        raise _ScopeError("Turma ou matéria inválida")
+
+
+def _valid_class(class_id):
+    """Confere que a turma é do curso do professor (0 = alunos sem turma)."""
+    if class_id in (None, classes_service.NO_CLASS):
+        return class_id
+    if classes_service.class_in_course(class_id, g.student.__data__.get("course_id")) is None:
+        raise _ScopeError("Turma não encontrada")
+    return class_id
+
+
+def _class_arg():
+    """?class_id= opcional: sem ele, as rotas valem para o curso todo (como antes)."""
+    return _valid_class(_int_arg("class_id"))
+
+
+def _class_cond(class_id):
+    """Recorte de Students por turma, dentro do filtro de curso já aplicado."""
+    if class_id is None:
+        return Students.student_id.is_null(False)
+    if class_id == classes_service.NO_CLASS:
+        return Students.class_id.is_null()
+    return Students.class_id == class_id
+
+
+def _subject_arg():
+    """?subject_id= opcional, só de matéria oferecida no curso do professor."""
+    subject_id = _int_arg("subject_id")
+    if subject_id is not None and not Offerings.select().where(
+            (Offerings.course_id == g.student.__data__.get("course_id")) &
+            (Offerings.subject_id == subject_id)).exists():
+        raise _ScopeError("Matéria não encontrada")
+    return subject_id
+
+
+def _turma_students(class_id=None):
     course_id = g.student.course_id
-    cond = (Students.course_id == course_id) & (Students.role == "aluno")
+    cond = (Students.course_id == course_id) & (Students.role == "aluno") & _class_cond(class_id)
     # Migration 026: no curso-sandbox do modo DEMO a turma é pequena e criada pelo
     # próprio coordenador — lista todo mundo, inclusive quem ainda não estudou.
     if getattr(course_id, "is_demo", False):
@@ -190,6 +244,56 @@ def _student_summaries(students):
     return out
 
 
+def _apply_subject(rows, subject_id):
+    """Consumo e taxa de erro só da matéria aberta. O `risco` continua sendo o do
+    aluno no curso inteiro: duas definições de risco na plataforma confundiriam."""
+    ids = [r["student_id"] for r in rows]
+    if not ids:
+        return rows
+    consumo = dict(OVAProgress
+                   .select(OVAProgress.student_id, fn.AVG(OVAProgress.perc_scrolled))
+                   .join(OVAs, on=(OVAProgress.ova_id == OVAs.ova_id))
+                   .where(OVAProgress.student_id.in_(ids) & (OVAs.subject_id == subject_id))
+                   .group_by(OVAProgress.student_id).tuples())
+    erros = {sid: (total, int(wrong or 0)) for sid, total, wrong in (Attempts
+             .select(Attempts.student_id, fn.COUNT(Attempts.attempt_id),
+                     fn.SUM(Case(None, [(Attempts.is_correct == False, 1)], 0)))
+             .join(Questions, on=(Attempts.question_id == Questions.question_id))
+             .join(Competencies, on=(Questions.competency_id == Competencies.competency_id))
+             .where(Attempts.student_id.in_(ids) & (Competencies.subject_id == subject_id))
+             .group_by(Attempts.student_id).tuples())}
+    for r in rows:
+        total, wrong = erros.get(r["student_id"], (0, 0))
+        r["consumo_percentual"] = int(consumo.get(r["student_id"]) or 0)
+        r["taxa_erro"] = round(wrong / total, 2) if total else None
+    return rows
+
+
+@app_tutor.route("/tutor/classes", methods=["GET"])
+@cross_origin()
+@require_auth
+def tutor_classes():
+    """"Minhas turmas" (modelo Canvas): um bloco por matéria e turma que a cursa.
+
+    Curso sem turmas cadastradas devolve um bloco por matéria com class_id 0 e o
+    nome do curso, para a tela nunca ficar vazia."""
+    if not _is_tutor():
+        return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    try:
+        course = g.student.course_id
+        if course is None:
+            return json.dumps({"turmas": []}), 200
+        if course.is_demo:
+            # Turma-sandbox criada antes da migration_028: ganha as turmas aqui.
+            from edubot.services import demo
+            demo.ensure_classes(course)
+        cards = classes_service.class_cards(course, get_lang(), _turma_students, _student_summaries)
+        return json.dumps({"turmas": cards}, default=str), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
+
+
 @app_tutor.route("/tutor/turma", methods=["GET"])
 @cross_origin()
 @require_auth
@@ -197,7 +301,10 @@ def tutor_turma():
     if not _is_tutor():
         return json.dumps({"Error": "Acesso restrito a tutores."}), 403
     try:
-        alunos = _student_summaries(_turma_students())
+        subject_id = _subject_arg()
+        alunos = _student_summaries(_turma_students(_class_arg()))
+        if subject_id is not None:
+            alunos = _apply_subject(alunos, subject_id)
         # ordena por mais críticos primeiro (mais alertas, depois menos consumo)
         alunos.sort(key=lambda a: (-a["alertas_abertos"], a["consumo_percentual"]))
         return json.dumps({"total": len(alunos), "alunos": alunos}, default=str), 200
@@ -218,7 +325,7 @@ def tutor_alerts():
         rows = (Alerts
                 .select(Alerts, Students)
                 .join(Students)
-                .where((Students.course_id == course_id) &
+                .where((Students.course_id == course_id) & _class_cond(_class_arg()) &
                        # B.5: itens da fila de aprovação vivem em /tutor/queue,
                        # não poluem a central de alertas informativos.
                        (Alerts.status != "aguardando_aprovacao"))
@@ -319,7 +426,7 @@ def tutor_reset_password():
 def tutor_create_student():
     """Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
 
-    Body: {nome, perfil?}. `perfil` (destaque | mediano | em_risco | inativo) gera
+    Body: {nome, perfil?, class_id?} (sem class_id, entra na primeira turma). `perfil` (destaque | mediano | em_risco | inativo) gera
     um histórico de exemplo pelos serviços reais (BKT + regras da proatividade);
     sem perfil, o aluno nasce zerado. Devolve RA e senha UMA vez — com eles, dá
     para entrar como esse aluno na tela de login normal.
@@ -339,8 +446,13 @@ def tutor_create_student():
     if Students.select().where((Students.course_id == g.student.course_id) &
                                (Students.role == "aluno")).count() >= MAX_TURMA:
         return json.dumps({"Error": f"A turma de demonstração aceita até {MAX_TURMA} alunos."}), 400
+    class_id = data.get("class_id") or None
+    if class_id is not None:
+        if isinstance(class_id, bool) or not isinstance(class_id, int):
+            return json.dumps({"Error": "Turma inválida."}), 400
+        _valid_class(class_id)
     try:
-        student, senha = demo.create_student(g.student, nome, profile=perfil)
+        student, senha = demo.create_student(g.student, nome, profile=perfil, class_id=class_id)
         return json.dumps({"ok": True, "aluno": _student_summary(student),
                            "ra": student.ra, "senha": senha}, default=str), 201
     except PeeweeException:
@@ -364,6 +476,10 @@ def tutor_mastery():
     try:
         lang = get_lang()
         course_id = g.student.course_id
+        class_id, subject_id = _class_arg(), _subject_arg()
+        offered = Offerings.course_id == course_id
+        if subject_id is not None:
+            offered = offered & (Offerings.subject_id == subject_id)
 
         # Competências do curso (colunas do heatmap), ordenadas POR ASSUNTO para o
         # front conseguir agrupar as colunas por disciplina (Plano 5).
@@ -376,7 +492,7 @@ def tutor_mastery():
                              Subjects.subject_name_en.alias("subject_nome_en"))
                      .join(Subjects, on=(Competencies.subject_id == Subjects.subject_id))
                      .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
-                     .where(Offerings.course_id == course_id)
+                     .where(offered)
                      .order_by(Subjects.subject_id, Competencies.competency_id)
                      .distinct()
                      .dicts())
@@ -394,8 +510,13 @@ def tutor_mastery():
                         StudentMastery.p_mastery.alias("p_mastery"),
                         Students.student_name.alias("nome"))
                 .join(Students, on=(StudentMastery.student_id == Students.student_id))
-                .where((Students.course_id == course_id) & (Students.role == "aluno"))
+                .where((Students.course_id == course_id) & (Students.role == "aluno") &
+                       _class_cond(class_id))
                 .dicts())
+        if subject_id is not None:
+            # Só quem tem domínio medido NESTA matéria entra na matriz dela.
+            shown = {c["competency_id"] for c in comp_meta}
+            rows = [r for r in rows if r["competency_id"] in shown]
 
         by_student = {}      # sid -> {nome, celulas:{cid:p}}
         by_comp = {}         # cid -> [p, ...]
@@ -479,7 +600,7 @@ def tutor_queue():
         rows = (Alerts
                 .select(Alerts, Students)
                 .join(Students)
-                .where((Students.course_id == g.student.course_id) &
+                .where((Students.course_id == g.student.course_id) & _class_cond(_class_arg()) &
                        (Alerts.status == "aguardando_aprovacao"))
                 .order_by(Alerts.created_at.desc())
                 .limit(50))
@@ -754,7 +875,7 @@ def tutor_evaluate():
         # Mesma avaliação usada pelos gatilhos por evento (fonte única): perfil
         # -> regras -> intervenção/alerta deduplicados. Aqui varre a turma.
         criados = 0
-        for student in _turma_students():
+        for student in _turma_students(_class_arg()):
             if evaluate_student(student) is not None:
                 criados += 1
         return json.dumps({"alertas_criados": criados}), 200

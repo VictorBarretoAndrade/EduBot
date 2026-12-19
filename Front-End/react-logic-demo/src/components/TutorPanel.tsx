@@ -6,17 +6,21 @@ as regras do EduBot no servidor (POST /tutor/evaluate) e gera os alertas dos
 alunos em risco — o beat "o Engage-Agent envia o plano de retomada e alerta o tutor".
 */
 import { AlertTriangle, Bell, Check, Copy, KeyRound, LoaderCircle, RefreshCw, Target, UserPlus, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   MasteryColumn,
   MasteryRow,
   StudentRisk,
   TurmaStudent,
   TutorAlert,
+  TutorClassCard,
+  TutorScope,
   ackTutorAlert,
   evaluateTurma,
   getTurma,
   getTutorAlerts,
+  getTutorClasses,
   getTutorMastery,
   tutorResetPassword
 } from "../services/api";
@@ -62,46 +66,83 @@ export const riscoDetalhe = (risco: StudentRisk, t: Translate): string => {
 };
 
 // `demo` (migration 026): coordenador do modo DEMO — libera "Adicionar aluno".
-export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
+export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: TutorScope }) => {
   const t = useT();
   const [adding, setAdding] = useState(false);
   const { lang } = useLanguage();
   const [alunos, setAlunos] = useState<TurmaStudent[]>([]);
   const [alertas, setAlertas] = useState<TutorAlert[]>([]);
   const [mastery, setMastery] = useState<{ competencias: MasteryColumn[]; matriz: MasteryRow[] } | null>(null);
+  const [classInfo, setClassInfo] = useState<TutorClassCard | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
   const toast = useToast();
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const load = () =>
-    Promise.all([getTurma(), getTutorAlerts(), getTutorMastery().catch(() => null)])
-      .then(([turma, al, mast]) => {
+  const load = (showSpinner = false) => {
+    const reqId = ++reqIdRef.current;
+    if (showSpinner) setLoading(true);
+    setNotFound(false);
+    return Promise.all([
+      getTurma(scope),
+      getTutorAlerts(scope),
+      getTutorMastery(scope).catch(() => null),
+      getTutorClasses().catch(() => null)
+    ])
+      .then(([turma, al, mast, cls]) => {
+        if (reqId !== reqIdRef.current) return;
         setAlunos(turma.alunos);
         setAlertas(al.alertas);
         setMastery(mast);
+        if (cls) {
+          const found = cls.turmas.find(
+            (c) => c.class_id === scope.classId && c.subject_id === scope.subjectId
+          );
+          setClassInfo(found ?? null);
+        }
       })
-      .catch(() => toast.error(t("Não foi possível carregar o painel da turma.", "Couldn't load the class panel.")))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (reqId !== reqIdRef.current) return;
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+        } else {
+          toast.error(t("Não foi possível carregar o painel da turma.", "Couldn't load the class panel."));
+        }
+      })
+      .finally(() => {
+        if (reqId === reqIdRef.current) setLoading(false);
+      });
+  };
 
   useEffect(() => {
-    load();
+    mountedRef.current = true;
+    void load(true);
+    return () => {
+      reqIdRef.current += 1;
+      mountedRef.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang]);
+  }, [lang, scope.classId, scope.subjectId]);
 
   const analisar = async () => {
     setEvaluating(true);
     try {
-      const { alertas_criados } = await evaluateTurma();
+      const { alertas_criados } = await evaluateTurma(scope);
+      if (!mountedRef.current) return;
       toast.success(
         alertas_criados > 0
           ? t(`${alertas_criados} ${alertas_criados === 1 ? "novo alerta gerado" : "novos alertas gerados"} pela Learnia.`, `${alertas_criados} new ${alertas_criados === 1 ? "alert" : "alerts"} from Learnia.`)
           : t("Análise concluída — nenhum aluno novo em zona de risco.", "Analysis complete — no new at-risk students.")
       );
-      await load();
+      await load(false);
     } catch {
-      toast.error(t("Não foi possível rodar a análise da turma.", "Couldn't run the class analysis."));
+      if (mountedRef.current) {
+        toast.error(t("Não foi possível rodar a análise da turma.", "Couldn't run the class analysis."));
+      }
     } finally {
-      setEvaluating(false);
+      if (mountedRef.current) setEvaluating(false);
     }
   };
 
@@ -144,7 +185,26 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
         <RelevoLoader size={44} />
+        <span className="sr-only" role="status">{t("Carregando", "Loading")}</span>
       </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <section className="card space-y-3 p-6" role="alert">
+        <p className="font-semibold text-ink">
+          {t("Turma não encontrada.", "Class not found.")}
+        </p>
+        <div>
+          <a
+            href="#/tutor"
+            className="inline-flex items-center text-sm font-semibold text-trail-text underline underline-offset-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            {t("← Minhas turmas", "← My classes")}
+          </a>
+        </div>
+      </section>
     );
   }
 
@@ -166,13 +226,33 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
       ? Math.round((valoresDominio.reduce((acc, v) => acc + v, 0) / valoresDominio.length) * 100)
       : null;
 
+  const periodo = classInfo?.periodo?.trim();
+  const subtituloTurma = classInfo
+    ? periodo
+      ? `${periodo} · ${classInfo.turma}`
+      : classInfo.turma
+    : null;
+
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="k k-muted">{t("Painel do professor", "Teacher dashboard")}</p>
-          <h1 className="h-display mt-2 text-ink">{t("Minha turma", "My class")}</h1>
-          <p className="mt-2 text-muted">{t("Acompanhe a turma e os alertas preventivos da Learnia.", "Monitor your class and early alerts from Learnia.")}</p>
+          <a
+            href="#/tutor"
+            className="inline-flex items-center text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            {t("← Minhas turmas", "← My classes")}
+          </a>
+          <h1 className="h-display mt-2 text-ink">
+            {classInfo?.materia ?? t("Turma", "Class")}
+          </h1>
+          <p className="mt-1.5 text-muted">
+            {subtituloTurma ??
+              t(
+                "Acompanhe a turma e os alertas preventivos da Learnia.",
+                "Monitor your class and early alerts from Learnia."
+              )}
+          </p>
         </div>
         <div className="flex flex-wrap gap-3">
           {demo && (
@@ -190,7 +270,11 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
             disabled={evaluating}
             className="btn btn-pri"
           >
-            {evaluating ? <LoaderCircle className="animate-spin" size={18} /> : <RefreshCw size={18} />}
+            {evaluating ? (
+              <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />
+            ) : (
+              <RefreshCw size={18} aria-hidden="true" />
+            )}
             {t("Analisar turma", "Analyze class")}
           </button>
         </div>
@@ -198,7 +282,13 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
 
       {demo && adding && (
         <div id="add-student-form">
-          <AddStudentForm onClose={() => setAdding(false)} onCreated={load} />
+          <AddStudentForm
+            classId={scope.classId}
+            onClose={() => setAdding(false)}
+            onCreated={() => {
+              void load(false);
+            }}
+          />
         </div>
       )}
 
@@ -309,10 +399,10 @@ export const TutorPanel = ({ demo = false }: { demo?: boolean }) => {
       </div>
 
       {/* B.5 — fila de aprovação das ações propostas pelo agente */}
-      <ApprovalQueue />
+      <ApprovalQueue scope={scope} />
 
       {/* D.6 — heatmap turma × competência (domínio por BKT) */}
-      <MasteryHeatmap />
+      <MasteryHeatmap scope={scope} />
     </section>
   );
 };

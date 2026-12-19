@@ -16,6 +16,7 @@ import {
 } from "../../services/authoring";
 import { useToast } from "../ui/Toast";
 import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton } from "./PdfUploadButton";
+import { ReceivingClasses } from "./ReceivingClasses";
 
 interface PlanStepProps {
   subjects: AuthoringSubject[];
@@ -321,6 +322,7 @@ export const PlanStep = ({
               </option>
             ))}
           </select>
+          <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
         </div>
 
         <div>

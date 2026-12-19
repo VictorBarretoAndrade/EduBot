@@ -25,6 +25,7 @@ from edubot.data.models.offerings import Offerings
 from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.subjects import Subjects
 from edubot.services import demo, ova_schema
+from edubot.services.classes import classes_by_subject
 from edubot.services.ova_content import draft_to_dict, publish_draft
 
 app_authoring = Blueprint("authoring", __name__)
@@ -41,14 +42,16 @@ _gen_calls = defaultdict(deque)
 
 # Cota diária da DEMO pública com IA real (as contas da demo são anônimas: sem
 # isto, visitantes esgotariam o teto diário da autoria de todo mundo). Conta
-# chamadas de geração (cada OVA usa ~9: esboço, seções, questões, mídia,
-# tradução). Em memória: zera ao reiniciar o processo, o que é aceitável aqui.
+# chamadas de geração. Com IA real um OVA completo gasta ~25 (medido em 16/12 com
+# tools/smoke_autoria.py), então os padrões dão ~10 OVAs por conta e ~48 por dia.
+# O gasto em dinheiro continua limitado pelo teto EDUBOT_AUTHORING_DAILY_BUDGET_USD.
+# Em memória: zera ao reiniciar o processo, o que é aceitável aqui.
 _demo_day = {"day": None, "total": 0, "by_author": defaultdict(int)}
 
 
 def _demo_limits():
-    return (int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY") or 30),
-            int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY") or 150))
+    return (int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY") or 250),
+            int(os.environ.get("EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY") or 1200))
 
 
 def reset_generation_limit():
@@ -352,12 +355,17 @@ def list_subjects():
               .order_by(Competencies.competency_id)):
         comps[c.__data__["subject_id"]].append(
             {"id": c.competency_id, "description": c.competency_description})
+    # Turmas que recebem o OVA de cada matéria (migration_028); vazio = curso sem turmas.
+    lang = get_lang()
+    by_course = {cid: classes_by_subject(cid, lang)
+                 for cid in {o.__data__["course_id"] for o in offerings}}
     return jsonify([{
         "subject_id": o.subject_id.subject_id,
         "name": o.subject_id.subject_name,
         "name_en": o.subject_id.subject_name_en,
         "course_id": o.__data__["course_id"],
         "competencies": comps[o.subject_id.subject_id],
+        "classes": by_course[o.__data__["course_id"]].get(o.subject_id.subject_id, []),
     } for o in offerings])
 
 

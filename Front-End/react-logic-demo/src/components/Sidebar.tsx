@@ -38,7 +38,7 @@ const navItems: NavItem[] = [
 ];
 
 // Itens exclusivos de tutor/admin (gestão pedagógica)
-const tutorItem: NavItem = { id: "tutor", pt: "Minha turma", en: "My class", icon: Users };
+const tutorItem: NavItem = { id: "tutor", pt: "Minhas turmas", en: "My classes", icon: Users };
 // Plano 5 (20.2): visão do curso — "tudo que o sistema rastreia" da turma.
 const gestorItem: NavItem = { id: "gestor", pt: "Visão do programa", en: "Program overview", icon: LayoutDashboard };
 const criarOvaItem: NavItem = { id: "criar-ova", pt: "Criar OVA com IA", en: "Create module with AI", icon: Sparkles };

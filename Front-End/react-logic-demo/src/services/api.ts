@@ -601,16 +601,45 @@ export interface TutorAlert {
   read: boolean;
 }
 
-export const getTurma = () => request<{ total: number; alunos: TurmaStudent[] }>("/tutor/turma");
-export const getTutorAlerts = () => request<{ alertas: TutorAlert[] }>(withLang("/tutor/alerts"));
+export interface TutorClassCard {
+  class_id: number;
+  turma: string;
+  periodo: string | null;
+  subject_id: number;
+  materia: string;
+  alunos: number;
+  em_risco: number;
+  modulos: number;
+  dominio_medio: number | null;
+}
+
+export type TutorScope = {
+  classId: number;
+  subjectId: number;
+};
+
+const withTutorScope = (path: string, scope?: TutorScope, includeSubject = true): string => {
+  if (!scope) return path;
+  const query = includeSubject
+    ? `class_id=${encodeURIComponent(scope.classId)}&subject_id=${encodeURIComponent(scope.subjectId)}`
+    : `class_id=${encodeURIComponent(scope.classId)}`;
+  return `${path}${path.includes("?") ? "&" : "?"}${query}`;
+};
+
+export const getTutorClasses = () =>
+  request<{ turmas: TutorClassCard[] }>(withLang("/tutor/classes"));
+export const getTurma = (scope?: TutorScope) =>
+  request<{ total: number; alunos: TurmaStudent[] }>(withTutorScope("/tutor/turma", scope));
+export const getTutorAlerts = (scope?: TutorScope) =>
+  request<{ alertas: TutorAlert[] }>(withLang(withTutorScope("/tutor/alerts", scope, false)));
 
 // Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
 // `perfil` gera um histórico de exemplo; RA e senha voltam UMA vez.
 export type DemoProfile = "destaque" | "mediano" | "em_risco" | "inativo";
-export const createTutorStudent = (nome: string, perfil: DemoProfile | null) =>
+export const createTutorStudent = (nome: string, perfil: DemoProfile | null, classId?: number) =>
   request<{ ok: boolean; aluno: TurmaStudent; ra: string; senha: string }>("/tutor/students", {
     method: "POST",
-    body: { nome, perfil }
+    body: classId != null && classId > 0 ? { nome, perfil, class_id: classId } : { nome, perfil }
   });
 
 // Plano 5 (19.1) — perfil detalhado de UM aluno para o professor. Mesmo shape de
@@ -678,8 +707,8 @@ export interface QuestionHealthItem {
 export const getQuestionHealth = () =>
   request<{ min_respostas: number; questoes: QuestionHealthItem[] }>(withLang("/tutor/question-health"));
 export const getTutorOverview = () => request<TutorOverview>(withLang("/tutor/overview"));
-export const evaluateTurma = () =>
-  request<{ alertas_criados: number }>("/tutor/evaluate", { method: "POST" });
+export const evaluateTurma = (scope?: TutorScope) =>
+  request<{ alertas_criados: number }>(withTutorScope("/tutor/evaluate", scope, false), { method: "POST" });
 
 // A.4: marca um alerta como tratado (read=true). Destrava a dedup por tipo — sem
 // isto o 1º alerta de cada tipo suprimia todos os futuros do mesmo aluno.
@@ -702,8 +731,10 @@ export interface MasteryRow {
   nome: string;
   celulas: { competency_id: number; p_mastery: number | null; status: string | null }[];
 }
-export const getTutorMastery = () =>
-  request<{ competencias: MasteryColumn[]; matriz: MasteryRow[] }>(withLang("/tutor/mastery"));
+export const getTutorMastery = (scope?: TutorScope) =>
+  request<{ competencias: MasteryColumn[]; matriz: MasteryRow[] }>(
+    withLang(withTutorScope("/tutor/mastery", scope))
+  );
 
 // B.5 — fila de aprovação: ações de tier alto propostas pelo EduBot.
 export interface QueueItem {
@@ -716,7 +747,8 @@ export interface QueueItem {
   proposed_action: { type: string; mensagem_aluno?: string; justificativa?: string } | null;
   created_at: string;
 }
-export const getTutorQueue = () => request<{ fila: QueueItem[] }>(withLang("/tutor/queue"));
+export const getTutorQueue = (scope?: TutorScope) =>
+  request<{ fila: QueueItem[] }>(withLang(withTutorScope("/tutor/queue", scope, false)));
 
 // B.6 — KPI do agente: taxa de aceitação das intervenções por tipo.
 export interface AgentKpi {

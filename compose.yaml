@@ -83,8 +83,11 @@ services:
       # B.2/B.4 — guarda de orçamento diário, redator por caso e circuit breaker.
       # (O compose só repassa o que está listado aqui: sem estas linhas, os
       # valores do .env NÃO chegam ao container.)
-      EDUBOT_DAILY_BUDGET_USD: ${EDUBOT_DAILY_BUDGET_USD:-1.00}
+      EDUBOT_DAILY_BUDGET_USD: ${EDUBOT_DAILY_BUDGET_USD:-5.00}
       EDUBOT_AUTHORING_DAILY_BUDGET_USD: ${EDUBOT_AUTHORING_DAILY_BUDGET_USD:-20.00}
+      # Cota da DEMO pública (chamadas de geração por conta e no total do dia).
+      EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY: ${EDUBOT_AUTHORING_DEMO_CALLS_PER_AUTHOR_DAY:-250}
+      EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY: ${EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY:-1200}
       EDUBOT_AUTHORING_MODEL_STRONG: ${EDUBOT_AUTHORING_MODEL_STRONG:-}
       EDUBOT_AUTHORING_MODEL_FAST: ${EDUBOT_AUTHORING_MODEL_FAST:-}
       EDUBOT_YOUTUBE_API_KEY: ${EDUBOT_YOUTUBE_API_KEY:-}

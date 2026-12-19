@@ -31,6 +31,7 @@ const Evolution = lazy(() => import("./components/Evolution").then((m) => ({ def
 const Reforco = lazy(() => import("./components/Reforco").then((m) => ({ default: m.Reforco })));
 const PrivacyPage = lazy(() => import("./components/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
 const OvaReader = lazy(() => import("./components/ova/OvaReader").then((m) => ({ default: m.OvaReader })));
+const MyClasses = lazy(() => import("./components/MyClasses").then((m) => ({ default: m.MyClasses })));
 const TutorPanel = lazy(() => import("./components/TutorPanel").then((m) => ({ default: m.TutorPanel })));
 // Plano 5: detalhe do aluno visto pelo professor (#/aluno/:id) e painel do gestor.
 const TutorStudentDetail = lazy(() => import("./components/TutorStudentDetail").then((m) => ({ default: m.TutorStudentDetail })));
@@ -66,7 +67,7 @@ const LEGACY_VIEWS: Record<string, string> = {
 export const MODULE_STEPS = ["conteudo", "atividades", "quiz"] as const;
 export type ModuleStep = (typeof MODULE_STEPS)[number];
 
-type Route = { view: string; ovaId?: number; step?: ModuleStep; subjectId?: number; studentId?: number; draftId?: number };
+type Route = { view: string; ovaId?: number; step?: ModuleStep; classId?: number; subjectId?: number; studentId?: number; draftId?: number };
 
 const parseHash = (): Route => {
   const m = window.location.hash.match(/^#\/modulo\/(\d+)(?:\/(\w+))?/);
@@ -76,6 +77,8 @@ const parseHash = (): Route => {
   }
   const s = window.location.hash.match(/^#\/materia\/(\d+)/);
   if (s) return { view: "materia", subjectId: Number(s[1]) };
+  const tr = window.location.hash.match(/^#\/turma\/(\d+)\/(\d+)\/?$/);
+  if (tr) return { view: "turma", classId: Number(tr[1]), subjectId: Number(tr[2]) };
   // Plano 5 (19.2): #/aluno/:id abre o detalhe daquele aluno para o professor.
   const a = window.location.hash.match(/^#\/aluno\/(\d+)/);
   if (a) return { view: "aluno", studentId: Number(a[1]) };
@@ -177,6 +180,7 @@ const App = () => {
       initial.view === "module" ||
       initial.view === "materia" ||
       initial.view === "aluno" ||
+      initial.view === "turma" ||
       initial.view === "notfound" ||
       (initial.view === "criar-ova" && initial.draftId != null)
         ? window.location.hash
@@ -184,6 +188,14 @@ const App = () => {
     if (window.location.hash !== canonical) window.history.replaceState(null, "", canonical);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  // Última rota de turma visitada, para o voltar de #/aluno/:id retornar à turma de origem.
+  const lastTurmaHashRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (route.view === "turma" && route.classId != null && route.subjectId != null) {
+      lastTurmaHashRef.current = `#/turma/${route.classId}/${route.subjectId}`;
+    }
+  }, [route.view, route.classId, route.subjectId]);
 
   // Sessão expirada (401 com token): volta ao login com aviso.
   const [expiredNotice, setExpiredNotice] = useState(false);
@@ -193,6 +205,7 @@ const App = () => {
       setProfile(null);
       setError(null);
       landedRef.current = false;
+      lastTurmaHashRef.current = null;
       setExpiredNotice(true);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -219,6 +232,7 @@ const App = () => {
     // Próximo login na mesma aba conta como "primeiro carregamento": o staff
     // volta a cair em Minha turma, não na home de aluno.
     landedRef.current = false;
+    lastTurmaHashRef.current = null;
     window.location.hash = `#/${HOME}`;
   };
 
@@ -231,6 +245,7 @@ const App = () => {
         setProfile(null);
         setError(null);
         landedRef.current = false;
+        lastTurmaHashRef.current = null;
       }
     };
     window.addEventListener("storage", onStorage);
@@ -254,8 +269,8 @@ const App = () => {
       return;
     }
     if (isStaff) {
-      if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno", "notfound"].includes(view)) changeView(STAFF_HOME);
-    } else if (view === "tutor" || view === "gestor" || view === "aluno" || view === "criar-ova") {
+      if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno", "turma", "notfound"].includes(view)) changeView(STAFF_HOME);
+    } else if (view === "tutor" || view === "turma" || view === "gestor" || view === "aluno" || view === "criar-ova") {
       changeView(HOME);
     }
   }, [profile, isStaff, route, changeView]);
@@ -265,6 +280,7 @@ const App = () => {
   // para a home do novo papel.
   const onDemoSwitched = (next: Session) => {
     landedRef.current = false;
+    lastTurmaHashRef.current = null;
     setProfile(null);
     setSession(next);
     changeView(next.demo === "coordenador" ? STAFF_HOME : HOME);
@@ -328,7 +344,12 @@ const App = () => {
     // Plano 5: detalhe do aluno (professor). O backend também valida (404 fora
     // de escopo), mas o front não monta a tela para quem não é staff.
     if (route.view === "aluno" && route.studentId != null && isStaff) {
-      return <TutorStudentDetail studentId={route.studentId} onBack={() => changeView(STAFF_HOME)} />;
+      return (
+        <TutorStudentDetail
+          studentId={route.studentId}
+          onBack={() => navigate(lastTurmaHashRef.current ?? `#/${STAFF_HOME}`)}
+        />
+      );
     }
     if (route.view === "module" && moduleOva) {
       const backToSubject = () => (moduleOva.subject_id != null ? openSubject(moduleOva.subject_id) : changeView(HOME));
@@ -385,7 +406,16 @@ const App = () => {
     if (route.view === "pratica") return <Reforco profile={profile} onTracked={refreshProfile} />;
     if (route.view === "progresso") return <Evolution profile={profile} />;
     if (route.view === "privacidade") return <PrivacyPage profile={profile} />;
-    if (route.view === "tutor" && isStaff) return <TutorPanel demo={profile.estudante.demo === "coordenador"} />;
+    if (route.view === "tutor" && isStaff) return <MyClasses />;
+    if (route.view === "turma" && route.classId != null && route.subjectId != null && isStaff) {
+      return (
+        <TutorPanel
+          key={`${route.classId}-${route.subjectId}`}
+          demo={profile.estudante.demo === "coordenador"}
+          scope={{ classId: route.classId, subjectId: route.subjectId }}
+        />
+      );
+    }
     if (route.view === "gestor" && isStaff) return <ManagerDashboard />;
     if (route.view === "criar-ova" && isStaff) {
       return <CreateOvaPage draftId={route.draftId} onNavigate={navigate} onPublished={refreshProfile} />;
@@ -402,7 +432,11 @@ const App = () => {
   };
 
   // Aba destacada na barra lateral: matéria e módulo moram "dentro" de Minhas matérias.
-  const navView = ["module", "materia"].includes(route.view) ? HOME : route.view === "aluno" ? STAFF_HOME : route.view;
+  const navView = ["module", "materia"].includes(route.view)
+    ? HOME
+    : route.view === "aluno" || route.view === "turma"
+      ? STAFF_HOME
+      : route.view;
 
   return (
     <div className="min-h-screen bg-bg text-ink">

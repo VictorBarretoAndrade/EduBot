@@ -35,3 +35,6 @@ class Students(BaseModel):
     demo_owner_id = IntegerField(null=True)
     # 'coordenador' | 'aluno_teste' | 'exemplo' | 'criado' (NULL = conta real).
     demo_kind = CharField(max_length=20, null=True)
+    # Migration 028: turma do aluno (tabela classes). NULL = sem turma: vê todas as
+    # matérias do curso. Sem FK pelo mesmo motivo do demo_owner_id.
+    class_id = IntegerField(null=True)

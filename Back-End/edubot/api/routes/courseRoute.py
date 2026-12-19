@@ -13,6 +13,7 @@ from edubot.data.models.offerings import Offerings
 from edubot.data.models.subjects import Subjects
 from edubot.data.models.courses import Courses as _Courses
 from edubot.api.auth import require_auth
+from edubot.services.ova_content import offered_to
 
 # Create a route blueprint as a reusable component
 app_course = Blueprint("course", __name__)
@@ -65,6 +66,10 @@ def get_course_subjects(course_id):
             
             # Retrieve all subjects associated with the specified course ID
             subjects =  s.select(s.subject_id, s.subject_name).join(of).where(of.course_id == course_id)
+            # Aluno com turma (migration_028) só cursa as matérias dela.
+            if course_id == own and g.student.__data__.get("class_id"):
+                subjects = subjects.where(s.subject_id.in_(
+                    Offerings.select(Offerings.subject_id).where(offered_to(g.student))))
             subject_list = []
             
             for subject in subjects:

@@ -16,9 +16,10 @@ import { useToast } from "../ui/Toast";
 interface AddStudentFormProps {
   onClose: () => void;
   onCreated: () => void;
+  classId?: number;
 }
 
-export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
+export const AddStudentForm = ({ onClose, onCreated, classId }: AddStudentFormProps) => {
   const t = useT();
   const toast = useToast();
   const [nome, setNome] = useState("");
@@ -40,7 +41,7 @@ export const AddStudentForm = ({ onClose, onCreated }: AddStudentFormProps) => {
     if (!nome.trim()) return;
     setError(null);
     setBusy(true);
-    createTutorStudent(nome.trim(), perfil || null)
+    createTutorStudent(nome.trim(), perfil || null, classId)
       .then((r) => {
         setCreated({ nome: r.aluno.nome, ra: r.ra, senha: r.senha });
         setNome("");

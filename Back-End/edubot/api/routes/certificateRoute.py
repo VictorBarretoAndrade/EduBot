@@ -25,7 +25,7 @@ from edubot.data.models.resources import Resources
 from edubot.i18n import tr
 from edubot.services.certificates import MAX_BYTES, evaluate_certificate
 from edubot.services.events import emit as emit_event
-from edubot.services.ova_content import ova_visible_to
+from edubot.services.ova_content import offered_to, ova_visible_to
 
 app_certificate = Blueprint("certificate", __name__)
 
@@ -53,13 +53,11 @@ def _latest_submission(student, resource_id):
 
 
 def _course_resources(student):
-    course = student.course_id
-    course_id = course.course_id if course else None
     return (Resources
             .select(Resources, OVAs)
             .join(OVAs, on=(Resources.ova_id == OVAs.ova_id))
             .join(Offerings, on=(Offerings.subject_id == OVAs.subject_id))
-            .where((Offerings.course_id == course_id) &
+            .where(offered_to(student) &
                    (Resources.resource_type == EXTERNAL_COURSE))
             .order_by(Resources.resource_id))
 

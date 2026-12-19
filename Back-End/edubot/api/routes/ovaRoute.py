@@ -4,7 +4,7 @@
 import logging
 from flask import Blueprint, g, request
 from flask_cors import cross_origin
-from peewee import PeeweeException, fn # ORM library
+from peewee import PeeweeException, Value, fn # ORM library
 import json
 from collections import defaultdict
 
@@ -16,12 +16,19 @@ from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.students import Students
 from edubot.api.auth import get_current_student, require_auth
 from edubot.api.http import get_lang
-from edubot.services.ova_content import get_content, ova_visible_to, visible_in_course
+from edubot.services.ova_content import get_content, offered_to, ova_visible_to, visible_in_course
 
 
 def visible_in_course_alias(o, course_id):
     """visible_in_course para a tabela com alias `o`: globais ou do próprio curso."""
     return o.course_id.is_null() | (o.course_id == course_id)
+
+
+def _class_subjects_only(student, subjects):
+    """Aluno com turma (migration_028) só vê as matérias dela; os demais, sem recorte."""
+    if student is None or not student.__data__.get("class_id"):
+        return Value(1) == 1
+    return subjects.subject_id.in_(Offerings.select(Offerings.subject_id).where(offered_to(student)))
 
 
 # Create a route blueprint as a reusable component
@@ -48,7 +55,7 @@ def show_course_OVAs(course_id):
             o = OVAs.alias()
             
             # Query all OVAs for the specified course, joining the tables by their IDs and filtering by course ID
-            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where((of.course_id == course_id) & visible_in_course_alias(o, course_id)).order_by(
+            query = o.select(s.subject_id, s.subject_name, o.ova_id, o.ova_name, o.link, o.content_source).join(s).join(of).where((of.course_id == course_id) & visible_in_course_alias(o, course_id) & _class_subjects_only(g.student, s)).order_by(
                 s.subject_id, fn.COALESCE(o.position, o.ova_id), o.ova_id)
             
             # Initialize a defaultdict to handle missing keys automatically
@@ -85,7 +92,7 @@ def show_subject_OVAs(subject_id):
             # (ex.: o publicado num curso da demo); sem ele, só os globais.
             who = get_current_student()
             course_id = who.__data__.get("course_id") if who is not None else None
-            ovas = (OVAs.select().where((OVAs.subject_id == subject_id) & visible_in_course(course_id))
+            ovas = (OVAs.select().where((OVAs.subject_id == subject_id) & visible_in_course(course_id) & _class_subjects_only(who, OVAs))
                     .order_by(fn.COALESCE(OVAs.position, OVAs.ova_id), OVAs.ova_id))
             ova_list = []
             # For each OVA, append its ID and name to the list

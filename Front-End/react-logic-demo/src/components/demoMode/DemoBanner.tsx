@@ -45,15 +45,15 @@ export const DemoBanner = ({ kind, onSwitched }: DemoBannerProps) => {
 
   const steps = coord
     ? [
-        t("Veja a turma de exemplo: risco, domínio por competência e alertas já foram calculados pelos serviços reais.",
-          "Look at the sample class: risk, mastery per learning outcome and alerts were computed by the real services."),
+        t("Abra um bloco em “Minhas turmas” (matéria + turma): risco, domínio por competência e alertas já foram calculados pelos serviços reais.",
+          "Open a card in “My classes” (course + class): risk, mastery per learning outcome, and alerts were computed by the real services."),
         t("Clique num aluno para ver o desempenho detalhado, ou use “Adicionar aluno” para criar um (com ou sem histórico de exemplo).",
           "Click a student to see detailed performance, or use “Add student” to create one (with or without a sample history)."),
         t("Troque para a visão de aluno, estude um módulo e responda o quiz.", "Switch to the student view, study a module and take the quiz."),
         t("Volte e clique em “Analisar turma”: a Learnia reavalia o seu aluno de teste e o alerta aparece aqui.",
           "Come back and click “Analyze class”: Learnia re-evaluates your test student and the alert shows up here."),
-        t("Em “Criar OVA com IA”, cole o plano de uma aula: a IA monta o módulo (resumo, questões, vídeos e links) e você revisa e publica para a sua turma.",
-          "In “Create module with AI”, paste a lesson plan: the AI builds the module (summary, questions, videos and links); you review it and publish it to your class.")
+        t("Em “Criar OVA com IA”, cole o plano de uma aula: a IA monta o módulo (resumo, questões, vídeos e links) e você revisa e publica para todas as turmas da matéria.",
+          "In “Create module with AI”, paste a lesson plan: the AI builds the module (summary, questions, videos and links); you review it and publish it to every class taking the course.")
       ]
     : [
         t("Você é o aluno de teste da sua turma de demonstração — começa sem nenhum histórico.",

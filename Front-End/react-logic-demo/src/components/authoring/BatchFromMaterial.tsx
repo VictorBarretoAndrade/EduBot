@@ -30,6 +30,7 @@ import {
   planModulesFromMaterial
 } from "../../services/authoring";
 import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton } from "./PdfUploadButton";
+import { ReceivingClasses } from "./ReceivingClasses";
 
 type BatchStep = 1 | 2 | 3;
 
@@ -546,6 +547,7 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
                   </option>
                 ))}
               </select>
+              <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
             </div>
 
             <div>

@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from peewee import fn
 
 from edubot.data.models.base import db
+from edubot.data.models.classes import ClassSubjects
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.ova_content import OvaContent
 from edubot.data.models.ova_draft import OvaDraft
@@ -106,12 +107,27 @@ def visible_in_course(course_id):
     return OVAs.course_id.is_null() | (OVAs.course_id == course_id)
 
 
+def offered_to(student):
+    """Expressão peewee sobre Offerings: matérias que o usuário cursa.
+
+    Curso do usuário e, se ele tem turma (migration_028), só as matérias dela. É
+    subconsulta (não query à parte), então não muda a contagem de consultas."""
+    data = getattr(student, "__data__", {}) or {}
+    cond = Offerings.course_id == data.get("course_id")
+    if data.get("class_id"):
+        cond = cond & Offerings.subject_id.in_(
+            ClassSubjects.select(ClassSubjects.subject_id)
+            .where(ClassSubjects.class_id == data["class_id"]))
+    return cond
+
+
 def ova_visible_to(student, ova):
     """O usuário do token pode ver este OVA?
 
     - OVA de um curso (course_id preenchido): só quem é desse curso; admin sem
       curso (coordenação geral) vê tudo.
-    - OVA global: staff vê; aluno só se a matéria é oferecida no curso dele."""
+    - OVA global: staff vê; aluno só se a matéria é oferecida no curso dele.
+    - Aluno com turma (migration_028): só OVAs das matérias da turma."""
     if ova is None:
         return False
     data = getattr(student, "__data__", {}) or {}
@@ -119,12 +135,16 @@ def ova_visible_to(student, ova):
     role = data.get("role")
     is_admin = role == "admin" or bool(data.get("is_admin"))
     owner = ova.__data__.get("course_id")
+    staff = role in ("tutor", "admin") or is_admin
     if owner is not None:
-        return owner == course_id or (is_admin and course_id is None)
-    if role in ("tutor", "admin") or is_admin:
+        if owner != course_id:
+            return is_admin and course_id is None
+        if staff or not data.get("class_id"):
+            return True
+    elif staff:
         return True
     return course_id is not None and Offerings.select().where(
-        (Offerings.course_id == course_id) &
+        offered_to(student) &
         (Offerings.subject_id == ova.__data__["subject_id"])).exists()
 
 
@@ -196,7 +216,8 @@ def publish_draft(draft, author):
             content_source="db",
             created_by=author_id,
             position=last_pos + 1,
-            # visível só no curso em que o rascunho foi criado (demo isolada)
+            # visível só no curso em que o rascunho foi criado (demo isolada); dentro
+            # dele, recebem todas as turmas que cursam a matéria (migration_028).
             course_id=draft.__data__.get("course_id"))
 
         # 5) conteúdo PT sempre; EN só com tradução pronta
