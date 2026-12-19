@@ -392,8 +392,17 @@ def messages_create(system, messages, tools=None, max_tokens=None, model=None,
     rede nem no circuit breaker."""
     from edubot.services import ai_budget  # tardio: services importa agent
     ai_budget.ensure_available()
-    resp = _send(system, messages, tools=tools, max_tokens=max_tokens, model=model,
-                 tool_choice=tool_choice, timeout=timeout, breaker=breaker)
+    try:
+        resp = _send(system, messages, tools=tools, max_tokens=max_tokens, model=model,
+                     tool_choice=tool_choice, timeout=timeout, breaker=breaker)
+    except Exception as err:
+        if "timeout" in type(err).__name__.lower():
+            # O provider cobra mesmo quando paramos de esperar. Sem os números dele, conta
+            # por cima: ~3 caracteres por token na entrada e a saída máxima permitida.
+            sent = json.dumps([system, messages, tools], ensure_ascii=False, default=str)
+            ai_budget.record(PROVIDER, model_id(model), {
+                "input_tokens": len(sent) // 3, "output_tokens": max_tokens or MAX_TOKENS})
+        raise
     ai_budget.record(PROVIDER, getattr(resp, "model", None) or model_id(model),
                      getattr(resp, "usage", None))
     return resp
