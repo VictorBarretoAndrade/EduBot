@@ -53,6 +53,7 @@ export const Login = ({ onLogged }: LoginProps) => {
       .catch(() => setConfig({ google_client_id: null, demo_sem_login: false }));
   }, []);
   const google = Boolean(config?.google_client_id);
+  const raEnabled = config?.login_ra !== false;
   const demoSignIn = config && (
     <DemoSignIn
       config={config}
@@ -156,12 +157,12 @@ export const Login = ({ onLogged }: LoginProps) => {
             <h1 className="mt-2 text-[32px] font-bold leading-[1.05] tracking-[-0.04em] text-ink">{t("Entrar na plataforma", "Sign in to the platform")}</h1>
             {!config && <RelevoLoader className="mt-6" size={36} hint={t("Carregando", "Loading")} />}
             {config && google && demoSignIn}
-            {config && google && !showRa && (
+            {config && google && raEnabled && !showRa && (
               <button type="button" onClick={() => setShowRa(true)} className={`mt-6 self-center ${linkClass}`}>
                 {t("Entrar com RA e senha da instituição", "Sign in with your school ID and password")}
               </button>
             )}
-            {config && (!google || showRa) && (
+            {config && raEnabled && (!google || showRa) && (
             <>
             <p className={google ? "mt-8 text-muted" : "mt-2 text-muted"}>{t("Use seu RA (ou usuário) e a senha da instituição.", "Use your student ID (or username) and school password.")}</p>
 
@@ -247,6 +248,9 @@ export const Login = ({ onLogged }: LoginProps) => {
             </>
             )}
             {config && !google && demoSignIn}
+            {config && !google && !raEnabled && !config.demo_sem_login && (
+              <p role="status" className="mt-6 text-muted">{t("A entrada está indisponível no momento.", "Sign-in is currently unavailable.")}</p>
+            )}
           </>
         )}
 

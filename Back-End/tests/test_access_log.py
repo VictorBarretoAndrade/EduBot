@@ -119,3 +119,11 @@ def test_quiz_conta_respondidas_e_acertos_so_do_aluno(client, auth, seeded_db):
     Answers.create(student_id=2, question_id=2)
     q = _j(client.get("/student/me", headers=auth(1)))["ovas"][0]["quiz"]
     assert (q["respondidas"], q["acertos"]) == (2, 1)
+
+
+def test_entrada_por_ra_pode_ser_desligada(client, google, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("EDUBOT_LOGIN_RA", "0")
+    assert client.post("/login", json={"ra": "111", "password": "111"}).status_code == 403
+    assert _j(client.get("/auth/config"))["login_ra"] is False
+    assert AccessLog.select().count() == 0
+    assert _google_login(client).status_code == 200

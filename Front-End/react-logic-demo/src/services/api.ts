@@ -364,6 +364,8 @@ export async function login(ra: string, password: string): Promise<Session> {
 export interface AuthConfig {
   google_client_id: string | null;
   demo_sem_login: boolean;
+  // false = entrada por RA e senha desligada (ausente em backend antigo = ligada).
+  login_ra?: boolean;
 }
 export const getAuthConfig = () => request<AuthConfig>("/auth/config");
 

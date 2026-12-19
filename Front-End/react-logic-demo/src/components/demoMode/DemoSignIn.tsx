@@ -158,7 +158,7 @@ export const DemoSignIn = ({ config, onLogged }: DemoSignInProps) => {
 
   return (
     <section aria-labelledby="demo-title" className="mt-6">
-      {!clientId && (
+      {!clientId && config.login_ra !== false && (
         <div className="k k-muted mb-5 flex items-center gap-3" aria-hidden="true">
           <span className="h-px flex-1 bg-line" />
           {t("ou", "or")}

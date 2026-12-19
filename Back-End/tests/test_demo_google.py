@@ -53,7 +53,7 @@ def _google_login(client):
 def test_config_sem_google(client, monkeypatch):
     monkeypatch.delenv("EDUBOT_GOOGLE_CLIENT_ID", raising=False)
     body = _j(client.get("/auth/config"))
-    assert body == {"google_client_id": None, "demo_sem_login": False}
+    assert body == {"google_client_id": None, "demo_sem_login": False, "login_ra": True}
     assert _google_login(client).status_code == 404
 
 

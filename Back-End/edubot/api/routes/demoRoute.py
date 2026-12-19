@@ -21,7 +21,8 @@ import logging
 from flask import Blueprint, g, request
 from flask_cors import cross_origin
 
-from edubot.api.auth import generate_token, login_throttled, require_auth
+from edubot.api.auth import (generate_token, login_throttled, password_login_enabled,
+                              require_auth)
 from edubot.api.google_auth import (google_client_ids, google_login_enabled,
                                     verify_google_credential)
 from edubot.api.http import get_payload
@@ -64,6 +65,7 @@ def auth_config():
     return json.dumps({
         "google_client_id": ids[0] if ids else None,
         "demo_sem_login": demo.anonymous_demo_enabled(),
+        "login_ra": password_login_enabled(),
     }), 200
 
 

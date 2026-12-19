@@ -5,11 +5,11 @@ Cria o aluno na turma de demonstração (POST /tutor/students). O perfil opciona
 gera um histórico de exemplo pelos serviços reais (tentativas → BKT, regras da
 proatividade → alerta), para o coordenador ver o aluno entrar no painel já com
 risco e domínio calculados. RA e senha aparecem UMA vez: com eles dá para entrar
-como esse aluno pela tela de login normal.
+como esse aluno pela tela de login normal (some se a entrada por RA estiver desligada).
 */
 import { Copy, LoaderCircle, UserPlus, X } from "lucide-react";
-import { FormEvent, useState } from "react";
-import { ApiError, DemoProfile, createTutorStudent } from "../../services/api";
+import { FormEvent, useEffect, useState } from "react";
+import { ApiError, DemoProfile, createTutorStudent, getAuthConfig } from "../../services/api";
 import { useT } from "../../i18n";
 import { useToast } from "../ui/Toast";
 
@@ -27,6 +27,11 @@ export const AddStudentForm = ({ onClose, onCreated, classId }: AddStudentFormPr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ nome: string; ra: string; senha: string } | null>(null);
+
+  const [raEnabled, setRaEnabled] = useState(true);
+  useEffect(() => {
+    getAuthConfig().then((c) => setRaEnabled(c.login_ra !== false)).catch(() => undefined);
+  }, []);
 
   const profiles: { value: DemoProfile | ""; label: string }[] = [
     { value: "", label: t("Sem histórico (começa do zero)", "No history (starts from scratch)") },
@@ -115,6 +120,7 @@ export const AddStudentForm = ({ onClose, onCreated, classId }: AddStudentFormPr
       {created && (
         <div role="status" className="mt-4 rounded border border-mata/50 bg-mata/10 p-3 text-sm text-mata">
           <p className="font-semibold">{t(`${created.nome} entrou na turma.`, `${created.nome} joined the class.`)}</p>
+          {raEnabled && (<>
           <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
             {[
               { label: t("RA", "ID"), value: created.ra },
@@ -138,6 +144,7 @@ export const AddStudentForm = ({ onClose, onCreated, classId }: AddStudentFormPr
             {t("Anote agora: a senha só aparece aqui. Com ela você entra como esse aluno pela tela de login.",
                "Write it down now: the password is only shown here. Use it on the sign-in screen to enter as this student.")}
           </p>
+          </>)}
         </div>
       )}
     </section>

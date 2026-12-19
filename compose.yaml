@@ -47,6 +47,8 @@ services:
       # sem cadastro some. EDUBOT_OWNER_EMAILS: quem vê a tela "Acessos". O curso
       # base fornece as matérias da turma de demonstração.
       EDUBOT_GOOGLE_CLIENT_ID: ${EDUBOT_GOOGLE_CLIENT_ID:-}
+      # 0 desliga a entrada por RA e senha (só Google).
+      EDUBOT_LOGIN_RA: ${EDUBOT_LOGIN_RA:-1}
       EDUBOT_OWNER_EMAILS: ${EDUBOT_OWNER_EMAILS:-}
       EDUBOT_DEMO_SEM_LOGIN: ${EDUBOT_DEMO_SEM_LOGIN:-1}
       EDUBOT_DEMO_BASE_COURSE: ${EDUBOT_DEMO_BASE_COURSE:-1}

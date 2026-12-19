@@ -16,7 +16,8 @@ from edubot.data.models.courses import Courses
 # Fase 4d (A5): verificação por hash PBKDF2 + upgrade-on-login do seed legado
 # A.3: rate-limit contra força bruta (RA enumerável, senha do seed = RA)
 from edubot.api.auth import (generate_token, hash_password, is_hashed,
-                             login_throttled, record_login_failure, verify_password)
+                             login_throttled, password_login_enabled,
+                             record_login_failure, verify_password)
 
 from edubot.services import access_log
 
@@ -29,6 +30,8 @@ app_login = Blueprint('login', __name__)
 @cross_origin()
 def login():
     if request.method == "POST":
+        if not password_login_enabled():
+            return json.dumps({"Error": "A entrada por RA e senha está desligada."}), 403
         try:
             # Retrieve the JSON payload sent by the front-end
             login_data = get_payload()
