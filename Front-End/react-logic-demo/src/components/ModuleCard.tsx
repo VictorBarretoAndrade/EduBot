@@ -49,11 +49,13 @@ export const ModuleCard = ({ ova, index, onOpen }: { ova: OvaState; index: numbe
   const quizDetail = () => {
     if (!quiz) return t("Teste o que aprendeu", "Check what you learned");
     if (quiz.respondidas > 0)
-      return t(`${quiz.acertos} de ${quiz.questoes} questões certas`, `${quiz.acertos} of ${quiz.questoes} questions correct`);
-    const total = plural(quiz.questoes, lang, ["questão", "questões"], ["question", "questions"]);
+      return t(
+        `${quiz.acertos} de ${quiz.respondidas} ${quiz.respondidas === 1 ? "questão certa" : "questões certas"}`,
+        `${quiz.acertos} of ${quiz.respondidas} ${quiz.respondidas === 1 ? "question" : "questions"} correct`
+      );
     return quiz.liberado
-      ? total
-      : t(`${total} · leia ${quiz.leitura_minima}% para liberar`, `${total} · read ${quiz.leitura_minima}% to unlock`);
+      ? t("Ainda não feito", "Not taken yet")
+      : t(`Leia ${quiz.leitura_minima}% do conteúdo para liberar`, `Read ${quiz.leitura_minima}% of the content to unlock`);
   };
 
   return (
@@ -125,7 +127,7 @@ export const ModuleCard = ({ ova, index, onOpen }: { ova: OvaState; index: numbe
           icon={Trophy}
           title="Quiz"
           detail={quizDetail()}
-          status={quiz && quiz.acertos === quiz.questoes ? done : undefined}
+          status={quiz && quiz.respondidas > 0 ? { kind: "ok", text: t("Feito", "Taken") } : undefined}
         />
       </ul>
     </article>

@@ -231,7 +231,7 @@ export interface OvaState {
   completed: boolean;
   recursos: ResourceState[];
   // Quiz do módulo (só módulo com questões; backend antigo não envia).
-  quiz?: { questoes: number; respondidas: number; acertos: number; leitura_minima: number; liberado: boolean };
+  quiz?: { respondidas: number; acertos: number; leitura_minima: number; liberado: boolean };
 }
 
 export interface CompetencyState {

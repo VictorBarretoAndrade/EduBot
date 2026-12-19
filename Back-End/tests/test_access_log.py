@@ -101,7 +101,7 @@ def test_perfil_traz_turma_e_quiz_de_cada_modulo(client, auth, seeded_db):
     assert p["estudante"]["turma"] == {"class_id": cls.class_id, "periodo": "2024.2",
                                        "nome": "Engenharia de Computação"}
     assert perfil("en")["estudante"]["turma"]["nome"] == "Computer Engineering"
-    assert p["ovas"][0]["quiz"] == {"questoes": 2, "respondidas": 0, "acertos": 0,
+    assert p["ovas"][0]["quiz"] == {"respondidas": 0, "acertos": 0,
                                     "leitura_minima": 70, "liberado": False}
 
     OVAProgress.create(student_id=1, ova_id=1, read_time=60, perc_scrolled=80, completed=False)
@@ -118,4 +118,4 @@ def test_quiz_conta_respondidas_e_acertos_so_do_aluno(client, auth, seeded_db):
     Answers.create(student_id=1, question_id=1)
     Answers.create(student_id=2, question_id=2)
     q = _j(client.get("/student/me", headers=auth(1)))["ovas"][0]["quiz"]
-    assert (q["questoes"], q["respondidas"], q["acertos"]) == (2, 2, 1)
+    assert (q["respondidas"], q["acertos"]) == (2, 1)

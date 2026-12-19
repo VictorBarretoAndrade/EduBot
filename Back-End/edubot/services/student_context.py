@@ -366,13 +366,13 @@ def build_student_profile(student, lang="pt"):
         r["rp_exists"] = r["rp_id"] is not None
         resources_by_ova.setdefault(r["ova_id"], []).append(r)
 
-    # --- Quiz de cada módulo: questões, respondidas e acertadas (1 query) ----
+    # --- Quiz de cada módulo: questões respondidas e acertadas (1 query) -----
+    # Sem o total do banco: o aluno só recebe as do nível dele (quiz.adaptive_pool).
     quiz_by_ova = {
-        ova_id: {"questoes": total, "respondidas": tried, "acertos": right}
-        for ova_id, total, tried, right in (
+        ova_id: {"respondidas": tried, "acertos": right}
+        for ova_id, tried, right in (
             Questions
             .select(Questions.ova_id,
-                    fn.COUNT(Questions.question_id.distinct()),
                     fn.COUNT(Attempts.question_id.distinct()),
                     fn.COUNT(Answers.question_id.distinct()))
             .join(Attempts, JOIN.LEFT_OUTER,
