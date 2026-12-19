@@ -4,32 +4,7 @@ import { useLanguage, useT } from "../i18n";
 import { TutorClassCard, getTutorClasses } from "../services/api";
 import { plural } from "../services/format";
 import { RelevoLoader } from "./brand/RelevoLoader";
-import { TopoMap } from "./brand/TopoMap";
-
-// Paleta determinística por subject_id: turmas da mesma matéria compartilham a mesma faixa.
-const SUBJECT_BANDS = [
-  { bar: "bg-mata", tint: "bg-mata/10 text-mata border-mata/50", badge: "bg-surface text-mata" },
-  { bar: "bg-ink", tint: "bg-surface-2 text-ink border-line-strong", badge: "bg-surface text-ink" },
-  { bar: "bg-trail", tint: "bg-trail/10 text-trail-text border-trail/40", badge: "bg-surface text-trail-text" },
-  { bar: "bg-mata", tint: "bg-surface-2 text-ink border-line", badge: "bg-mata text-on-ink" },
-  { bar: "bg-ink", tint: "bg-bg text-ink border-line-strong", badge: "bg-ink text-on-ink" },
-  { bar: "bg-trail", tint: "bg-trail/20 text-trail-text border-trail/40", badge: "bg-trail text-on-trail" }
-] as const;
-
-const STOPWORDS = new Set([
-  "de", "da", "do", "das", "dos", "e", "em", "para", "com",
-  "of", "and", "in", "to", "for", "the"
-]);
-
-function extrairSiglaMateria(materia: string): string {
-  const palavras = materia
-    .trim()
-    .split(/\s+/)
-    .filter((p) => p.length > 0 && !STOPWORDS.has(p.toLowerCase()));
-  if (palavras.length === 0) return "•";
-  if (palavras.length === 1) return palavras[0].slice(0, 2).toUpperCase();
-  return (palavras[0][0] + palavras[1][0]).toUpperCase();
-}
+import { SubjectBand, classLabel } from "./SubjectBlock";
 
 export const MyClasses = () => {
   const t = useT();
@@ -109,9 +84,7 @@ export const MyClasses = () => {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {turmas.map((item, i) => {
-            const band = SUBJECT_BANDS[Math.abs(item.subject_id) % SUBJECT_BANDS.length];
-            const periodo = item.periodo?.trim();
-            const subtitulo = periodo ? `${periodo} · ${item.turma}` : item.turma;
+            const subtitulo = classLabel(item.turma, item.periodo);
             const dominio =
               item.dominio_medio != null ? `${Math.round(item.dominio_medio * 100)}%` : "—";
 
@@ -122,21 +95,11 @@ export const MyClasses = () => {
                 style={{ animationDelay: `${i * 60}ms` }}
                 className="card sobe group flex flex-col overflow-hidden text-left transition-colors duration-rapido hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
-                <div className={`py-0.5 ${band.bar}`} aria-hidden="true" />
-                <div
-                  className={`relative flex items-center justify-between gap-2 overflow-hidden border-b px-5 py-2.5 ${band.tint}`}
-                >
-                  <TopoMap variant="faixa" className="opacity-70" />
-                  <span className="k relative">
-                    {plural(item.modulos, lang, ["módulo", "módulos"], ["module", "modules"])}
-                  </span>
-                  <span
-                    className={`num relative rounded px-1.5 py-0.5 text-xs font-bold ${band.badge}`}
-                    aria-hidden="true"
-                  >
-                    {extrairSiglaMateria(item.materia)}
-                  </span>
-                </div>
+                <SubjectBand
+                  subjectId={item.subject_id}
+                  materia={item.materia}
+                  label={plural(item.modulos, lang, ["módulo", "módulos"], ["module", "modules"])}
+                />
 
                 <div className="flex flex-1 flex-col justify-between p-5">
                   <div>

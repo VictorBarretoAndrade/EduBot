@@ -12,7 +12,7 @@ semana em dados mono, cartões de matéria em Folha com borda de 1 px (sem
 gradiente), o Explorador como tutor.
 */
 import { useInterventions } from "../hooks/useInterventions";
-import { ArrowRight, CalendarClock, Square, Volume2, X } from "lucide-react";
+import { ArrowRight, BookOpenText, CalendarClock, Square, Trophy, Volume2, X } from "lucide-react";
 import { ReactNode, useEffect, useState } from "react";
 import {
   GamificationMe,
@@ -35,6 +35,7 @@ import { WeeklyGoalsCard } from "./Gamification";
 import { safeSet } from "../services/storage";
 import { noticeTypeLabel } from "../services/labels";
 import { plural } from "../services/format";
+import { SubjectBand, classLabel } from "./SubjectBlock";
 
 export interface SubjectGroup {
   subject_id: number;
@@ -244,6 +245,7 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenModule, onOpenPracti
   const t = useT();
   const { lang } = useLanguage();
   const groups = groupBySubject(profile, profile.estudante.curso ?? t("Minhas matérias", "My courses"));
+  const turma = profile.estudante.turma;
   const firstName = profile.estudante.nome.split(" ")[0];
   const isFresh = !preview && profile.ovas.every((ova) => !ova.perc_scrolled && !ova.read_time);
   // U.4 — o módulo mais recente ainda não concluído.
@@ -322,33 +324,52 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenModule, onOpenPracti
               {groups.map((group, i) => {
                 const perc = subjectProgress(group);
                 const done = group.ovas.filter((ova) => ova.completed).length;
+                const quizzes = group.ovas.filter((ova) => ova.quiz);
+                const quizzesTried = quizzes.filter((ova) => ova.quiz!.respondidas > 0).length;
                 return (
                   <button
                     key={group.subject_id}
                     onClick={() => onOpenSubject(group.subject_id)}
                     style={{ animationDelay: `${i * 60}ms` }}
-                    className="card sobe group flex flex-col p-5 text-left transition-colors duration-rapido hover:border-ink"
+                    className="card sobe group flex flex-col overflow-hidden text-left transition-colors duration-rapido hover:border-ink"
                   >
-                    <span className="k k-muted">
-                      {plural(group.ovas.length, lang, ["módulo", "módulos"], ["module", "modules"])}
-                    </span>
-                    <span className="mt-1.5 text-xl font-bold leading-tight tracking-[-0.02em] text-ink">{group.nome}</span>
-                    <span className="mt-1 text-sm text-muted">
-                      {t(
-                        `${done} de ${group.ovas.length} ${group.ovas.length === 1 ? "módulo concluído" : "módulos concluídos"}`,
-                        `${done} of ${group.ovas.length} ${group.ovas.length === 1 ? "module" : "modules"} completed`
-                      )}
-                    </span>
-                    <Elev value={perc} small meta={perc >= 100} className="mt-5" />
-                    <span className="mt-3 flex items-center justify-between gap-3 text-sm">
-                      {perc >= 100 ? (
-                        <StatusTag kind="ok">{t("Concluída", "Completed")}</StatusTag>
-                      ) : (
-                        <span className="num text-[12px] text-muted">{t(`${perc}% do conteúdo`, `${perc}% of the content`)}</span>
-                      )}
-                      <span className="flex items-center gap-1.5 font-semibold text-ink">
-                        {t("Abrir", "Open")}
-                        <ArrowRight size={16} className="transition-transform duration-medio ease-subida group-hover:translate-x-1" aria-hidden="true" />
+                    <SubjectBand
+                      subjectId={group.subject_id}
+                      materia={group.nome}
+                      label={plural(group.ovas.length, lang, ["módulo", "módulos"], ["module", "modules"])}
+                    />
+                    <span className="flex flex-1 flex-col p-5">
+                      <span className="text-xl font-bold leading-tight tracking-[-0.02em] text-ink">{group.nome}</span>
+                      {turma && <span className="mt-1 text-sm text-muted">{classLabel(turma.nome, turma.periodo)}</span>}
+                      <span className="num mb-5 mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-3.5 text-xs text-muted">
+                        <span className="inline-flex items-center gap-1.5">
+                          <BookOpenText size={14} aria-hidden="true" />
+                          {t(
+                            `${done} de ${group.ovas.length} ${group.ovas.length === 1 ? "módulo concluído" : "módulos concluídos"}`,
+                            `${done} of ${group.ovas.length} ${group.ovas.length === 1 ? "module" : "modules"} completed`
+                          )}
+                        </span>
+                        {!preview && quizzes.length > 0 && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Trophy size={14} aria-hidden="true" />
+                            {t(
+                              `${quizzesTried} de ${quizzes.length} ${quizzes.length === 1 ? "quiz feito" : "quizzes feitos"}`,
+                              `${quizzesTried} of ${quizzes.length} ${quizzes.length === 1 ? "quiz" : "quizzes"} taken`
+                            )}
+                          </span>
+                        )}
+                      </span>
+                      <Elev value={perc} small meta={perc >= 100} className="mt-auto" />
+                      <span className="mt-3 flex items-center justify-between gap-3 text-sm">
+                        {perc >= 100 ? (
+                          <StatusTag kind="ok">{t("Concluída", "Completed")}</StatusTag>
+                        ) : (
+                          <span className="num text-[12px] text-muted">{t(`${perc}% do conteúdo`, `${perc}% of the content`)}</span>
+                        )}
+                        <span className="flex items-center gap-1.5 font-semibold text-ink">
+                          {t("Abrir", "Open")}
+                          <ArrowRight size={16} className="transition-transform duration-medio ease-subida group-hover:translate-x-1" aria-hidden="true" />
+                        </span>
                       </span>
                     </span>
                   </button>

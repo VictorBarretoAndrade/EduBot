@@ -18,6 +18,8 @@ from edubot.data.models.courses import Courses
 from edubot.api.auth import (generate_token, hash_password, is_hashed,
                              login_throttled, record_login_failure, verify_password)
 
+from edubot.services import access_log
+
 # Create a route blueprint as a reusable component
 app_login = Blueprint('login', __name__)
 
@@ -59,6 +61,8 @@ def login():
             if not is_hashed(student.student_password):
                 student.student_password = hash_password(password)
                 student.save()
+
+            access_log.record(student, access_log.PASSWORD)
 
             # G.2 (Plano 2) — conquistas retroativas: no login, desbloqueia o que
             # o aluno já cumpre (ex.: dados anteriores à gamificação). Best-effort.

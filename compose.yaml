@@ -42,10 +42,12 @@ services:
       # Vírgula separa múltiplas; "*" libera geral (só dev).
       EDUBOT_CORS_ORIGINS: ${EDUBOT_CORS_ORIGINS:-http://localhost:8010}
       # Migration 026 — modo DEMO. EDUBOT_DEMO_SEM_LOGIN=1 mostra o botão "Entrar
-      # no Demo" (sem cadastro, uma turma por navegador); 0 esconde. O Google é
-      # opcional: sem client id, o botão dele não aparece. O curso base fornece
-      # as matérias da turma de demonstração.
+      # no Demo" (sem cadastro, uma turma por navegador); 0 esconde. Com o client
+      # id do Google preenchido, a demo passa a EXIGIR o login com Google e o botão
+      # sem cadastro some. EDUBOT_OWNER_EMAILS: quem vê a tela "Acessos". O curso
+      # base fornece as matérias da turma de demonstração.
       EDUBOT_GOOGLE_CLIENT_ID: ${EDUBOT_GOOGLE_CLIENT_ID:-}
+      EDUBOT_OWNER_EMAILS: ${EDUBOT_OWNER_EMAILS:-}
       EDUBOT_DEMO_SEM_LOGIN: ${EDUBOT_DEMO_SEM_LOGIN:-1}
       EDUBOT_DEMO_BASE_COURSE: ${EDUBOT_DEMO_BASE_COURSE:-1}
       # Saltos de proxy confiáveis no X-Forwarded-For. Use 1 no perfil cloud

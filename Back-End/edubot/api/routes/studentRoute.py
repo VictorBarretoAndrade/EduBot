@@ -11,6 +11,7 @@ from edubot.data.models.students import Students
 # MELHORIA (4.2): autenticação + perfil completo do aluno logado
 from edubot.api.auth import require_auth, require_roles
 from edubot.api.http import get_lang, get_payload
+from edubot.services import access_log
 from edubot.services.student_context import build_student_profile
 from edubot.services.gamification import PERSONA_IDS
 
@@ -31,7 +32,12 @@ VALID_PERSONAS = {"edubot", *PERSONA_IDS}
 def student_me():
     try:
         # Fase 4 (A12): conteúdo (OVAs, recursos, competências) no idioma pedido
-        return json.dumps(build_student_profile(g.student, lang=get_lang()), default=str), 200
+        profile = build_student_profile(g.student, lang=get_lang())
+        access_log.record_session(g.student)
+        # Campo opcional: só o dono da aplicação vê a tela "Acessos".
+        if access_log.is_owner(g.student):
+            profile["features"]["acessos"] = True
+        return json.dumps(profile, default=str), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500

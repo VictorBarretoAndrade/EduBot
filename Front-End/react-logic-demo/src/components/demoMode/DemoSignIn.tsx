@@ -6,15 +6,15 @@ Google devolve um ID token ao navegador e o backend o valida (POST /auth/google)
 Quem entra ganha um workspace de demonstração: é coordenador de uma turma de
 exemplo e pode trocar para a visão de aluno a qualquer momento.
 
-O botão "Entrar no Demo" (EDUBOT_DEMO_SEM_LOGIN=1) dispensa qualquer login: cada
-navegador ganha a própria turma e a reabre ao voltar. O Google é opcional e serve
-para guardar a turma na conta da pessoa (outro computador, outro navegador).
-Tudo vem do backend (GET /auth/config); sem nenhum dos dois, o bloco não aparece.
+Com o Google configurado, ele é obrigatório para abrir a demo e o bloco vem primeiro na
+tela de login. Sem ele, o botão "Entrar no Demo" (EDUBOT_DEMO_SEM_LOGIN=1) dispensa
+login: cada navegador ganha a própria turma e a reabre ao voltar. A configuração vem do
+backend (GET /auth/config, lida pelo Login); sem nenhum dos dois, o bloco não aparece.
 */
 import { ArrowRight } from "lucide-react";
 import { RelevoLoader } from "../brand/RelevoLoader";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, AuthConfig, Session, getAuthConfig, loginDemo, loginWithGoogle } from "../../services/api";
+import { ApiError, AuthConfig, Session, loginDemo, loginWithGoogle } from "../../services/api";
 import { useLanguage, useT } from "../../i18n";
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
@@ -72,25 +72,19 @@ let demoIntent = (() => {
 })();
 
 interface DemoSignInProps {
+  config: AuthConfig;
   onLogged: (session: Session) => void;
 }
 
-export const DemoSignIn = ({ onLogged }: DemoSignInProps) => {
+export const DemoSignIn = ({ config, onLogged }: DemoSignInProps) => {
   const t = useT();
   const { lang } = useLanguage();
-  const [config, setConfig] = useState<AuthConfig | null>(null);
   const [gisFailed, setGisFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const buttonRef = useRef<HTMLDivElement>(null);
   // O callback do GIS é registrado uma vez; a ref mantém o onLogged/t atuais.
   const handlerRef = useRef<(credential: string) => void>(() => undefined);
-
-  useEffect(() => {
-    getAuthConfig()
-      .then(setConfig)
-      .catch(() => setConfig({ google_client_id: null, demo_sem_login: false }));
-  }, []);
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 429)
@@ -109,7 +103,7 @@ export const DemoSignIn = ({ onLogged }: DemoSignInProps) => {
       .finally(() => setBusy(false));
   };
 
-  const clientId = config?.google_client_id;
+  const clientId = config.google_client_id;
   useEffect(() => {
     if (!clientId) return;
     let active = true;
@@ -154,25 +148,27 @@ export const DemoSignIn = ({ onLogged }: DemoSignInProps) => {
   // Veio do botão "Demo" da home: entra direto (se o demo sem login estiver ligado;
   // senão a pessoa vê o bloco do Google normalmente).
   useEffect(() => {
-    if (!config || !demoIntent) return;
+    if (!demoIntent) return;
     demoIntent = false;
     if (config.demo_sem_login) enterDemo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config]);
 
-  if (!config || (!config.google_client_id && !config.demo_sem_login)) return null;
+  if (!config.google_client_id && !config.demo_sem_login) return null;
 
   return (
     <section aria-labelledby="demo-title" className="mt-6">
-      <div className="k k-muted flex items-center gap-3" aria-hidden="true">
-        <span className="h-px flex-1 bg-line" />
-        {t("ou", "or")}
-        <span className="h-px flex-1 bg-line" />
-      </div>
-      <div className="card mt-5 p-5">
+      {!clientId && (
+        <div className="k k-muted mb-5 flex items-center gap-3" aria-hidden="true">
+          <span className="h-px flex-1 bg-line" />
+          {t("ou", "or")}
+          <span className="h-px flex-1 bg-line" />
+        </div>
+      )}
+      <div className="card p-5">
         <div className="k">{t("Demonstração", "Demo")}</div>
         <h2 id="demo-title" className="mt-1.5 text-lg font-bold tracking-[-0.02em] text-ink">
-          {t("Experimente a versão DEMO", "Try the DEMO")}
+          {clientId ? t("Entre com o Google para abrir a demo", "Sign in with Google to open the demo") : t("Experimente a versão DEMO", "Try the DEMO")}
         </h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           {t(
@@ -200,17 +196,17 @@ export const DemoSignIn = ({ onLogged }: DemoSignInProps) => {
 
         {config.google_client_id && (
           <div className="mt-4">
-            {config.demo_sem_login && (
-              <p className="mb-2 text-center text-xs text-muted">
-                {t("Ou entre com o Google para abrir sua turma em qualquer computador:", "Or sign in with Google to open your class on any computer:")}
-              </p>
-            )}
             <div ref={buttonRef} className="flex min-h-[44px] w-full justify-center" />
             {gisFailed && (
               <p className="mt-2 text-sm text-trail-text">
                 {t("Não foi possível carregar o botão do Google (bloqueador de conteúdo?).", "Couldn't load the Google button (content blocker?).")}
               </p>
             )}
+            {/* LGPD: o que fica guardado, dito antes de a pessoa entrar (migration 029). */}
+            <p className="mt-3 text-xs leading-relaxed text-muted">
+              {t("Guardamos seu nome, seu e-mail e as datas em que você entrou, para saber quem está usando a Learnia. Não vemos sua senha do Google.",
+                 "We store your name, email, and sign-in dates so we know who is using Learnia. We never see your Google password.")}
+            </p>
           </div>
         )}
 
