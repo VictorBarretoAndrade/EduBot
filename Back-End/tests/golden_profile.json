@@ -63,6 +63,12 @@
       "ova_id": 1,
       "ova_name": "OVA 1",
       "perc_scrolled": 95,
+      "quiz": {
+        "acertos": 1,
+        "leitura_minima": 0,
+        "liberado": true,
+        "respondidas": 2
+      },
       "read_time": 120,
       "recursos": [
         {
@@ -131,6 +137,12 @@
       "ova_id": 2,
       "ova_name": "OVA 2",
       "perc_scrolled": 40,
+      "quiz": {
+        "acertos": 1,
+        "leitura_minima": 70,
+        "liberado": false,
+        "respondidas": 1
+      },
       "read_time": 30,
       "recursos": [
         {

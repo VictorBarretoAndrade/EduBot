@@ -13,11 +13,12 @@ Plano 6 — usabilidade:
     do navegador e mensagem própria para "muitas tentativas" (429).
 */
 import { ArrowLeft, ArrowRight, Eye, EyeOff, MailCheck } from "lucide-react";
-import { FormEvent, KeyboardEvent, useState } from "react";
-import { ApiError, Session, login, requestPasswordReset } from "../services/api";
+import { FormEvent, KeyboardEvent, useEffect, useState } from "react";
+import { ApiError, AuthConfig, Session, getAuthConfig, login, requestPasswordReset } from "../services/api";
 import { track } from "../services/events";
 import { useT } from "../i18n";
 import { LearniaLogo } from "./brand/LearniaLogo";
+import { RelevoLoader } from "./brand/RelevoLoader";
 import { TopoMap } from "./brand/TopoMap";
 import { LangSwitch, ThemeToggle } from "./ui/ShellControls";
 import { DemoSignIn } from "./demoMode/DemoSignIn";
@@ -42,6 +43,26 @@ export const Login = ({ onLogged }: LoginProps) => {
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Migration 026: com o Google configurado, ele vem primeiro e o RA fica recolhido.
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [showRa, setShowRa] = useState(false);
+  useEffect(() => {
+    getAuthConfig()
+      .then(setConfig)
+      .catch(() => setConfig({ google_client_id: null, demo_sem_login: false }));
+  }, []);
+  const google = Boolean(config?.google_client_id);
+  const raEnabled = config?.login_ra !== false;
+  const demoSignIn = config && (
+    <DemoSignIn
+      config={config}
+      onLogged={(session) => {
+        track("logged_in", "session", session.student_id);
+        onLogged(session);
+      }}
+    />
+  );
 
   const go = (next: Mode) => {
     setError(null);
@@ -134,7 +155,16 @@ export const Login = ({ onLogged }: LoginProps) => {
           <>
             <div className="k">{t("Entrar", "Sign in")}</div>
             <h1 className="mt-2 text-[32px] font-bold leading-[1.05] tracking-[-0.04em] text-ink">{t("Entrar na plataforma", "Sign in to the platform")}</h1>
-            <p className="mt-2 text-muted">{t("Use seu RA (ou usuário) e a senha da instituição.", "Use your student ID (or username) and school password.")}</p>
+            {!config && <RelevoLoader className="mt-6" size={36} hint={t("Carregando", "Loading")} />}
+            {config && google && demoSignIn}
+            {config && google && raEnabled && !showRa && (
+              <button type="button" onClick={() => setShowRa(true)} className={`mt-6 self-center ${linkClass}`}>
+                {t("Entrar com RA e senha da instituição", "Sign in with your school ID and password")}
+              </button>
+            )}
+            {config && raEnabled && (!google || showRa) && (
+            <>
+            <p className={google ? "mt-8 text-muted" : "mt-2 text-muted"}>{t("Use seu RA (ou usuário) e a senha da instituição.", "Use your student ID (or username) and school password.")}</p>
 
             <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
               <div>
@@ -215,14 +245,12 @@ export const Login = ({ onLogged }: LoginProps) => {
               </button>
             </div>
 
-            {/* Migration 026: login com Google → workspace DEMO. Some sozinho se o
-                backend não tiver client id configurado. */}
-            <DemoSignIn
-              onLogged={(session) => {
-                track("logged_in", "session", session.student_id);
-                onLogged(session);
-              }}
-            />
+            </>
+            )}
+            {config && !google && demoSignIn}
+            {config && !google && !raEnabled && !config.demo_sem_login && (
+              <p role="status" className="mt-6 text-muted">{t("A entrada está indisponível no momento.", "Sign-in is currently unavailable.")}</p>
+            )}
           </>
         )}
 

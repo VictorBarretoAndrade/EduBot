@@ -24,6 +24,8 @@ from edubot.i18n import tr
 from edubot.data.models.students import Students
 from edubot.data.models.courses import Courses
 from edubot.data.models.ovas import OVAs
+from edubot.data.models.classes import Classes
+from edubot.services.classes import class_to_dict
 from edubot.services.ova_content import offered_to, visible_in_course
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.questions import Questions
@@ -303,7 +305,7 @@ def build_student_profile(student, lang="pt"):
     # --- OVAs do curso + progresso do aluno (1 query, LEFT JOIN) -------------
     ova_rows = (OVAs
                 .select(OVAs.ova_id, OVAs.ova_name, OVAs.ova_name_en, OVAs.link,
-                        OVAs.content_source,
+                        OVAs.content_source, OVAs.quiz_gate_perc,
                         Subjects.subject_id.alias("subject_id"),
                         Subjects.subject_name.alias("subject_name"),
                         Subjects.subject_name_en.alias("subject_name_en"),
@@ -364,14 +366,25 @@ def build_student_profile(student, lang="pt"):
         r["rp_exists"] = r["rp_id"] is not None
         resources_by_ova.setdefault(r["ova_id"], []).append(r)
 
-    # --- OVAs com alguma tentativa de quiz do aluno (1 query) ---------------
-    ova_ids_with_attempts = set(
-        row[0] for row in (Attempts
-                           .select(Questions.ova_id)
-                           .join(Questions, on=(Attempts.question_id == Questions.question_id))
-                           .where(Attempts.student_id == sid)
-                           .distinct()
-                           .tuples()))
+    # --- Quiz de cada módulo: questões respondidas e acertadas (1 query) -----
+    # Sem o total do banco: o aluno só recebe as do nível dele (quiz.adaptive_pool).
+    quiz_by_ova = {
+        ova_id: {"respondidas": tried, "acertos": right}
+        for ova_id, tried, right in (
+            Questions
+            .select(Questions.ova_id,
+                    fn.COUNT(Attempts.question_id.distinct()),
+                    fn.COUNT(Answers.question_id.distinct()))
+            .join(Attempts, JOIN.LEFT_OUTER,
+                  on=((Attempts.question_id == Questions.question_id) &
+                      (Attempts.student_id == sid)))
+            .switch(Questions)
+            .join(Answers, JOIN.LEFT_OUTER,
+                  on=((Answers.question_id == Questions.question_id) &
+                      (Answers.student_id == sid)))
+            .where(Questions.ova_id.in_([r["ova_id"] for r in ova_rows]))
+            .group_by(Questions.ova_id)
+            .tuples())} if ova_rows else {}
 
     # --- Montagem por OVA ---------------------------------------------------
     ovas_data = []
@@ -381,7 +394,8 @@ def build_student_profile(student, lang="pt"):
 
     for ova in ova_rows:
         ova_id = ova["ova_id"]
-        has_quiz_attempt = ova_id in ova_ids_with_attempts
+        quiz = quiz_by_ova.get(ova_id)
+        has_quiz_attempt = bool(quiz and quiz["respondidas"])
         resources_data = []
         for res_row in resources_by_ova.get(ova_id, []):
             state = _resource_state(res_row, ova_prog.get(ova_id),
@@ -421,6 +435,12 @@ def build_student_profile(student, lang="pt"):
         # HTML não muda (telas antigas seguem no link).
         if ova["content_source"]:
             ovas_data[-1]["content_source"] = ova["content_source"]
+        # Situação do quiz do módulo (opcional: só módulo com questões). `liberado`
+        # segue a trava de leitura de services.quiz.quiz_unlocked.
+        if quiz:
+            gate = ova["quiz_gate_perc"] or 0
+            ovas_data[-1]["quiz"] = {**quiz, "leitura_minima": gate,
+                                     "liberado": (prog["perc_scrolled"] or 0) >= gate}
 
     perc_consumed = round(100 * consumed_resources / total_resources) if total_resources else 0
 
@@ -469,8 +489,12 @@ def build_student_profile(student, lang="pt"):
             "resultado": it.result
         })
 
+    # Migration 028: turma do aluno (1 query, só para quem tem turma).
+    cls = Classes.get_or_none(Classes.class_id == student.class_id) if student.class_id else None
+
     return {
         "estudante": {
+            **({"turma": class_to_dict(cls, lang)} if cls is not None else {}),
             "student_id": student.student_id,
             "nome": student.student_name,
             "ra": student.ra,

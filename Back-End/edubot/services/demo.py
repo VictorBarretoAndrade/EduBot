@@ -25,6 +25,7 @@ import string
 from peewee import IntegrityError, OperationalError, fn
 
 from edubot.api.auth import hash_password
+from edubot.api.google_auth import google_login_enabled
 from edubot.data.models.base import db
 from edubot.data.models.answers import Answers
 from edubot.data.models.attempts import Attempts
@@ -95,7 +96,12 @@ def base_course_id():
 
 
 def anonymous_demo_enabled():
-    """Botão "Demo" sem login na tela de entrada: EDUBOT_DEMO_SEM_LOGIN=1."""
+    """Botão "Demo" sem login na tela de entrada: EDUBOT_DEMO_SEM_LOGIN=1.
+
+    Com o login Google configurado ele deixa de existir: quem abre a demo se identifica
+    antes, e o acesso fica registrado (services.access_log)."""
+    if google_login_enabled():
+        return False
     return os.environ.get("EDUBOT_DEMO_SEM_LOGIN", "").lower() in ("1", "true", "on", "yes")
 
 

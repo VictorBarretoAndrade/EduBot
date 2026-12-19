@@ -81,6 +81,12 @@ def verify_password(password, stored):
         return False
 
 
+def password_login_enabled():
+    """Entrada por RA e senha. EDUBOT_LOGIN_RA=0 desliga: só entra quem usa o Google
+    (ou a demo sem login, enquanto o Google não estiver configurado)."""
+    return os.environ.get("EDUBOT_LOGIN_RA", "1").lower() not in ("0", "false", "off", "no")
+
+
 def generate_token(student_id):
     """Builds a signed token: base64(payload).hexdigest(hmac)."""
     payload = {"sid": student_id, "exp": int(time.time()) + TOKEN_TTL_SECONDS}

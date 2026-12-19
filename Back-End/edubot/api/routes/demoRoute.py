@@ -5,10 +5,12 @@
 #   POST /auth/google     -> {credential}: ID token do Google Identity Services.
 #                            Cria (1ª vez) ou reabre o workspace DEMO da pessoa e
 #                            devolve a sessão do COORDENADOR.
-#   POST /auth/demo       -> {device?}: botão "Demo" SEM login (EDUBOT_DEMO_SEM_LOGIN=1).
+#   POST /auth/demo       -> {device?}: botão "Demo" SEM login (EDUBOT_DEMO_SEM_LOGIN=1 e
+#                            login Google desligado: com ele, a demo exige o Google).
 #                            Cada navegador ganha a própria turma: o servidor sorteia
 #                            um segredo de dispositivo, o front o guarda e o reenvia
 #                            para reabrir a mesma turma. Só o hash vai para o banco.
+#   GET  /auth/accesses   -> quem usa a aplicação (só os e-mails de EDUBOT_OWNER_EMAILS)
 #   POST /demo/switch     -> troca de visão coordenador <-> aluno de teste
 #                            ("Student View" do Canvas): devolve a sessão da outra.
 #
@@ -19,11 +21,12 @@ import logging
 from flask import Blueprint, g, request
 from flask_cors import cross_origin
 
-from edubot.api.auth import generate_token, login_throttled, require_auth
+from edubot.api.auth import (generate_token, login_throttled, password_login_enabled,
+                              require_auth)
 from edubot.api.google_auth import (google_client_ids, google_login_enabled,
                                     verify_google_credential)
 from edubot.api.http import get_payload
-from edubot.services import demo
+from edubot.services import access_log, demo
 
 app_demo = Blueprint("demo", __name__)
 logger = logging.getLogger("edubot.demo")
@@ -62,6 +65,7 @@ def auth_config():
     return json.dumps({
         "google_client_id": ids[0] if ids else None,
         "demo_sem_login": demo.anonymous_demo_enabled(),
+        "login_ra": password_login_enabled(),
     }), 200
 
 
@@ -85,6 +89,7 @@ def auth_google():
         return _TOO_MANY
     lang = (get_payload() or {}).get("lang")
     coord = demo.get_or_create_workspace(identity["sub"], identity["email"], identity["name"], lang)
+    access_log.record(coord, access_log.GOOGLE)
     return json.dumps(session_payload(coord)), 200
 
 
@@ -105,7 +110,17 @@ def auth_demo():
     # Nome da conta no idioma da tela (a turma é criada uma vez; depois fica).
     lang = "en" if payload.get("lang") == "en" else "pt"
     coord = demo.get_or_create_workspace(demo.device_sub(device), None, demo.ANON_NAME[lang], lang)
+    access_log.record(coord, access_log.DEMO)
     return json.dumps({**session_payload(coord), "device": device}), 200
+
+
+@app_demo.route("/auth/accesses", methods=["GET"])
+@cross_origin()
+@require_auth
+def accesses():
+    if not access_log.is_owner(g.student):
+        return json.dumps({"Error": "Acesso restrito"}), 403
+    return json.dumps({"pessoas": access_log.people()}), 200
 
 
 @app_demo.route("/demo/switch", methods=["POST"])

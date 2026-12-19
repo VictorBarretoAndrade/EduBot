@@ -1,15 +1,11 @@
 import { useT } from "../../i18n";
-import { AuthoringSubject, AuthoringSubjectClass } from "../../services/authoring";
+import { AuthoringSubject } from "../../services/authoring";
+import { classLabel } from "../SubjectBlock";
 
 interface ReceivingClassesProps {
   subject?: AuthoringSubject;
   published?: boolean;
 }
-
-const formatClassLabel = (cls: AuthoringSubjectClass): string => {
-  const periodo = cls.periodo?.trim();
-  return periodo ? `${periodo} · ${cls.nome}` : cls.nome;
-};
 
 export const ReceivingClasses = ({ subject, published = false }: ReceivingClassesProps) => {
   const t = useT();
@@ -26,7 +22,7 @@ export const ReceivingClasses = ({ subject, published = false }: ReceivingClasse
         </p>
         <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
           {classes.map((cls) => (
-            <li key={cls.class_id}>{formatClassLabel(cls)}</li>
+            <li key={cls.class_id}>{classLabel(cls.nome, cls.periodo)}</li>
           ))}
         </ul>
       </div>
@@ -42,7 +38,7 @@ export const ReceivingClasses = ({ subject, published = false }: ReceivingClasse
           </p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
             {classes.map((cls) => (
-              <li key={cls.class_id}>{formatClassLabel(cls)}</li>
+              <li key={cls.class_id}>{classLabel(cls.nome, cls.periodo)}</li>
             ))}
           </ul>
         </>

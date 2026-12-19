@@ -24,6 +24,8 @@ interface SidebarProps {
   studentName: string;
   role: string;
   onLogout: () => void;
+  // Migration 029: item "Acessos" (só o dono da aplicação).
+  showAccesses?: boolean;
 }
 
 // Cada item guarda o rótulo nos dois idiomas (traduzido no render).
@@ -46,10 +48,14 @@ const staffCoursesItem: NavItem = { ...coursesItem, pt: "Matérias", en: "Course
 
 // O menu do STAFF foca em gestão: Minha turma (home) + Visão do curso + Criar OVA com IA + Matérias
 // (pré-visualizar o material do aluno). Matéria e módulo são subpáginas.
-export const STAFF_VIEWS = ["tutor", "gestor", "criar-ova", "materias", "privacidade"];
+export const STAFF_VIEWS = ["tutor", "gestor", "criar-ova", "materias", "privacidade", "acessos"];
 
-const itemsFor = (role: string): NavItem[] =>
-  role === "tutor" || role === "admin" ? [tutorItem, gestorItem, criarOvaItem, staffCoursesItem] : navItems;
+const acessosItem: NavItem = { id: "acessos", pt: "Acessos", en: "Access log", icon: ShieldCheck };
+
+const itemsFor = (role: string, showAccesses = false): NavItem[] => {
+  const items = role === "tutor" || role === "admin" ? [tutorItem, gestorItem, criarOvaItem, staffCoursesItem] : navItems;
+  return showAccesses ? [...items, acessosItem] : items;
+};
 
 // Plano 6 (A12): marca única do produto — identidade "Relevo": logo Learnia
 // (anéis de nível + trilha até a cota), o mesmo da home.
@@ -95,9 +101,9 @@ const NavList = ({
   );
 };
 
-export const Sidebar = ({ activeView, onChangeView, studentName, role, onLogout }: SidebarProps) => {
+export const Sidebar = ({ activeView, onChangeView, studentName, role, onLogout, showAccesses }: SidebarProps) => {
   const t = useT();
-  const items = itemsFor(role);
+  const items = itemsFor(role, showAccesses);
   return (
     <aside className="sticky top-0 hidden h-screen w-[264px] shrink-0 flex-col border-r border-line bg-surface/50 lg:flex">
       <div className="flex h-16 items-center border-b border-line px-5">
@@ -128,11 +134,11 @@ export const Sidebar = ({ activeView, onChangeView, studentName, role, onLogout 
 // NA.1 (Plano 4) — Navegação no celular. Hambúrguer (só < lg) que abre um drawer
 // modal: role="dialog" + foco preso (useFocusTrap) + Esc/overlay fecham; escolher
 // um item fecha o drawer e navega. Reaproveita o NavList (mesmos itens da sidebar).
-export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogout }: SidebarProps) => {
+export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogout, showAccesses }: SidebarProps) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const items = itemsFor(role);
+  const items = itemsFor(role, showAccesses);
 
   useFocusTrap(panelRef, { active: open, onEscape: () => setOpen(false) });
 
@@ -261,7 +267,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
     const out: SearchResult[] = [];
     // Só sugere seções que existem no menu do papel atual (staff não tem as abas
     // de aluno; sugerir "Meu Desempenho" para um gestor só levaria a um redirect).
-    itemsFor(role).forEach((item) => {
+    itemsFor(role, profile.features?.acessos).forEach((item) => {
       const label = t(item.pt, item.en);
       if (label.toLowerCase().includes(q)) out.push({ label, sub: t("Ir para a seção", "Go to section"), hash: `#/${item.id}` });
     });
@@ -321,6 +327,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {/* NA.1: hambúrguer + drawer (só aparece em telas < lg). */}
         <MobileNav
+          showAccesses={profile.features?.acessos}
           activeView={activeView}
           onChangeView={onChangeView}
           studentName={studentName}

@@ -36,6 +36,7 @@ const TutorPanel = lazy(() => import("./components/TutorPanel").then((m) => ({ d
 // Plano 5: detalhe do aluno visto pelo professor (#/aluno/:id) e painel do gestor.
 const TutorStudentDetail = lazy(() => import("./components/TutorStudentDetail").then((m) => ({ default: m.TutorStudentDetail })));
 const ManagerDashboard = lazy(() => import("./components/ManagerDashboard").then((m) => ({ default: m.ManagerDashboard })));
+const AccessLog = lazy(() => import("./components/AccessLog").then((m) => ({ default: m.AccessLog })));
 const CreateOvaPage = lazy(() => import("./components/authoring/CreateOvaPage").then((m) => ({ default: m.CreateOvaPage })));
 
 const ViewFallback = () => {
@@ -54,7 +55,7 @@ const ViewFallback = () => {
 // compartilháveis. Plano 6: rotas do modelo Canvas + redirecionamento das antigas.
 const HOME = "materias";
 const STAFF_HOME = "tutor";
-const KNOWN_VIEWS = ["materias", "pratica", "progresso", "privacidade", "tutor", "gestor", "criar-ova"];
+const KNOWN_VIEWS = ["materias", "pratica", "progresso", "privacidade", "tutor", "gestor", "criar-ova", "acessos"];
 const LEGACY_VIEWS: Record<string, string> = {
   dashboard: "materias",
   contents: "materias",
@@ -268,9 +269,11 @@ const App = () => {
       changeView(STAFF_HOME);
       return;
     }
-    if (isStaff) {
+    if (view === "acessos" && !profile.features?.acessos) {
+      changeView(isStaff ? STAFF_HOME : HOME);
+    } else if (isStaff) {
       if (!STAFF_VIEWS.includes(view) && !["module", "materia", "aluno", "turma", "notfound"].includes(view)) changeView(STAFF_HOME);
-    } else if (view === "tutor" || view === "turma" || view === "gestor" || view === "aluno" || view === "criar-ova") {
+    } else if (view === "tutor" || view === "turma" || view === "gestor" || view === "aluno" || view === "criar-ova" || view === "acessos") {
       changeView(HOME);
     }
   }, [profile, isStaff, route, changeView]);
@@ -417,6 +420,7 @@ const App = () => {
       );
     }
     if (route.view === "gestor" && isStaff) return <ManagerDashboard />;
+    if (route.view === "acessos" && profile.features?.acessos) return <AccessLog />;
     if (route.view === "criar-ova" && isStaff) {
       return <CreateOvaPage draftId={route.draftId} onNavigate={navigate} onPublished={refreshProfile} />;
     }
@@ -470,7 +474,7 @@ const App = () => {
         <DemoBanner kind={profile.estudante.demo} onSwitched={onDemoSwitched} />
       )}
       <div className="flex">
-        <Sidebar activeView={navView} onChangeView={changeView} studentName={profile.estudante.nome} role={profile.estudante.role} onLogout={logout} />
+        <Sidebar activeView={navView} onChangeView={changeView} studentName={profile.estudante.nome} role={profile.estudante.role} onLogout={logout} showAccesses={profile.features?.acessos} />
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           <Topbar
             profile={profile}

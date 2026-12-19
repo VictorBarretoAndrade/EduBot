@@ -230,6 +230,8 @@ export interface OvaState {
   perc_scrolled: number;
   completed: boolean;
   recursos: ResourceState[];
+  // Quiz do módulo (só módulo com questões; backend antigo não envia).
+  quiz?: { respondidas: number; acertos: number; leitura_minima: number; liberado: boolean };
 }
 
 export interface CompetencyState {
@@ -269,8 +271,11 @@ export interface StudentProfile {
     persona: string;
     // Migration 026: conta do modo DEMO (null/ausente = conta real).
     demo?: DemoKind | null;
+    // Migration 028: turma do aluno (ausente = sem turma).
+    turma?: { class_id: number; nome: string; periodo: string | null };
   };
-  features?: { companion: boolean };
+  // `acessos`: só para o dono da aplicação (tela "Acessos").
+  features?: { companion: boolean; acessos?: boolean };
   dias_sem_acesso: number | null;
   recursos: {
     total: number;
@@ -359,6 +364,8 @@ export async function login(ra: string, password: string): Promise<Session> {
 export interface AuthConfig {
   google_client_id: string | null;
   demo_sem_login: boolean;
+  // false = entrada por RA e senha desligada (ausente em backend antigo = ligada).
+  login_ra?: boolean;
 }
 export const getAuthConfig = () => request<AuthConfig>("/auth/config");
 
@@ -382,6 +389,18 @@ export async function loginDemo(): Promise<Session> {
   safeSet("local", DEMO_DEVICE_KEY, data.device);
   return storeSession(data);
 }
+
+// Migration 029 — quem está usando a aplicação (só o dono; 403 para os demais).
+export interface AccessPerson {
+  nome: string;
+  email: string | null;
+  conta: "google" | "demo" | "senha";
+  primeiro_acesso: string;
+  ultimo_acesso: string;
+  acessos: number;
+  ovas_criados: number;
+}
+export const getAccesses = () => request<{ pessoas: AccessPerson[] }>("/auth/accesses");
 
 // Troca coordenador <-> aluno de teste ("Student View" do Canvas).
 export async function switchDemoView(): Promise<Session> {
