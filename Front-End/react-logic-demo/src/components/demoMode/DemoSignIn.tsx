@@ -205,7 +205,10 @@ export const DemoSignIn = ({ config, onLogged }: DemoSignInProps) => {
             {/* LGPD: o que fica guardado, dito antes de a pessoa entrar (migration 029). */}
             <p className="mt-3 text-xs leading-relaxed text-muted">
               {t("Guardamos seu nome, seu e-mail e as datas em que você entrou, para saber quem está usando a Learnia. Não vemos sua senha do Google.",
-                 "We store your name, email, and sign-in dates so we know who is using Learnia. We never see your Google password.")}
+                 "We store your name, email, and sign-in dates so we know who is using Learnia. We never see your Google password.")}{" "}
+              <a href={`/privacidade.html?lang=${lang}`} className="font-semibold text-ink underline underline-offset-2">
+                {t("Política de privacidade", "Privacy policy")}
+              </a>
             </p>
           </div>
         )}
