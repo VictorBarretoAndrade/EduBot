@@ -51,6 +51,7 @@ from edubot.data.models.ova_content import OvaContent
 from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.classes import Classes, ClassSubjects
 from edubot.data.models.access_log import AccessLog
+from edubot.data.models.ai_usage import AiUsage
 
 ALL_MODELS = [
     Courses, Subjects, Offerings, Competencies, OVAs, Students, Questions,
@@ -60,6 +61,7 @@ ALL_MODELS = [
     StudentMasteryHistory, XpEvents, StudentStreak, StudentAchievements,
     WeeklyGoals, OVASectionProgress, ApiKeys, CollectedEvents, CertificateSubmissions,
     OvaContent, OvaDraft, Classes, ClassSubjects, AccessLog,
+    AiUsage,
 ]
 
 

@@ -261,7 +261,7 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
 
     const selectedSubject = subjects.find((s) => s.subject_id === subjectId);
     const createdIds: number[] = [];
-    let stopOutlinesFor429 = false;
+    let stopOutlinesForQuota = false;
 
     const patchItem = (index: number, patch: Partial<BatchCreationStatus>) => {
       if (!mountedRef.current) return;
@@ -306,8 +306,8 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
         }
       } catch (err) {
         const parsed = parseAuthoringError(err, t);
-        if (parsed.status === 429) {
-          stopOutlinesFor429 = true;
+        if (parsed.status === 429 || parsed.status === 503) {
+          stopOutlinesForQuota = true;
           if (mountedRef.current) setQuotaStopped(true);
         }
         patchItem(i, {
@@ -317,7 +317,7 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
         continue;
       }
 
-      if (stopOutlinesFor429) {
+      if (stopOutlinesForQuota) {
         patchItem(i, {
           draftId,
           stage: "rascunho_sem_esboco"
@@ -339,8 +339,8 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
         });
       } catch (err) {
         const parsed = parseAuthoringError(err, t);
-        if (parsed.status === 429) {
-          stopOutlinesFor429 = true;
+        if (parsed.status === 429 || parsed.status === 503) {
+          stopOutlinesForQuota = true;
           if (mountedRef.current) setQuotaStopped(true);
         }
         patchItem(i, {
@@ -925,8 +925,8 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
               <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>
                 {t(
-                  "O limite de geração da IA (código 429) foi atingido. A geração automática de esboços foi interrompida para os módulos seguintes, mas os rascunhos continuaram sendo criados para que você possa gerar cada esboço depois.",
-                  "The AI generation limit (status 429) was reached. Automatic outline generation stopped for the remaining modules, while their drafts were still created so you can generate each outline later."
+                  "O limite de geração da IA foi atingido. A geração automática de esboços foi interrompida para os módulos seguintes, mas os rascunhos continuaram sendo criados para que você possa gerar cada esboço depois.",
+                  "The AI generation limit was reached. Automatic outline generation stopped for the remaining modules, while their drafts were still created so you can generate each outline later."
                 )}
               </span>
             </div>

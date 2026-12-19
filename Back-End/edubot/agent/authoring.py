@@ -66,6 +66,10 @@ class AuthoringBudgetExceeded(AuthoringError):
     """Teto diário da autoria (EDUBOT_AUTHORING_DAILY_BUDGET_USD) atingido."""
 
 
+class AuthoringPaused(AuthoringBudgetExceeded):
+    """Teto TOTAL de gasto com IA atingido (services/ai_budget.py): só volta se aumentar."""
+
+
 class AuthoringTimeout(AuthoringError):
     """A chamada estourou TIMEOUT_S: não repete (tenderia a estourar de novo)."""
 
@@ -95,7 +99,13 @@ def _is_mock():
         return False
     if getattr(llm, "PROVIDER", "mock") == "mock":
         return True
+    _check_not_paused()
     raise AuthoringError("A IA está temporariamente indisponível. Tente de novo em alguns minutos.")
+
+
+def _check_not_paused():
+    if llm.ai_paused():
+        raise AuthoringPaused("A criação com IA está pausada: o limite de gasto foi atingido.")
 
 
 def _get(obj, key, default=None):
@@ -112,6 +122,7 @@ def _tool(name, description, properties, required):
 def _call_tool(etapa, secao, system, user, tool, model, max_tokens=SECTION_MAX_TOKENS):
     """Uma chamada real com tool_choice forçado. Devolve o `input` (dict) ou levanta
     AuthoringError (inclui truncamento e JSON inválido)."""
+    _check_not_paused()
     if decisions.authoring_budget_exceeded():
         raise AuthoringBudgetExceeded("Teto diário da autoria atingido.")
     started = time.time()
@@ -121,6 +132,7 @@ def _call_tool(etapa, secao, system, user, tool, model, max_tokens=SECTION_MAX_T
             tool_choice={"type": "tool", "name": tool["name"]}, max_tokens=max_tokens,
             model=model, timeout=TIMEOUT_S, breaker="authoring")
     except Exception as err:  # noqa: BLE001
+        _check_not_paused()  # outra chamada pode ter atingido o teto neste meio-tempo
         if "timeout" in type(err).__name__.lower():
             # Revisão Opus: repetir depois de 180 s tende a estourar de novo e dobra a espera.
             raise AuthoringTimeout(f"A LLM demorou demais para responder ({type(err).__name__}).") from err
