@@ -287,6 +287,13 @@ def answer_question():
                     review_on_attempt(student.student_id, cid, is_correct, mastery_after)
                 except Exception:
                     pass
+            else:
+                # Revisão espaçada refaz questões que o aluno JÁ acertou: a idempotência
+                # A7 descarta a tentativa (não mexe em taxa de erro nem em domínio), mas a
+                # revisão vencida precisa andar, senão ela nunca saía da lista. Reenvio em
+                # dobro não reaplica: a data já foi para a frente.
+                review_on_attempt(student.student_id, question.competency_id.competency_id,
+                                  True, None)
 
             # A13 — proatividade por evento: um erro é o sinal de risco. O agente
             # avalia as regras do aluno na hora e, se for o caso, cria uma

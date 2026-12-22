@@ -1,6 +1,8 @@
 """D.3 — revisão espaçada (SM-2 simplificado)."""
 import datetime
 
+import pytest
+
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services import reviews as R
 
@@ -78,3 +80,68 @@ def test_get_reviews_route(client, auth, seeded_db):
     assert resp.status_code == 200
     data = json.loads(resp.data)["reviews"]
     assert len(data) == 1 and data[0]["vencida"] is True
+
+
+def test_acertar_de_novo_encerra_a_revisao_vencida(client, auth, seeded_db):
+    """Revisar é refazer questões já acertadas. A tentativa repetida segue descartada
+    (A7), mas a revisão vencida avança, e só uma vez mesmo com envio em dobro."""
+    from edubot.data.models.attempts import Attempts
+    from edubot.data.models.questions import Questions
+
+    questao = Questions.get_by_id(1)
+    corpo = {"question_id": 1, "selected": questao.answer}
+    assert client.post("/question/answer", json=corpo, headers=auth(1)).get_json(force=True)["is_correct"]
+
+    ReviewSchedule.delete().execute()
+    hoje = datetime.date.today()
+    ReviewSchedule.create(student_id=1, competency_id=questao.competency_id, due_date=hoje,
+                          interval_days=3, ease=2.5, status="vencida")
+    tentativas = Attempts.select().count()
+
+    for _ in range(2):
+        assert client.post("/question/answer", json=corpo, headers=auth(1)).status_code == 200
+
+    linha = ReviewSchedule.get()
+    assert linha.status == "agendada"
+    assert linha.interval_days == 8
+    assert linha.due_date == hoje + datetime.timedelta(days=8)
+    assert Attempts.select().count() == tentativas
+
+
+@pytest.mark.parametrize("ordem", [("certa", "errada"), ("errada", "certa")])
+def test_erro_na_revisao_vale_em_qualquer_ordem(client, auth, seeded_db, ordem):
+    """Duas questões da mesma competência refeitas no mesmo dia: o erro leva a revisão
+    para amanhã, venha antes ou depois do acerto."""
+    from edubot.data.models.answers import Answers
+    from edubot.data.models.questions import Questions
+
+    q1, q2 = Questions.get_by_id(1), Questions.get_by_id(2)
+    assert q1.competency_id == q2.competency_id
+    for q in (q1, q2):
+        Answers.create(student_id=1, question_id=q)
+    hoje = datetime.date.today()
+    ReviewSchedule.create(student_id=1, competency_id=q1.competency_id, due_date=hoje,
+                          interval_days=3, ease=2.5, status="vencida",
+                          created_at=datetime.datetime.now() - datetime.timedelta(days=3))
+    corpos = {"certa": {"question_id": 1, "selected": q1.answer},
+              "errada": {"question_id": 2, "selected": next(x for x in "abcd" if x != q2.answer)}}
+    for passo in ordem:
+        assert client.post("/question/answer", json=corpos[passo], headers=auth(1)).status_code == 200
+
+    linha = ReviewSchedule.get()
+    assert (linha.interval_days, round(linha.ease, 2)) == (1, 2.3)
+    assert linha.due_date == hoje + datetime.timedelta(days=1)
+
+
+def test_erro_fora_do_prazo_nao_mexe_na_revisao(seeded_db):
+    """Revisão criada hoje (domínio acabou de cruzar a meta) ou que andou em outro dia
+    não é rebaixada por um erro."""
+    hoje = datetime.date(2026, 1, 10)
+    for criada, vence in ((datetime.datetime(2026, 1, 10, 9), datetime.date(2026, 1, 13)),
+                          (datetime.datetime(2026, 1, 1, 9), datetime.date(2026, 1, 12))):
+        ReviewSchedule.delete().execute()
+        ReviewSchedule.create(student_id=1, competency_id=1, due_date=vence, interval_days=3,
+                              ease=2.5, status="agendada", created_at=criada)
+        R.on_attempt(1, 1, False, p_mastery=0.5, today=hoje)
+        linha = ReviewSchedule.get()
+        assert (linha.interval_days, linha.ease, linha.due_date) == (3, 2.5, vence)

@@ -5,7 +5,8 @@ avança no tempo:
   - domínio (D.2) cruza 0.8 para cima  -> agenda a 1ª revisão em REVIEW_FIRST_DAYS;
   - acerto numa questão da competência NA DATA ou depois -> intervalo × ease
     (teto REVIEW_MAX_DAYS), reagenda;
-  - erro -> intervalo volta a 1 dia e ease -= 0.2 (piso EASE_MIN);
+  - erro -> intervalo volta a 1 dia e ease -= 0.2 (piso EASE_MIN); vale também para a
+    revisão que um acerto já fez andar no mesmo dia (a ordem das questões não importa);
   - o sweep diário marca as vencidas e cria a intervenção "hora de revisar X".
 
 `schedule` é idempotente (reusa a revisão ativa); tudo best-effort no caminho de
@@ -64,15 +65,35 @@ def register_result(student_id, competency_id, is_correct, today=None):
     row = _active(student_id, competency_id)
     if row is None or row.due_date > today:
         return None
-    if is_correct:
-        row.interval_days = min(REVIEW_MAX_DAYS, max(1, round(row.interval_days * row.ease)))
-    else:
-        row.ease = max(EASE_MIN, row.ease - EASE_STEP)
-        row.interval_days = 1
+    if not is_correct:
+        return _recomeca(row, today)
+    row.interval_days = min(REVIEW_MAX_DAYS, max(1, round(row.interval_days * row.ease)))
     row.due_date = today + datetime.timedelta(days=row.interval_days)
     row.status = "agendada"
     row.save()
     return row
+
+
+def _recomeca(row, today):
+    """Erro na revisão: volta para amanhã e o `ease` cai."""
+    row.ease = max(EASE_MIN, row.ease - EASE_STEP)
+    row.interval_days = 1
+    row.due_date = today + datetime.timedelta(days=1)
+    row.status = "agendada"
+    row.save()
+    return row
+
+
+def _desfaz_avanco_de_hoje(student_id, competency_id, today):
+    """Erro depois de um acerto na MESMA sessão de revisão: o acerto já tinha levado a
+    data para a frente e o erro passaria em branco. Só mexe na revisão que andou hoje
+    (data - intervalo = hoje); a criada hoje, por domínio, fica como está."""
+    row = _active(student_id, competency_id)
+    if (row is None or row.interval_days <= 1
+            or row.due_date - datetime.timedelta(days=row.interval_days) != today
+            or (row.created_at is not None and row.created_at.date() >= today)):
+        return None
+    return _recomeca(row, today)
 
 
 def on_attempt(student_id, competency_id, is_correct, p_mastery, today=None):
@@ -87,6 +108,10 @@ def on_attempt(student_id, competency_id, is_correct, p_mastery, today=None):
         if applied is not None:
             from edubot.services.gamification import award
             award(student_id, "revisao_em_dia", "competency", competency_id, today=today)
+        elif not is_correct:
+            applied = _desfaz_avanco_de_hoje(student_id, competency_id,
+                                             today or datetime.date.today())
+        if applied is not None:
             # Fase 4 (Plano de Rastreabilidade) — gatilho 3 do reforço: errar a
             # revisão é o sinal mais forte de que o conteúdo não consolidou. O
             # `ease` já caiu no register_result; quando ele chega ao piso, o
