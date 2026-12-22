@@ -1,22 +1,15 @@
 /*
-Plano 6 (B.1) — "Minhas matérias": a home do aluno no modelo Canvas.
-
-Substitui o antigo Dashboard. Mostra, nesta ordem, o que o aluno precisa para
-decidir o que estudar: continuar de onde parou, os cartões de MATÉRIA (cada um
-leva aos seus módulos) e, à direita, a coluna "Para fazer" — o único lugar onde
-o aluno age sobre o que o tutor sugeriu (C.2). Métricas detalhadas foram
-para "Meu progresso".
-
-Identidade "Relevo": cartão "Próximo passo" com régua de elevação, rastro da
-semana em dados mono, cartões de matéria em Folha com borda de 1 px (sem
-gradiente), o Explorador como tutor.
+"Minhas matérias": a home do aluno. Cada matéria é uma montanha dentro do próprio
+quadrado; o boneco "Você" está onde o aluno parou e o botão grande leva direto ao
+próximo passo. Acima dos quadros, a Rota ("Quanto tempo você tem agora?") monta uma
+sequência curta. "Para fazer" segue sendo o único lugar onde o aluno age sobre o que
+o tutor sugeriu (C.2). As regras do desenho estão em trilha/modelo.ts.
 */
 import { useInterventions } from "../hooks/useInterventions";
-import { ArrowRight, BookOpenText, CalendarClock, Square, Trophy, Volume2, X } from "lucide-react";
+import { ArrowRight, CalendarClock, Square, Volume2, X } from "lucide-react";
 import { ReactNode, useEffect, useState } from "react";
 import {
   GamificationMe,
-  OvaState,
   ReviewItem,
   StudentProfile,
   UnreadIntervention,
@@ -28,41 +21,19 @@ import { useLanguage, useT } from "../i18n";
 import { useSpeech } from "../hooks/useSpeech";
 import { CompanionAvatar } from "./brand/CompanionAvatar";
 import { Explorador } from "./brand/Explorador";
-import { TopoMap } from "./brand/TopoMap";
-import { Elev, Lab, StatusTag } from "./ui/Relevo";
+import { Lab } from "./ui/Relevo";
 import { REFORCO_COMP_KEY, competencyFromDescription, stripCompetencyMarker } from "../services/reinforcementTarget";
 import { WeeklyGoalsCard } from "./Gamification";
 import { safeSet } from "../services/storage";
 import { noticeTypeLabel } from "../services/labels";
 import { plural } from "../services/format";
-import { SubjectBand, classLabel } from "./SubjectBlock";
-
-export interface SubjectGroup {
-  subject_id: number;
-  nome: string;
-  ovas: OvaState[];
-}
-
-// Agrupa os módulos por matéria, na ordem que o backend devolve (matéria, módulo).
-// Backend antigo (sem subject_id) → uma matéria só, com o nome do curso.
-export const groupBySubject = (profile: StudentProfile, fallbackName: string): SubjectGroup[] => {
-  const groups: SubjectGroup[] = [];
-  profile.ovas.forEach((ova) => {
-    const id = ova.subject_id ?? 0;
-    let group = groups.find((g) => g.subject_id === id);
-    if (!group) {
-      group = { subject_id: id, nome: ova.subject_nome ?? fallbackName, ovas: [] };
-      groups.push(group);
-    }
-    group.ovas.push(ova);
-  });
-  return groups;
-};
-
-export const moduleProgress = (ova: OvaState) => Math.min(100, ova.completed ? 100 : ova.perc_scrolled || 0);
-
-const subjectProgress = (group: SubjectGroup) =>
-  group.ovas.length ? Math.round(group.ovas.reduce((sum, ova) => sum + moduleProgress(ova), 0) / group.ovas.length) : 0;
+import { classLabel } from "./SubjectBlock";
+import { MontanhaQuadro } from "./trilha/Montanha";
+import { RotaDoDia } from "./trilha/Rota";
+import { trilhaAtual } from "./trilha/modelo";
+import { useRota } from "./trilha/rotaDados";
+import { acaoDa, oQueFalta, situacao } from "./trilha/textos";
+import { abreCrescendo, useTrilhas } from "./trilha/useTrilhas";
 
 // Sequência, nível e XP da semana (some quando a gamificação está desligada).
 const StreakChip = () => {
@@ -235,157 +206,118 @@ const DueReviews = () => {
 interface CoursesHomeProps {
   profile: StudentProfile;
   onOpenSubject: (subjectId: number) => void;
-  onOpenModule: (ova: OvaState) => void;
   onOpenPractice: () => void;
   // Professor/coordenação: pré-visualização do material, sem os elementos do aluno.
   preview?: boolean;
 }
 
-export const CoursesHome = ({ profile, onOpenSubject, onOpenModule, onOpenPractice, preview = false }: CoursesHomeProps) => {
+export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = false }: CoursesHomeProps) => {
   const t = useT();
   const { lang } = useLanguage();
-  const groups = groupBySubject(profile, profile.estudante.curso ?? t("Minhas matérias", "My courses"));
+  const { trilhas, revisoes } = useTrilhas(profile, !preview);
+  const alunoId = profile.estudante.student_id;
+  // Com a rota aberta, o destaque passa para "Começar a rota": um botão laranja por vez.
+  const rotaAberta = useRota(alunoId).tempo !== null;
   const turma = profile.estudante.turma;
   const firstName = profile.estudante.nome.split(" ")[0];
-  const isFresh = !preview && profile.ovas.every((ova) => !ova.perc_scrolled && !ova.read_time);
-  // U.4 — o módulo mais recente ainda não concluído.
-  const resume = preview ? undefined : [...profile.ovas]
-    .filter((ova) => ova.last_access && !ova.completed)
-    .sort((a, b) => String(b.last_access).localeCompare(String(a.last_access)))[0];
+  const isFresh = !preview && trilhas.every((x) => !x.comecou);
+  const atual = preview ? undefined : trilhaAtual(trilhas);
+  // Terminou esta montanha e não há revisão nela: o convite é a próxima com algo a fazer.
+  const convite = atual && (atual.proxima || atual.revisoes ? atual : trilhas.find((x) => x.proxima) ?? trilhas.find((x) => x.revisoes) ?? atual);
+
+  const titulo = () => {
+    if (preview || !atual || !convite) return t("Matérias", "Courses");
+    if (isFresh) return t(`Boas-vindas, ${firstName}. Sua primeira subida é ${convite.nome}`, `Welcome, ${firstName}. Your first climb is ${convite.nome}`);
+    if (atual.proxima) return t(`${firstName}, você está subindo ${atual.nome}`, `${firstName}, you're climbing ${atual.nome}`);
+    return t(`${firstName}, você chegou ao topo de ${atual.nome}`, `${firstName}, you reached the top of ${atual.nome}`);
+  };
+  const texto = () => {
+    if (!atual || !convite) return "";
+    if (isFresh) return t("Cada matéria é uma montanha, e cada módulo termina numa bandeira. Ler e fazer o quiz leva você para cima.", "Each course is a mountain, and each module ends at a flag. Reading and taking the quiz moves you up.");
+    if (convite.proxima) return convite === atual ? oQueFalta(atual, t) : t(`A próxima subida é ${convite.nome}. ${oQueFalta(convite, t)}`, `Your next climb is ${convite.nome}. ${oQueFalta(convite, t)}`);
+    if (convite.revisoes) {
+      const n = plural(convite.revisoes, lang, ["revisão", "revisões"], ["review", "reviews"]);
+      return t(`${n} para hoje em ${convite.nome}, para a bandeira ficar de pé.`, `${n} due today in ${convite.nome}, to keep the flag standing.`);
+    }
+    return t("Todas as montanhas concluídas e nada para revisar hoje.", "Every mountain is done and there's nothing to review today.");
+  };
+  const acao = () => {
+    if (!convite) return null;
+    if (convite.proxima) {
+      const modulo = convite.modulos[convite.proxima.mod];
+      const etapa = modulo.etapas[convite.proxima.etapa];
+      // Quiz travado pela leitura mínima: o caminho é a leitura.
+      const alvo = etapa.travado ? modulo.etapas[0] : etapa;
+      return { href: alvo.href, texto: isFresh ? t("Começar o primeiro módulo", "Start the first module") : acaoDa(alvo, t) };
+    }
+    const caido = convite.modulos.find((m) => m.revisoes.length);
+    return caido ? { href: `#/modulo/${caido.ova.ova_id}/quiz`, texto: t("Revisar agora", "Review now") } : null;
+  };
+  const botao = acao();
+  const abre = (href: string) => {
+    window.location.hash = href;
+  };
 
   return (
-    <section className="space-y-10">
-      <div className="flex flex-wrap items-end justify-between gap-5">
-        <div>
-          <p className="k k-muted">{profile.estudante.curso ?? ""}</p>
-          <h1 className="h-display mt-2 text-ink">
-            {preview ? t("Matérias", "Courses") : t(`Olá, ${firstName}!`, `Hi, ${firstName}!`)}
-          </h1>
-          {preview && (
-            <p className="mt-2 text-muted">{t("Pré-visualize o material como o aluno vê.", "Preview the material the way students see it.")}</p>
+    <section className="space-y-9">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+        <div className="max-w-[720px]">
+          <h1 className="h-display text-balance text-ink">{titulo()}</h1>
+          {preview ? (
+            <p className="mt-3 text-muted">{t("Pré-visualize o material como o aluno vê.", "Preview the material the way students see it.")}</p>
+          ) : (
+            <p className="mt-3 max-w-[56ch] text-[17px] text-ink">{texto()}</p>
+          )}
+          {botao && (
+            <a href={botao.href} className={`btn btn-lg mt-5 ${rotaAberta && !isFresh ? "btn-gh" : "btn-acc"}`}>
+              {botao.texto}
+              <ArrowRight size={18} className="arw" aria-hidden="true" />
+            </a>
           )}
         </div>
-        {!preview && <StreakChip />}
+        {!preview && !isFresh && <StreakChip />}
       </div>
 
-      <div className={`grid gap-8 ${preview ? "" : "xl:grid-cols-[1fr_360px]"}`}>
-        <div className="space-y-8">
-          {isFresh && profile.ovas[0] && (
-            <div className="card relative overflow-hidden">
-              <TopoMap variant="faixa" className="opacity-70" />
-              <div className="relative flex flex-col items-start gap-5 p-6 sm:flex-row sm:items-center">
-                <Explorador estado="explicando" size={88} />
-                <div className="min-w-0 flex-1">
-                  <div className="k">{t("Primeiro passo", "First step")}</div>
-                  <h2 className="h-sec mt-1.5 text-ink">{t("Boas-vindas à Learnia!", "Welcome to Learnia!")}</h2>
-                  <p className="mt-1.5 max-w-[520px] text-muted">
-                    {t("Escolha uma matéria e comece pelo primeiro módulo — eu acompanho você a cada passo.",
-                       "Pick a course and start with its first module — I'll be with you every step of the way.")}
-                  </p>
-                </div>
-                <button onClick={() => onOpenModule(profile.ovas[0])} className="btn btn-pri shrink-0">
-                  {t("Começar o primeiro módulo", "Start the first module")}
-                  <ArrowRight size={18} className="arw" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
+      {!preview && !isFresh && revisoes !== "carregando" && (
+        <RotaDoDia trilhas={trilhas} alunoId={alunoId} onAbrir={abre} revisoesOk={revisoes === "ok"} />
+      )}
 
-          {/* Guia "Próximo passo": rótulo, título, régua de elevação e o botão. */}
-          {resume && (
-            <div className="card sobe p-6">
-              <Lab>
-                <span>{t("Próximo passo", "Next step")}</span>
-                <span>{resume.subject_nome ?? ""}</span>
-              </Lab>
-              <h2 className="h-sec text-ink">{t(`Continuar ${resume.ova_name}`, `Continue ${resume.ova_name}`)}</h2>
-              <p className="mt-1.5 text-sm text-muted">{t("De onde você parou", "Where you left off")}</p>
-              <Elev value={moduleProgress(resume)} className="my-5" />
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <small className="num text-[11.5px] text-muted">
-                  {t(`${moduleProgress(resume)}% lido · faltam ${100 - moduleProgress(resume)}%`, `${moduleProgress(resume)}% read · ${100 - moduleProgress(resume)}% to go`)}
-                </small>
-                <button onClick={() => onOpenModule(resume)} className="btn btn-pri btn-sm">
-                  {t("Continuar", "Continue")}
-                  <ArrowRight size={16} className="arw" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div>
-            {!preview && (
-              <div className="mb-4 flex items-baseline justify-between gap-3">
-                <h2 className="h-sec text-ink">{t("Minhas matérias", "My courses")}</h2>
-                <span className="k k-muted">{plural(groups.length, lang, ["matéria", "matérias"], ["course", "courses"])}</span>
-              </div>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              {groups.map((group, i) => {
-                const perc = subjectProgress(group);
-                const done = group.ovas.filter((ova) => ova.completed).length;
-                const quizzes = group.ovas.filter((ova) => ova.quiz);
-                const quizzesTried = quizzes.filter((ova) => ova.quiz!.respondidas > 0).length;
-                return (
-                  <button
-                    key={group.subject_id}
-                    onClick={() => onOpenSubject(group.subject_id)}
-                    style={{ animationDelay: `${i * 60}ms` }}
-                    className="card sobe group flex flex-col overflow-hidden text-left transition-colors duration-rapido hover:border-ink"
-                  >
-                    <SubjectBand
-                      subjectId={group.subject_id}
-                      materia={group.nome}
-                      label={plural(group.ovas.length, lang, ["módulo", "módulos"], ["module", "modules"])}
-                    />
-                    <span className="flex flex-1 flex-col p-5">
-                      <span className="text-xl font-bold leading-tight tracking-[-0.02em] text-ink">{group.nome}</span>
-                      {turma && <span className="mt-1 text-sm text-muted">{classLabel(turma.nome, turma.periodo)}</span>}
-                      <span className="num mb-5 mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-3.5 text-xs text-muted">
-                        <span className="inline-flex items-center gap-1.5">
-                          <BookOpenText size={14} aria-hidden="true" />
-                          {t(
-                            `${done} de ${group.ovas.length} ${group.ovas.length === 1 ? "módulo concluído" : "módulos concluídos"}`,
-                            `${done} of ${group.ovas.length} ${group.ovas.length === 1 ? "module" : "modules"} completed`
-                          )}
-                        </span>
-                        {!preview && quizzes.length > 0 && (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Trophy size={14} aria-hidden="true" />
-                            {t(
-                              `${quizzesTried} de ${quizzes.length} ${quizzes.length === 1 ? "quiz feito" : "quizzes feitos"}`,
-                              `${quizzesTried} of ${quizzes.length} ${quizzes.length === 1 ? "quiz" : "quizzes"} taken`
-                            )}
-                          </span>
-                        )}
-                      </span>
-                      <Elev value={perc} small meta={perc >= 100} className="mt-auto" />
-                      <span className="mt-3 flex items-center justify-between gap-3 text-sm">
-                        {perc >= 100 ? (
-                          <StatusTag kind="ok">{t("Concluída", "Completed")}</StatusTag>
-                        ) : (
-                          <span className="num text-[12px] text-muted">{t(`${perc}% do conteúdo`, `${perc}% of the content`)}</span>
-                        )}
-                        <span className="flex items-center gap-1.5 font-semibold text-ink">
-                          {t("Abrir", "Open")}
-                          <ArrowRight size={16} className="transition-transform duration-medio ease-subida group-hover:translate-x-1" aria-hidden="true" />
-                        </span>
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+      <div>
+        {!preview && (
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+            <h2 className="h-sec text-ink">{t("Minhas matérias", "My courses")}</h2>
+            {turma && <span className="text-sm text-muted">{classLabel(turma.nome, turma.periodo)}</span>}
           </div>
-        </div>
-
-        {!preview && <aside aria-label={t("Para fazer", "To do")} className="h-fit space-y-4">
-          <h2 className="k k-muted">{t("Para fazer", "To do")}</h2>
-          <NextSteps persona={profile.estudante.persona} onOpenPractice={onOpenPractice} />
-          <DueReviews />
-          <WeeklyGoalsCard />
-        </aside>}
+        )}
+        <ul className="mon-grade">
+          {trilhas.map((x, i) => (
+            <li key={x.id}>
+              <button
+                type="button"
+                className="mon-materia"
+                onClick={(e) => abreCrescendo(e.currentTarget.querySelector<HTMLElement>("[data-quadro]"), () => onOpenSubject(x.id))}
+              >
+                <MontanhaQuadro trilha={x} lugar={i} alunoId={alunoId} aqui={x === atual} neutra={preview} />
+                <span>
+                  <strong>{x.nome}</strong>
+                  <small>{preview ? plural(x.modulos.length, lang, ["módulo", "módulos"], ["module", "modules"]) : situacao(x, lang, t)}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       </div>
+
+      {!preview && (
+        <section aria-labelledby="para-fazer">
+          <h2 id="para-fazer" className="h-sec mb-4 text-ink">{t("Para fazer", "To do")}</h2>
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <NextSteps persona={profile.estudante.persona} onOpenPractice={onOpenPractice} />
+            <DueReviews />
+            <WeeklyGoalsCard />
+          </div>
+        </section>
+      )}
     </section>
   );
 };

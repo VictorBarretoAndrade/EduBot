@@ -7,7 +7,7 @@ import { ReactNode } from "react";
 import { OvaState } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { plural } from "../services/format";
-import { moduleProgress } from "./CoursesHome";
+import { moduleProgress } from "../services/subjects";
 import { Elev, StatusIcon, StatusKind, StatusTag } from "./ui/Relevo";
 
 const Row = ({ href, icon: Icon, title, detail, status, children }: {
@@ -127,7 +127,7 @@ export const ModuleCard = ({ ova, index, onOpen }: { ova: OvaState; index: numbe
           icon={Trophy}
           title="Quiz"
           detail={quizDetail()}
-          status={quiz && quiz.respondidas > 0 ? { kind: "ok", text: t("Feito", "Taken") } : undefined}
+          status={quiz && quiz.acertos > 0 ? { kind: "ok", text: t("Feito", "Taken") } : undefined}
         />
       </ul>
     </article>

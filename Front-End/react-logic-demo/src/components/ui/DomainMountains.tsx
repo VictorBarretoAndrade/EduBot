@@ -108,12 +108,12 @@ export const DomainMountains = ({ peaks, cota = COTA, className = "" }: { peaks:
       {/* Lista completa e numerada (o número liga cada item ao seu morro). Serve a telas
           estreitas (sem rótulos sobrepostos), a leitores de tela e a quem não distingue
           nomes truncados. Status por forma + palavra, nunca só por cor. */}
-      <ol className="mt-3 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+      <ol className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-6 gap-y-1.5">
         {peaks.map((p, i) => (
-          <li key={p.id} className="flex min-w-0 items-start gap-2 text-[13px] leading-snug">
+          <li key={p.id} className="flex min-w-0 flex-wrap items-start gap-x-2 text-[13px] leading-snug">
             <span className="num w-5 shrink-0 text-right text-[11px] text-muted" aria-hidden="true">{i + 1}.</span>
-            <span className="min-w-0 flex-1 break-words text-ink">{p.nome}</span>
-            <span className={`inline-flex shrink-0 items-center gap-1 num text-[10.5px] uppercase tracking-[0.06em] ${p.kind === "ok" ? "text-mata" : p.kind === "low" ? "text-trail-text" : "text-ink"}`}>
+            <span className="min-w-0 flex-[1_1_9rem] break-words text-ink">{p.nome}</span>
+            <span className={`ml-auto inline-flex shrink-0 items-center gap-1 num text-[10.5px] uppercase tracking-[0.06em] ${p.kind === "ok" ? "text-mata" : p.kind === "low" ? "text-trail-text" : "text-ink"}`}>
               {p.kind && (
                 <span className="inline-block h-3 w-3 [&>svg]:h-3 [&>svg]:w-3">
                   <StatusIcon kind={p.kind} />

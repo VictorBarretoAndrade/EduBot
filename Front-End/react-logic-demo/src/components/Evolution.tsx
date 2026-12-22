@@ -21,6 +21,7 @@ import { SubjectScores } from "./SubjectScores";
 import { PerformanceCharts } from "./PerformanceCharts";
 import { noticeTypeLabel } from "../services/labels";
 import { formatDate } from "../services/format";
+import { Maquete } from "./trilha/Maquete";
 import { stripCompetencyMarker } from "../services/reinforcementTarget";
 
 interface EvolutionProps {
@@ -83,7 +84,11 @@ export const Evolution = ({ profile }: EvolutionProps) => {
       <h1 className="h-display mt-2 text-ink">{t("Meu progresso", "My progress")}</h1>
       <p className="mt-2 text-muted">{t("Como você está indo em cada matéria.", "How you're doing in each course.")}</p>
 
-      <div role="tablist" aria-label={t("Seções de Meu progresso", "My progress sections")} className="mt-6 flex flex-wrap gap-2 border-b border-line">
+      <div className="mt-6">
+        <Maquete competencias={profile.competencias} />
+      </div>
+
+      <div role="tablist" aria-label={t("Seções de Meu progresso", "My progress sections")} className="mt-8 flex flex-wrap gap-2 border-b border-line">
         {tabs.map((item, index) => {
           const ativa = tab === item.id;
           return (

@@ -1,0 +1,114 @@
+/* Quiz como parede de escalada. O leiaute responde à largura do CONTÊINER. */
+.parede-caixa {
+  container-type: inline-size;
+}
+.parede-grade {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.parede-painel {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+/* Estreito: a parede fica em cima e o painel embaixo. */
+.parede-cena {
+  order: -1;
+  position: relative;
+  overflow: hidden;
+  height: 300px;
+  border-radius: var(--radius);
+  background: linear-gradient(var(--ceu-alto), var(--ceu-baixo));
+}
+@container (min-width: 600px) {
+  .parede-grade {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 40%);
+    gap: 24px;
+  }
+  .parede-cena {
+    order: 0;
+    /* Altura fixa: o painel muda de tamanho a cada questão e a parede não pode pular. */
+    height: 480px;
+    align-self: start;
+    position: sticky;
+    top: 5.5rem;
+  }
+}
+.parede-mundo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+}
+.parede-mundo svg {
+  display: block;
+}
+.parede-noite { fill: var(--noite); }
+.parede-corda { fill: none; stroke: rgb(var(--trail)); stroke-width: 3; stroke-linecap: round; }
+.parede-agarra { fill: #fbfaf5; stroke: #14161a; stroke-width: 2.2; }
+/* Feita: cor e contorno mais grosso (nada só por cor). */
+.parede-agarra-feita { fill: rgb(var(--mata)); stroke-width: 3.2; }
+.parede-mastro { stroke: #14161a; stroke-width: 2.6; stroke-linecap: round; }
+.parede-pano { fill: #fbfaf5; stroke: #14161a; stroke-width: 2; stroke-linejoin: round; stroke-dasharray: 4 3; }
+.parede-pano-feito { fill: rgb(var(--mata)); stroke-dasharray: none; }
+
+.parede-alternativa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid rgb(var(--line-strong));
+  border-radius: var(--radius);
+  background: rgb(var(--surface));
+  color: rgb(var(--ink));
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-saida);
+}
+.parede-alternativa input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: rgb(var(--ink));
+}
+.parede-alternativa:focus-within {
+  outline: 2px solid rgb(var(--trail));
+  outline-offset: 3px;
+}
+.parede-marcada { border-color: rgb(var(--ink)); background: rgb(var(--surface-2)); }
+.parede-certa { border: 2px solid rgb(var(--mata)); }
+.parede-errada { border: 2px dashed rgb(var(--trail)); }
+.parede-parada { cursor: default; }
+.parede-nota {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--muted));
+}
+@media (hover: hover) and (pointer: fine) {
+  .parede-alternativa:not(.parede-parada):hover { border-color: rgb(var(--ink)); }
+}
+.parede-alternativa:not(.parede-parada):active { transform: scale(0.98); }
+
+.parede-discreto {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: rgb(var(--muted));
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.parede-discreto:disabled { cursor: default; opacity: 0.5; }
+.parede-acao { justify-self: start; min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .parede-alternativa { transition: none; }
+}

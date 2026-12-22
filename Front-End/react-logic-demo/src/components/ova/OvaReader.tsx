@@ -18,9 +18,8 @@ no passo Conteúdo — pular direto para o quiz não pode contar como leitura (�
 leitura que libera o quiz no backend).
 */
 import { ArrowLeft, ArrowRight, BookOpenText, ClipboardList, ListChecks, Pause, Sparkles, Trophy, Volume2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  GamificationAward,
   OvaResource,
   ExternalCourse,
   getExternalCourses,
@@ -70,6 +69,7 @@ export interface OvaInfo {
   ova_name: string;
   link: string;
   content_source?: string | null;
+  subject_id?: number;
   subject_nome?: string;
   perc_scrolled?: number;
   completed?: boolean;
@@ -221,39 +221,23 @@ export const OvaReader = ({
     void speak(companion.line.text, lang, persona);
   };
 
-  // CP.3 — o companheiro reage à correção do quiz (comemora / oferece ajuda).
-  const onQuizGraded = ({ correct, gamification }: { correct: boolean; gamification: GamificationAward | null }) => {
-    if (!activeCompanion) return;
-    if (correct) {
-      const novas = gamification?.achievements ?? [];
-      if (novas.length > 0) {
-        companion.say({
-          trigger: "achievement", kind: "celebrating",
-          text: t("🏆 Você desbloqueou uma conquista!", "🏆 You unlocked an achievement!"),
-        });
-      } else {
-        const xp = gamification?.xp_awarded ?? 0;
-        companion.say({
-          trigger: "quiz_ok", kind: "celebrating",
-          text: xp > 0
-            ? t(`Boa! +${xp} XP 🎉`, `Nice! +${xp} XP 🎉`)
-            : t("Boa, resposta certa! 🎉", "Nice, correct answer! 🎉"),
-        });
-      }
-    } else {
-      companion.say({
-        trigger: "quiz_wrong",
-        text: t("Quase! Quer que eu te explique essa parte?", "Almost! Want me to explain this part?"),
-        action: {
-          label: t("Explicar", "Explain"),
-          run: () => askTutor(t(
-            "Errei uma questão do quiz. Pode explicar de novo os pontos principais deste conteúdo?",
-            "I got a quiz question wrong. Can you re-explain the main points of this content?"
-          )),
-        },
-      });
+  // No quiz quem fala é a parede (certo, errado, XP, pedir explicação): o companheiro sai
+  // de cena, porque o balão dele cobria as alternativas, e o chat começa recolhido para a
+  // parede ter largura. Ao sair do quiz, o chat volta como estava.
+  const chatAntesDoQuiz = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (isPreview) return;
+    if (activeStep === "quiz") {
+      if (chatAntesDoQuiz.current === null) chatAntesDoQuiz.current = showTutor;
+      setShowTutor(false);
+      stopReading();
+    } else if (chatAntesDoQuiz.current !== null) {
+      setShowTutor(chatAntesDoQuiz.current);
+      chatAntesDoQuiz.current = null;
     }
-  };
+    // Só a troca de passo decide: abrir o chat durante o quiz continua valendo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStep, isPreview]);
 
   // Carrega o conteúdo do OVA (API ou HTML -> modelo estruturado) e os recursos de mídia
   useEffect(() => {
@@ -813,14 +797,19 @@ export const OvaReader = ({
 
         {/* Passo 3 — quiz do módulo (com o modo desafio que morava na aba Quiz) */}
         {!isPreview && activeStep === "quiz" && (
-          <section className="card p-7 md:p-9">
-            <h2 className="h-sec mb-5 border-b border-line pb-3 text-ink">{t("Teste seus conhecimentos", "Test your knowledge")}</h2>
+          <section className="card p-5 md:p-7">
+            <h2 className="sr-only">{t("Teste seus conhecimentos", "Test your knowledge")}</h2>
             <OvaQuiz
+              materiaId={ova.subject_id ?? undefined}
               ovaId={ova.ova_id}
               studentId={studentId}
               onTracked={onTracked}
-              onGraded={onQuizGraded}
+              onAskTutor={() => askTutor(t(
+                "Errei uma questão do quiz. Pode explicar de novo os pontos principais deste conteúdo?",
+                "I got a quiz question wrong. Can you re-explain the main points of this content?"
+              ))}
               onGoToContent={() => onStepChange("conteudo")}
+              onSeeMountain={onBack}
               onOpenPractice={onOpenPractice}
             />
           </section>
@@ -887,7 +876,7 @@ export const OvaReader = ({
       )}
 
       {/* CP.1 — companheiro de estudo flutuante (canto inferior-esquerdo). */}
-      {activeCompanion && (
+      {activeCompanion && activeStep !== "quiz" && (
         <StudyCompanion
           personaId={persona}
           line={companion.line}

@@ -30,6 +30,7 @@ const SubjectPage = lazy(() => import("./components/SubjectPage").then((m) => ({
 const Evolution = lazy(() => import("./components/Evolution").then((m) => ({ default: m.Evolution })));
 const Reforco = lazy(() => import("./components/Reforco").then((m) => ({ default: m.Reforco })));
 const PrivacyPage = lazy(() => import("./components/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
+const RotaNoModulo = lazy(() => import("./components/trilha/RotaNoModulo").then((m) => ({ default: m.RotaNoModulo })));
 const OvaReader = lazy(() => import("./components/ova/OvaReader").then((m) => ({ default: m.OvaReader })));
 const MyClasses = lazy(() => import("./components/MyClasses").then((m) => ({ default: m.MyClasses })));
 const TutorPanel = lazy(() => import("./components/TutorPanel").then((m) => ({ default: m.TutorPanel })));
@@ -357,20 +358,25 @@ const App = () => {
     if (route.view === "module" && moduleOva) {
       const backToSubject = () => (moduleOva.subject_id != null ? openSubject(moduleOva.subject_id) : changeView(HOME));
       return (
-        <OvaReader
-          // AUDITORIA P3: remonta por OVA — zera o estado por-sessão do companheiro
-          // (saudação/marcos) e do chat ao navegar de um módulo direto para outro.
-          key={moduleOva.ova_id}
-          ova={moduleOva}
-          studentId={session.student_id}
-          persona={profile.estudante.persona}
-          companionEnabled={profile.features?.companion ?? true}
-          step={route.step ?? "conteudo"}
-          onStepChange={(step) => openModule(moduleOva, step)}
-          onBack={backToSubject}
-          onOpenPractice={() => changeView("pratica")}
-          onTracked={refreshProfile}
-        />
+        <>
+          {!isStaff && (
+            <RotaNoModulo profile={profile} ovaId={moduleOva.ova_id} onNavigate={navigate} onHome={() => changeView(HOME)} />
+          )}
+          <OvaReader
+            // AUDITORIA P3: remonta por OVA — zera o estado por-sessão do companheiro
+            // (saudação/marcos) e do chat ao navegar de um módulo direto para outro.
+            key={moduleOva.ova_id}
+            ova={moduleOva}
+            studentId={session.student_id}
+            persona={profile.estudante.persona}
+            companionEnabled={profile.features?.companion ?? true}
+            step={route.step ?? "conteudo"}
+            onStepChange={(step) => openModule(moduleOva, step)}
+            onBack={backToSubject}
+            onOpenPractice={() => changeView("pratica")}
+            onTracked={refreshProfile}
+          />
+        </>
       );
     }
     // #/modulo/99999 ou #/modulo/abc: antes caía calado na home com a URL errada.
@@ -429,7 +435,6 @@ const App = () => {
         profile={profile}
         preview={isStaff}
         onOpenSubject={openSubject}
-        onOpenModule={(ova) => openModule(ova)}
         onOpenPractice={() => changeView("pratica")}
       />
     );

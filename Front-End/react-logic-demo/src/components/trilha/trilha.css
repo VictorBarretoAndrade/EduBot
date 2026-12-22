@@ -1,0 +1,62 @@
+/* Cenas da Trilha: cores de paisagem (claro e escuro) e o Explorador de corpo inteiro.
+   Cada peça tem o próprio .css (rota.css, parede.css, maquete.css); aqui, só o comum. */
+:root {
+  --ceu-alto: #a9cbd3;
+  --ceu-baixo: #f3ecd6;
+  --sol: #fff6dc;
+  --serra-1: #c3d4d2;
+  --serra-2: #a7bfc0;
+  --mata-frente: #2f4a40;
+  --noite: rgb(8 12 20 / 0);
+  --contorno-gente: transparent;
+  --ease-saida: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-meio: cubic-bezier(0.77, 0, 0.175, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ceu-alto: #18212c;
+    --ceu-baixo: #4a4a52;
+    --sol: #e9e2c8;
+    --serra-1: #2a3540;
+    --serra-2: #222c36;
+    --mata-frente: #0f1a18;
+    --noite: rgb(8 12 20 / 0.46);
+    --contorno-gente: #cfc9b8;
+  }
+}
+:root[data-theme="dark"] {
+  --ceu-alto: #18212c;
+  --ceu-baixo: #4a4a52;
+  --sol: #e9e2c8;
+  --serra-1: #2a3540;
+  --serra-2: #222c36;
+  --mata-frente: #0f1a18;
+  --noite: rgb(8 12 20 / 0.46);
+  --contorno-gente: #cfc9b8;
+}
+
+.tri-gente {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0.8px 0 0 var(--contorno-gente)) drop-shadow(-0.8px 0 0 var(--contorno-gente)) drop-shadow(0 0.8px 0 var(--contorno-gente));
+}
+.tri-gente .p { fill: #fbfaf5; stroke: #14161a; stroke-width: 2.2; stroke-linejoin: round; }
+.tri-gente .o { fill: #e2501b; stroke: #14161a; stroke-width: 2.2; stroke-linejoin: round; }
+.tri-gente .k { fill: #14161a; }
+.tri-gente .l { fill: none; stroke: #14161a; stroke-width: 4.8; stroke-linecap: round; stroke-linejoin: round; }
+.tri-gente .f { fill: none; stroke: #14161a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tri-gente .perna { transform-box: view-box; transform-origin: 29px 59px; }
+.tri-gente.andando .perna { animation: tri-passo 0.46s linear infinite alternate; }
+.tri-gente.andando .perna.b { animation-direction: alternate-reverse; }
+.tri-gente.festa { animation: tri-pulo 0.9s var(--ease-saida) 3; }
+@keyframes tri-passo { from { transform: rotate(-24deg); } to { transform: rotate(20deg); } }
+@keyframes tri-pulo { 0%, 100% { transform: none; } 40% { transform: translateY(-9px); } }
+
+/* Boneco e rótulos posicionados em px sobre a cena. */
+.tri-boneco { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: transform; }
+.tri-voce { position: absolute; left: 0; top: 0; z-index: 2; padding: 3px 10px; border-radius: var(--radius); background: rgb(var(--trail)); color: rgb(var(--on-trail)); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.tri-rotulo { position: absolute; left: 0; top: 0; z-index: 1; padding: 1px 8px; border-radius: var(--radius); background: rgb(var(--surface)); color: rgb(var(--ink)); font-size: 14px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tri-gente, .tri-gente .perna { animation: none !important; }
+}
