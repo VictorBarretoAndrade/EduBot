@@ -15,7 +15,7 @@ from flask import Blueprint, g, request
 from flask_cors import cross_origin
 from peewee import PeeweeException
 
-from edubot.api.auth import require_auth
+from edubot.api.auth import login_throttled, require_auth
 from edubot.api.http import get_lang
 from edubot.data.models.certificate_submissions import CertificateSubmissions
 from edubot.data.models.offerings import Offerings
@@ -30,6 +30,7 @@ from edubot.services.ova_content import offered_to, ova_visible_to
 app_certificate = Blueprint("certificate", __name__)
 
 EXTERNAL_COURSE = "curso_externo"
+UPLOADS_PER_MINUTE = 10     # por aluno: analisar um PDF custa CPU
 
 
 def _submission_dict(sub, lang):
@@ -97,6 +98,9 @@ def submit_certificate(resource_id):
     ova = OVAs.get_or_none(OVAs.ova_id == resource.__data__["ova_id"])
     if not ova_visible_to(g.student, ova):
         return json.dumps({"Error": "Recurso não aceita certificado."}), 404
+    if login_throttled(f"cert:{g.student.student_id}", "-", max_attempts=UPLOADS_PER_MINUTE):
+        return (json.dumps({"Error": "Muitos envios em pouco tempo; aguarde um minuto."}),
+                429, {"Retry-After": "60"})
     upload = request.files.get("file")
     if upload is None:
         return json.dumps({"Error": "Envie o PDF no campo 'file'."}), 400
