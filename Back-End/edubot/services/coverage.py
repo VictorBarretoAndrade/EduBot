@@ -18,17 +18,19 @@ from edubot.data.models.offerings import Offerings
 from edubot.data.models.questions import Questions
 from edubot.data.models.resources import Resources
 from edubot.data.models.subjects import Subjects
+from edubot.services.ova_content import competency_in_course
 
 # Mínimos para uma competência ser "remediável" de verdade.
 MIN_QUESTIONS = 3   # abaixo disso o BKT converge mal e o reforço repete questões
 MIN_FORMATS = 2     # sem 2 formatos não há o que personalizar por preferência
 
 
-def competency_coverage(course_id=None, lang="pt"):
+def competency_coverage(course_id=None, lang="pt", only_global=False):
     """Cobertura por competência: questões e formatos de remediação disponíveis.
 
     `course_id` restringe às competências ofertadas no curso (é o recorte que o
-    gestor enxerga). Sem ele, avalia todas as competências cadastradas.
+    gestor enxerga). Sem ele, avalia todas as competências globais. `only_global`
+    deixa de fora as criadas dentro do curso (API de parceiros).
 
     Retorna lista de dicts com `ok` já calculado — quem consome (painel ou teste)
     não repete a regra."""
@@ -58,7 +60,10 @@ def competency_coverage(course_id=None, lang="pt"):
     if course_id is not None:
         query = (query
                  .join(Offerings, JOIN.INNER, on=(Offerings.subject_id == Subjects.subject_id))
-                 .where(Offerings.course_id == course_id))
+                 .where((Offerings.course_id == course_id) &
+                        competency_in_course(None if only_global else course_id)))
+    else:
+        query = query.where(competency_in_course(None))
 
     cobertura = []
     for row in query.dicts():

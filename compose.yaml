@@ -6,9 +6,11 @@ services:
       context: "./Database"
       dockerfile: Dockerfile
     environment:
-      MYSQL_ROOT_PASSWORD: "Password-1"
+      # Senhas só valem na CRIAÇÃO do volume. Banco já existente: primeiro ALTER USER,
+      # depois o .env (senão o Flask não entra).
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Password-1}
       MYSQL_USER: "eduardo"
-      MYSQL_PASSWORD: "Password-1"
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Password-1}
       MYSQL_DATABASE: "ova_db"
     ports:
       # Só nesta máquina: de fora, o banco e o Flask só são alcançados pelo Caddy.
@@ -17,7 +19,7 @@ services:
     # aceitando conexões. Sem isto, o backend subia antes do banco e — com o
     # fallback antigo — caía num SQLite vazio (A4).
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pPassword-1"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-Password-1}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -37,7 +39,7 @@ services:
       DB_PORT: "3306"
       DB_NAME: ova_db
       DB_USER: eduardo
-      DB_PASSWORD: "Password-1"
+      DB_PASSWORD: ${MYSQL_PASSWORD:-Password-1}
       # Segredo para assinar tokens de sessão (A18). Defina EDUBOT_SECRET num
       # arquivo .env na raiz; sem ele o auth.py usa um default só de dev.
       EDUBOT_SECRET: ${EDUBOT_SECRET:-dev-secret-change-me}

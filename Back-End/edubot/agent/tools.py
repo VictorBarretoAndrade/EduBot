@@ -107,12 +107,13 @@ TOOLS_SCHEMA = [
 # Implementações
 # ---------------------------------------------------------------------------
 def _course_competencies(student):
-    from edubot.services.ova_content import offered_to
+    from edubot.services.ova_content import competency_in_course, offered_to
     return (Competencies
             .select()
             .join(Subjects, on=(Competencies.subject_id == Subjects.subject_id))
             .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
-            .where(offered_to(student)))
+            .where(offered_to(student) &
+                   competency_in_course(student.__data__.get("course_id"))))
 
 
 def listar_competencias_fracas(ctx, **_):

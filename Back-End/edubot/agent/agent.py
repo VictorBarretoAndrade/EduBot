@@ -10,6 +10,8 @@
 # boto3 (ver _real_invoke_example no fim do arquivo) — o restante do código
 # (prompt, parsing, rota, persistência) já está pronto.
 import json
+import re
+import time
 import uuid
 
 from . import llm
@@ -234,6 +236,16 @@ class BedrockClientMock:
 _client = BedrockClientMock()
 
 
+def _validated(rec):
+    """Confere os campos que as rotas usam direto (senão a falta deles vira 500)."""
+    if not isinstance(rec, dict):
+        raise ValueError("recomendação não é um objeto")
+    for key in ("tipo", "titulo", "mensagem_aluno", "prioridade"):
+        if not isinstance(rec.get(key), str) or not rec[key].strip():
+            raise ValueError(f"recomendação sem '{key}'")
+    return rec
+
+
 def get_recommendation(profile, lang="pt", allow_llm=True):
     """Ponto de entrada do agente: perfil do aluno -> recomendação estruturada.
 
@@ -252,13 +264,9 @@ def get_recommendation(profile, lang="pt", allow_llm=True):
     # Caminho REAL (Bedrock/Anthropic) quando configurado E consentido (D.5). O
     # system prompt já instrui o formato JSON; o parsing é o mesmo do mock.
     if allow_llm and llm.is_real():
+        resp = None
+        started = time.time()
         try:
-            import re
-            import time
-            started = time.time()
-            import re
-            import time
-            started = time.time()
             resp = llm.messages_create(
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
@@ -267,12 +275,7 @@ def get_recommendation(profile, lang="pt", allow_llm=True):
             text = "".join(b.text for b in resp.content if b.type == "text").strip()
             if text.startswith("```"):
                 text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
-            latency_ms = int((time.time() - started) * 1000)
-            text = "".join(b.text for b in resp.content if b.type == "text").strip()
-            if text.startswith("```"):
-                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
-            recommendation = json.loads(text)
-            usage = getattr(resp, "usage", None)
+            recommendation = _validated(json.loads(text))
             usage = getattr(resp, "usage", None)
             recommendation["model_id"] = resp.model
             recommendation["message_id"] = resp.id
@@ -280,12 +283,18 @@ def get_recommendation(profile, lang="pt", allow_llm=True):
             recommendation["latency_ms"] = latency_ms
             recommendation["input_tokens"] = getattr(usage, "input_tokens", 0) or 0
             recommendation["output_tokens"] = getattr(usage, "output_tokens", 0) or 0
-            recommendation["latency_ms"] = latency_ms
-            recommendation["input_tokens"] = getattr(usage, "input_tokens", 0) or 0
-            recommendation["output_tokens"] = getattr(usage, "output_tokens", 0) or 0
             return recommendation
         except Exception as err:  # noqa: BLE001 — degrada para o mock
             print(f"[edubot] LLM real falhou ({err}); usando mock.")
+            if resp is not None:
+                # A resposta não serviu, mas foi paga: entra no teto diário.
+                from edubot.services.decisions import record_decision
+                usage = getattr(resp, "usage", None)
+                record_decision(
+                    None, "resposta_invalida", model_id=resp.model, mock=False,
+                    latency_ms=int((time.time() - started) * 1000),
+                    input_tokens=getattr(usage, "input_tokens", 0) or 0,
+                    output_tokens=getattr(usage, "output_tokens", 0) or 0)
 
     response = _client.invoke_model(
         model_id=BEDROCK_MODEL_ID,

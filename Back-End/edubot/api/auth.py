@@ -173,12 +173,17 @@ def require_roles(*allowed):
 # até o primeiro login. Para multi-réplica, mover para um store compartilhado
 # (Redis) — documentado no plano.
 # ---------------------------------------------------------------------------
+import threading as _threading
 import time as _time
 from collections import defaultdict, deque
 
 LOGIN_MAX_ATTEMPTS = int(os.environ.get("EDUBOT_LOGIN_MAX_ATTEMPTS", "5"))
 LOGIN_WINDOW_SECONDS = int(os.environ.get("EDUBOT_LOGIN_WINDOW_SECONDS", "60"))
 _login_hits = defaultdict(deque)
+_login_lock = _threading.Lock()     # o servidor atende em várias threads
+_login_last_prune = 0.0
+# Maior RA/usuário aceito no login (student_name tem 100 caracteres no banco).
+MAX_LOGIN_ID_CHARS = 100
 # S9: limite de FALHAS por IP somando todos os RAs (impede varrer RAs de um
 # mesmo IP) e teto de chaves no dicionário. Só falhas contam: uma turma inteira
 # atrás do mesmo NAT logando com a senha certa não é barrada (revisão Opus).
@@ -207,11 +212,21 @@ def login_throttled(ra, ip, max_attempts=None):
     """True se (ra, ip) já excedeu o limite (padrão LOGIN_MAX_ATTEMPTS) na
     janela, ou se o IP excedeu LOGIN_IP_MAX_ATTEMPTS somando todos os RAs.
     Registra a tentativa atual quando ainda dentro dos limites."""
-    key = f"{ra}|{ip}"
+    with _login_lock:
+        return _login_throttled(ra, ip, max_attempts)
+
+
+def _login_throttled(ra, ip, max_attempts):
+    global _login_last_prune
+    # O RA vem do cliente, sem login: a chave é um hash (tamanho fixo), senão textos
+    # enormes ficariam guardados na memória.
+    key = hashlib.sha256(f"{ra}|{ip}".encode("utf-8", "surrogatepass")).hexdigest()
     ip_key = f"@ip|{ip}"
     now = _time.time()
-    if len(_login_hits) > LOGIN_MAX_KEYS:
+    if (len(_login_hits) > LOGIN_MAX_KEYS
+            or now - _login_last_prune > LOGIN_WINDOW_SECONDS):
         prune_hits(_login_hits, LOGIN_WINDOW_SECONDS, now, LOGIN_MAX_KEYS)
+        _login_last_prune = now
     ip_hits = _login_hits[ip_key]
     while ip_hits and now - ip_hits[0] > LOGIN_WINDOW_SECONDS:
         ip_hits.popleft()
@@ -248,9 +263,13 @@ def _ip_is_public(ip):
 def record_login_failure(ip):
     """Conta uma falha (senha errada, RA inexistente, pedido de 'esqueci a senha')
     no balde do IP usado por login_throttled."""
-    _login_hits[f"@ip|{ip}"].append(_time.time())
+    with _login_lock:
+        _login_hits[f"@ip|{ip}"].append(_time.time())
 
 
 def reset_login_throttle():
     """Limpa o estado do rate-limit (usado em testes)."""
-    _login_hits.clear()
+    global _login_last_prune
+    with _login_lock:
+        _login_hits.clear()
+        _login_last_prune = 0.0

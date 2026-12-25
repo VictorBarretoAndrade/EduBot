@@ -38,7 +38,7 @@ from edubot.i18n import tr
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
 from edubot.services import classes as classes_service
-from edubot.services.ova_content import visible_in_course
+from edubot.services.ova_content import competency_in_course, visible_in_course
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
                                      mastery_trend_batch,
@@ -396,17 +396,27 @@ def tutor_reset_password():
             return json.dumps({"Error": "Alerta não encontrado"}), 404
         if alert.type != "redefinir_senha":
             return json.dumps({"Error": "Este alerta não é um pedido de senha."}), 400
+        student = alert.student_id
+        # Professor só redefine senha de ALUNO: "esqueci a senha" é público, então
+        # qualquer um abre o pedido em nome de um admin, e quem atende recebe a senha.
+        if is_staff(student) and (g.student.role or "aluno") != "admin":
+            return json.dumps({"Error": "Só a coordenação redefine a senha desta conta."}), 403
         # Sem caracteres ambíguos (0/O, 1/l/I): o professor vai ditar ou anotar.
         alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
         temp = "".join(secrets.choice(alphabet) for _ in range(8))
-        student = alert.student_id
+        hashed = hash_password(temp)
         # B7: senha nova + alerta tratado gravam juntos (senão o pedido ficaria
-        # aberto com a senha já trocada).
+        # aberto com a senha já trocada). O UPDATE condicional garante que cada
+        # pedido gera uma senha só, mesmo com dois cliques ao mesmo tempo.
         with db.atomic():
-            student.student_password = hash_password(temp)
-            student.save()
-            alert.read = True
-            alert.save()
+            claimed = (Alerts.update(read=True)
+                       .where((Alerts.alert_id == alert.alert_id) & (Alerts.read == False))
+                       .execute())
+            if claimed:
+                (Students.update(student_password=hashed)
+                 .where(Students.student_id == student.student_id).execute())
+        if not claimed:
+            return json.dumps({"Error": "Este pedido já foi atendido. Peça ao aluno para solicitar de novo."}), 409
         return json.dumps({"ok": True, "aluno": student.student_name, "ra": student.ra,
                            "senha_temporaria": temp}), 200
     except PeeweeException:
@@ -484,7 +494,7 @@ def tutor_mastery():
                              Subjects.subject_name_en.alias("subject_nome_en"))
                      .join(Subjects, on=(Competencies.subject_id == Subjects.subject_id))
                      .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
-                     .where(offered)
+                     .where(offered & competency_in_course(g.student.__data__.get("course_id")))
                      .order_by(Subjects.subject_id, Competencies.competency_id)
                      .distinct()
                      .dicts())
@@ -1156,7 +1166,8 @@ def tutor_overview():
                   .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
                   .switch(Subjects)
                   .join(Competencies, JOIN.LEFT_OUTER,
-                        on=(Competencies.subject_id == Subjects.subject_id))
+                        on=((Competencies.subject_id == Subjects.subject_id) &
+                            competency_in_course(g.student.__data__.get("course_id"))))
                   .join(Questions, JOIN.LEFT_OUTER,
                         on=(Questions.competency_id == Competencies.competency_id))
                   .where(Offerings.course_id == course_id)

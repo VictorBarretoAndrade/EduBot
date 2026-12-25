@@ -26,7 +26,7 @@ from edubot.api.http import get_lang
 from edubot.i18n import tr
 from edubot.services.student_context import build_student_profile
 from edubot.services.decisions import record_decision, budget_exceeded
-from edubot.services.ova_content import ova_visible_to
+from edubot.services.ova_content import competency_in_course, ova_visible_to
 from edubot.services.events import emit as emit_event
 from edubot.services.consents import has_consent
 from edubot.agent import get_recommendation
@@ -38,7 +38,7 @@ from edubot.agent.coach import coach_message
 app_edubot = Blueprint("edubot", __name__)
 
 # Rate limit simples em memória, por usuário, para os endpoints que podem chamar a
-# LLM (tutor-chat e coach-message compartilham o mesmo balde). Mesma ideia do
+# LLM (tutor-chat, coach-message e recommendation compartilham o mesmo balde). Mesma ideia do
 # _check_rate_limit da autoria; chaves sem chamadas recentes são descartadas.
 AI_LIMIT = 20
 AI_WINDOW_SECONDS = 60
@@ -80,7 +80,11 @@ def edubot_recommendation():
 
         # 2. Chama o agente no idioma do aluno (Fase 4 — A12). D.5: sem
         #    consentimento de IA sobre dados, roda só as regras (allow_llm=False).
+        #    Com LLM real, também só dentro do teto diário e do limite por minuto; fora
+        #    disso responde pelas regras, em vez de recusar.
         allow_llm = has_consent(g.student, "ia_sobre_dados")
+        if allow_llm and llm.is_real():
+            allow_llm = not budget_exceeded() and not _ai_rate_limited(g.student.student_id)
         recommendation = get_recommendation(profile, lang=lang, allow_llm=allow_llm)
 
         # 3. Persiste como intervenção para compor o histórico — deduplicado (A8).
@@ -262,7 +266,9 @@ def edubot_tutor_chat():
 @require_auth
 def edubot_external_resources():
     competency_id = request.args.get("competency_id", type=int)
-    comp = Competencies.get_or_none(Competencies.competency_id == competency_id) if competency_id else None
+    comp = Competencies.get_or_none(
+        (Competencies.competency_id == competency_id) &
+        competency_in_course(g.student.__data__.get("course_id"))) if competency_id else None
     if comp is None:
         return json.dumps({"Error": "Unknown competency_id"}), 400
 

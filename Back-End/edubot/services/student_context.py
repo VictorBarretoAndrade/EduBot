@@ -26,7 +26,7 @@ from edubot.data.models.courses import Courses
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.classes import Classes
 from edubot.services.classes import class_to_dict
-from edubot.services.ova_content import offered_to, visible_in_course
+from edubot.services.ova_content import competency_in_course, offered_to, visible_in_course
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
@@ -190,7 +190,8 @@ def _competency_rows(student, course_id, lang="pt"):
             .join(StudentMastery, JOIN.LEFT_OUTER,
                   on=((StudentMastery.competency_id == Competencies.competency_id) &
                       (StudentMastery.student_id == sid)))
-            .where(offered_to(student))
+            .where(offered_to(student) & competency_in_course(
+                (getattr(student, "__data__", None) or {}).get("course_id")))
             .group_by(Competencies.competency_id)
             .order_by(Competencies.competency_id)
             .dicts())
