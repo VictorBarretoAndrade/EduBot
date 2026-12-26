@@ -3,7 +3,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 from peewee import PeeweeException, Value, fn # ORM library
 import json
 from collections import defaultdict
@@ -36,8 +35,6 @@ app_ova = Blueprint("ova", __name__)
 
 # Given a course, return all the OVAs associated with that course
 @app_ova.route("/ova/course/<int:course_id>", methods=["GET"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 # Exige token: nenhum código do front/integrações usa a rota sem login, e ela
 # listava OVAs (inclusive de cursos de demo) a qualquer anônimo.
 @require_auth
@@ -83,7 +80,6 @@ def show_course_OVAs(course_id):
 
 # Return all OVAs associated with a specific subject
 @app_ova.route("/ova/subject/<int:subject_id>", methods=["GET"])
-@cross_origin()
 def show_subject_OVAs(subject_id):
     if request.method == "GET":
         try:
@@ -117,7 +113,6 @@ def show_subject_OVAs(subject_id):
 # Conteúdo do OVA gravado no banco (OVAs gerados na autoria). ?lang=en cai no PT
 # quando não há tradução. 404 para OVA antigo (em HTML) ou inexistente.
 @app_ova.route("/ova/<int:ova_id>/content", methods=["GET"])
-@cross_origin()
 @require_auth
 def show_ova_content(ova_id):
     try:

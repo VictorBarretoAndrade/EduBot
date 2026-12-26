@@ -121,6 +121,16 @@ def offered_to(student):
     return cond
 
 
+def competency_in_course(course_id):
+    """Expressão peewee: competências que um curso enxerga (as globais e as dele).
+
+    Sem isto, a competência criada por um visitante da demo aparecia para alunos e
+    professores reais da mesma matéria (e entrava nos prompts deles)."""
+    if course_id is None:
+        return Competencies.course_id.is_null()
+    return Competencies.course_id.is_null() | (Competencies.course_id == course_id)
+
+
 def ova_visible_to(student, ova):
     """O usuário do token pode ver este OVA?
 
@@ -189,7 +199,8 @@ def publish_draft(draft, author):
             if comp.get("existing_id"):
                 found = Competencies.get_or_none(
                     (Competencies.competency_id == comp["existing_id"]) &
-                    (Competencies.subject_id == subject_id))
+                    (Competencies.subject_id == subject_id) &
+                    competency_in_course(draft.__data__.get("course_id")))
                 if found is None:
                     raise ValueError([f"competência {ref}: existing_id {comp['existing_id']} não pertence à matéria"])
                 ref_to_id[ref] = found.competency_id
@@ -197,7 +208,8 @@ def publish_draft(draft, author):
                 created = Competencies.create(
                     competency_description=comp["new"].strip(),
                     competency_description_en=en_comps.get(ref) or None,
-                    subject_id=subject_id)
+                    subject_id=subject_id,
+                    course_id=draft.__data__.get("course_id"))      # mesmo escopo do OVA
                 ref_to_id[ref] = created.competency_id
 
         # 4) OVA

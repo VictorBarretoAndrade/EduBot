@@ -100,8 +100,8 @@ def evaluate_student(student, *, create_alert=True, lang="pt", trigger_type="swe
     Pode levantar exceção (use `trigger_evaluation` no caminho de escrita)."""
     profile = build_student_profile(student, lang=lang)
     # D.5: sem consentimento de IA sobre os dados, o agente roda só regras
-    # (sem LLM) para este aluno.
-    allow_llm = has_consent(student, "ia_sobre_dados")
+    # (sem LLM) para este aluno. O mesmo quando o teto diário da IA já foi atingido.
+    allow_llm = has_consent(student, "ia_sobre_dados") and not budget_exceeded()
     rec = get_recommendation(profile, lang=lang, allow_llm=allow_llm)
 
     # B.2 — trilha de decisão (mock incluído). Digest minimizado (sem RA/nome

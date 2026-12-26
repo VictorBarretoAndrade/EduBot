@@ -12,7 +12,6 @@
 # colegas é finalidade nova de consentimento; revogar (em "Meus dados") esconde.
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 
@@ -26,7 +25,6 @@ app_gamification = Blueprint("gamification", __name__)
 
 
 @app_gamification.route("/gamification/me", methods=["GET"])
-@cross_origin()
 @require_auth
 def gamification_me():
     try:
@@ -37,7 +35,6 @@ def gamification_me():
 
 
 @app_gamification.route("/gamification/leaderboard", methods=["GET"])
-@cross_origin()
 @require_auth
 def gamification_leaderboard():
     try:
@@ -52,7 +49,6 @@ def gamification_leaderboard():
 
 
 @app_gamification.route("/gamification/title", methods=["POST"])
-@cross_origin()
 @require_auth
 def gamification_title():
     """R.2 — escolhe o título ativo (entre os concedidos por conquistas). body:
@@ -69,7 +65,6 @@ def gamification_title():
 
 
 @app_gamification.route("/gamification/participate", methods=["POST"])
-@cross_origin()
 @require_auth
 def gamification_participate():
     """Entra no ranking (opt-in): grava apelido + consentimento. Também usado para

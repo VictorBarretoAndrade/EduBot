@@ -206,6 +206,8 @@ def catalog_competencies():
                             Subjects.subject_name.alias("subject_name"))
                     .join(Subjects, JOIN.LEFT_OUTER,
                           on=(Competencies.subject_id == Subjects.subject_id))
+                    # Como nos OVAs: as de um curso/demo não saem para parceiros.
+                    .where(Competencies.course_id.is_null())
                     .order_by(Competencies.competency_id).dicts())
         return _ok({"data": rows, "count": len(rows)})
     except PeeweeException:
@@ -468,7 +470,7 @@ def metrics_coverage():
     Reusa services/coverage.py — a regra do que é "remediável" mora lá e não é
     reimplementada aqui."""
     try:
-        return _ok({"data": competency_coverage(_int_arg("course_id"))})
+        return _ok({"data": competency_coverage(_int_arg("course_id"), only_global=True)})
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"error": "Erro interno", "status": 500}), 500

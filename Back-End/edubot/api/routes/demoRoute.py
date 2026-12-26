@@ -19,7 +19,6 @@ import json
 import logging
 
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 
 from edubot.api.auth import (generate_token, login_throttled, password_login_enabled,
                               require_auth)
@@ -59,7 +58,6 @@ _TOO_MANY = (json.dumps({"Error": "Muitas tentativas. Tente novamente em instant
 
 
 @app_demo.route("/auth/config", methods=["GET"])
-@cross_origin()
 def auth_config():
     ids = google_client_ids()
     return json.dumps({
@@ -70,7 +68,6 @@ def auth_config():
 
 
 @app_demo.route("/auth/google", methods=["POST"])
-@cross_origin()
 def auth_google():
     if not google_login_enabled():
         return json.dumps({"Error": "Login com Google não configurado"}), 404
@@ -94,7 +91,6 @@ def auth_google():
 
 
 @app_demo.route("/auth/demo", methods=["POST"])
-@cross_origin()
 def auth_demo():
     if not demo.anonymous_demo_enabled():
         return json.dumps({"Error": "Não encontrado"}), 404
@@ -115,7 +111,6 @@ def auth_demo():
 
 
 @app_demo.route("/auth/accesses", methods=["GET"])
-@cross_origin()
 @require_auth
 def accesses():
     if not access_log.is_owner(g.student):
@@ -124,7 +119,6 @@ def accesses():
 
 
 @app_demo.route("/demo/switch", methods=["POST"])
-@cross_origin()
 @require_auth
 def demo_switch():
     target = demo.switch_target(g.student)

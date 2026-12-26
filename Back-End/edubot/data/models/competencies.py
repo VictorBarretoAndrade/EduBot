@@ -13,3 +13,6 @@ class Competencies(BaseModel):
     competency_description_en = TextField(null=True)
     # Foreign key linking to the subject associated with the competency
     subject_id = ForeignKeyField(Subjects, backref="competencies", on_delete="cascade", on_update="cascade")
+    # Migration 031: curso dono da competência criada pela autoria (como em ovas.course_id).
+    # A matéria é compartilhada entre cursos, inclusive com a demo pública. NULL = todos.
+    course_id = IntegerField(null=True)

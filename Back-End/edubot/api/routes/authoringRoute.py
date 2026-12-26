@@ -14,7 +14,6 @@ from functools import wraps
 from urllib.parse import urlparse
 
 from flask import Blueprint, g, jsonify, request
-from flask_cors import cross_origin
 from peewee import PeeweeException
 
 from edubot.agent import authoring, llm
@@ -26,7 +25,7 @@ from edubot.data.models.ova_draft import OvaDraft
 from edubot.data.models.subjects import Subjects
 from edubot.services import demo, ova_schema
 from edubot.services.classes import classes_by_subject
-from edubot.services.ova_content import draft_to_dict, publish_draft
+from edubot.services.ova_content import competency_in_course, draft_to_dict, publish_draft
 
 app_authoring = Blueprint("authoring", __name__)
 
@@ -178,12 +177,12 @@ def _resolve_course(subject_id, course_id_param):
     return course_id
 
 
-def _subject_dict(subject_id):
+def _subject_dict(subject_id, course_id):
     subject = Subjects.get_or_none(Subjects.subject_id == subject_id)
     if subject is None:
         raise _ApiError(404, "Matéria não encontrada")
     comps = (Competencies.select()
-             .where(Competencies.subject_id == subject_id)
+             .where((Competencies.subject_id == subject_id) & competency_in_course(course_id))
              .order_by(Competencies.competency_id))
     return {
         "subject_id": subject.subject_id,
@@ -250,14 +249,15 @@ def _reload_editable(draft):
     return fresh
 
 
-def _hydrate_descriptions(outline, subject_id):
+def _hydrate_descriptions(outline, subject_id, course_id):
     """Preenche `description` das competências existing_id a partir do banco."""
     ids = [c["existing_id"] for c in outline.get("competencies") or []
            if isinstance(c, dict) and c.get("existing_id")]
     if not ids:
         return outline
     desc = {c.competency_id: c.competency_description for c in Competencies.select().where(
-        (Competencies.competency_id.in_(ids)) & (Competencies.subject_id == subject_id))}
+        (Competencies.competency_id.in_(ids)) & (Competencies.subject_id == subject_id) &
+        competency_in_course(course_id))}
     for c in outline["competencies"]:
         if isinstance(c, dict) and c.get("existing_id") in desc:
             c["description"] = desc[c["existing_id"]]
@@ -333,7 +333,6 @@ def _parse_date(value):
 
 # --------------------------------------------------------------------- matérias
 @app_authoring.route("/authoring/subjects", methods=["GET"])
-@cross_origin()
 @staff_only
 def list_subjects():
     query = (Offerings.select(Offerings.course_id, Subjects)
@@ -355,8 +354,7 @@ def list_subjects():
     comps = defaultdict(list)
     for c in (Competencies.select().where(Competencies.subject_id.in_(list(subject_ids)))
               .order_by(Competencies.competency_id)):
-        comps[c.__data__["subject_id"]].append(
-            {"id": c.competency_id, "description": c.competency_description})
+        comps[c.__data__["subject_id"]].append(c)
     # Turmas que recebem o OVA de cada matéria (migration_028); vazio = curso sem turmas.
     lang = get_lang()
     by_course = {cid: classes_by_subject(cid, lang)
@@ -366,14 +364,15 @@ def list_subjects():
         "name": o.subject_id.subject_name,
         "name_en": o.subject_id.subject_name_en,
         "course_id": o.__data__["course_id"],
-        "competencies": comps[o.subject_id.subject_id],
+        "competencies": [{"id": c.competency_id, "description": c.competency_description}
+                         for c in comps[o.subject_id.subject_id]
+                         if c.course_id in (None, o.__data__["course_id"])],
         "classes": by_course[o.__data__["course_id"]].get(o.subject_id.subject_id, []),
     } for o in offerings])
 
 
 # ------------------------------------------------------- vários módulos de um material
 @app_authoring.route("/authoring/plan-modules", methods=["POST"])
-@cross_origin()
 @staff_only
 def plan_modules():
     """Propõe uma aula por módulo a partir do material da matéria. Não grava nada."""
@@ -399,8 +398,8 @@ def plan_modules():
         errors.append("instructions: texto de até 2000 caracteres")
     if errors:
         raise _ApiError(422, "Dados inválidos", errors)
-    _resolve_course(subject_id, body.get("course_id"))
-    subject = _subject_dict(subject_id)
+    course_id = _resolve_course(subject_id, body.get("course_id"))
+    subject = _subject_dict(subject_id, course_id)
     lang = get_lang()
 
     def run():
@@ -413,7 +412,6 @@ def plan_modules():
 
 # -------------------------------------------------------------------- rascunhos
 @app_authoring.route("/authoring/drafts", methods=["GET"])
-@cross_origin()
 @staff_only
 def list_drafts():
     query = OvaDraft.select().where(OvaDraft.status != "descartado")
@@ -429,7 +427,6 @@ def list_drafts():
 
 
 @app_authoring.route("/authoring/drafts", methods=["POST"])
-@cross_origin()
 @staff_only
 def create_draft():
     body = get_payload()
@@ -455,14 +452,12 @@ def create_draft():
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>", methods=["GET"])
-@cross_origin()
 @staff_only
 def get_draft(draft_id):
     return jsonify(draft_to_dict(_load_draft(draft_id)))
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>", methods=["DELETE"])
-@cross_origin()
 @staff_only
 def discard_draft(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -474,12 +469,11 @@ def discard_draft(draft_id):
 
 # ----------------------------------------------------------------------- esboço
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_outline(draft_id):
     draft = _load_draft(draft_id, editable=True)
     pkg = _pkg(draft)
-    subject = _subject_dict(draft.__data__["subject_id"])
+    subject = _subject_dict(draft.__data__["subject_id"], draft.__data__.get("course_id"))
     outline = _generate(authoring.generate_outline, draft.plan_json,
                         draft.source_text, subject, get_lang())
     errors = ova_schema.validate_outline(outline)
@@ -494,7 +488,6 @@ def generate_outline(draft_id):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/plan", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_plan(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -517,7 +510,6 @@ def update_plan(draft_id):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/outline", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_outline(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -526,7 +518,8 @@ def update_outline(draft_id):
     errors = ova_schema.validate_outline(outline)
     if not errors:
         valid_ids = {c.competency_id for c in Competencies.select(Competencies.competency_id).where(
-            Competencies.subject_id == draft.__data__["subject_id"])}
+            (Competencies.subject_id == draft.__data__["subject_id"]) &
+            competency_in_course(draft.__data__.get("course_id")))}
         seen_existing = set()
         for i, comp in enumerate(outline["competencies"]):
             existing = comp.get("existing_id")
@@ -539,7 +532,7 @@ def update_outline(draft_id):
             seen_existing.add(existing)
     if errors:
         raise _ApiError(422, "Esboço inválido", errors)
-    _hydrate_descriptions(outline, draft.__data__["subject_id"])
+    _hydrate_descriptions(outline, draft.__data__["subject_id"], draft.__data__.get("course_id"))
     pkg = _pkg(draft)
     pkg["outline"] = outline
     pkg["outline_approved"] = body.get("approve") is True
@@ -550,7 +543,6 @@ def update_outline(draft_id):
 
 # ----------------------------------------------------------------------- seções
 @app_authoring.route("/authoring/drafts/<int:draft_id>/sections/<sid>/generate", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_section(draft_id, sid):
     draft = _load_draft(draft_id, editable=True)
@@ -580,7 +572,6 @@ def generate_section(draft_id, sid):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/sections/<sid>", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_section(draft_id, sid):
     draft = _load_draft(draft_id, editable=True)
@@ -600,14 +591,14 @@ def update_section(draft_id, sid):
 
 # ---------------------------------------------------------------------- questões
 @app_authoring.route("/authoring/drafts/<int:draft_id>/questions/generate", methods=["POST"])
-@cross_origin()
 @staff_only
 def generate_questions(draft_id):
     draft = _load_draft(draft_id, editable=True)
     pkg = _pkg(draft)
     outline = _need_outline(pkg, approved=True)
     # O esboço pode trazer competências existentes sem `description` (PUT do cliente).
-    used = _hydrate_descriptions(copy.deepcopy(outline), draft.__data__["subject_id"])
+    used = _hydrate_descriptions(copy.deepcopy(outline), draft.__data__["subject_id"],
+                                 draft.__data__.get("course_id"))
     questions = _generate(authoring.generate_questions, draft.plan_json, used,
                           pkg["sections"], draft.source_text, get_lang())
     errors = _question_errors(questions, used)
@@ -640,7 +631,6 @@ def _question_errors(questions, outline):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/questions", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_questions(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -657,7 +647,6 @@ def update_questions(draft_id):
 
 # ------------------------------------------------------------------------ mídias
 @app_authoring.route("/authoring/drafts/<int:draft_id>/media/search", methods=["POST"])
-@cross_origin()
 @staff_only
 def search_media(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -724,7 +713,6 @@ def _media_errors(items, outline, require_url=False):
 
 
 @app_authoring.route("/authoring/drafts/<int:draft_id>/media", methods=["PUT"])
-@cross_origin()
 @staff_only
 def update_media(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -740,7 +728,6 @@ def update_media(draft_id):
 
 # --------------------------------------------------------------------- tradução
 @app_authoring.route("/authoring/drafts/<int:draft_id>/translate", methods=["POST"])
-@cross_origin()
 @staff_only
 def translate(draft_id):
     draft = _load_draft(draft_id, editable=True)
@@ -766,7 +753,6 @@ def translate(draft_id):
 
 # --------------------------------------------------------------------- publicar
 @app_authoring.route("/authoring/drafts/<int:draft_id>/publish", methods=["POST"])
-@cross_origin()
 @staff_only
 def publish(draft_id):
     draft = _load_draft(draft_id)

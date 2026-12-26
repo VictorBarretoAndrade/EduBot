@@ -1,7 +1,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException, IntegrityError # ORM library
 import json
@@ -69,8 +68,6 @@ def _gamify_answer(student, question, ova):
 
 # Return all the questions from the database
 @app_question.route("/question/all", methods=["GET"])
-# Activate cross-origin to accept requests from another domain
-@cross_origin()
 # A.3: exige token. Antes a rota expunha TODO o banco de questões (sem gabarito,
 # mas conteúdo pedagógico completo) a qualquer anônimo.
 @require_auth
@@ -112,8 +109,6 @@ def show_all_questions():
 
 # Given an OVA, return all the questions of this OVA
 @app_question.route("/question/ova", methods=["POST"])
-# Activate cross-origin to accept requests from another domain
-@cross_origin()
 # A3/B4: exige token. Antes a rota aceitava student_id do payload e revelava
 # quais questões QUALQUER aluno já tinha acertado. Agora o aluno vem do token.
 @require_auth
@@ -188,7 +183,6 @@ def show_ova_questions():
 
 # Grades an answer sent by the student and records the attempt.
 @app_question.route("/question/answer", methods=['POST'])
-@cross_origin()
 # A3: exige token. Antes gravava attempts em nome de QUALQUER student_id do
 # payload (forjável anonimamente por curl), inflando a taxa_erro de outro aluno.
 @require_auth

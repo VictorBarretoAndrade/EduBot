@@ -9,7 +9,6 @@
 # Todas exigem token (@require_auth) E papel de tutor/admin (g.student.role).
 import logging
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 from peewee import Case, JOIN, PeeweeException, fn
 import json
 
@@ -39,7 +38,7 @@ from edubot.i18n import tr
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
 from edubot.services import classes as classes_service
-from edubot.services.ova_content import visible_in_course
+from edubot.services.ova_content import competency_in_course, visible_in_course
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
                                      mastery_trend_batch,
@@ -270,7 +269,6 @@ def _apply_subject(rows, subject_id):
 
 
 @app_tutor.route("/tutor/classes", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_classes():
     """"Minhas turmas" (modelo Canvas): um bloco por matéria e turma que a cursa.
@@ -295,7 +293,6 @@ def tutor_classes():
 
 
 @app_tutor.route("/tutor/turma", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_turma():
     if not _is_tutor():
@@ -314,7 +311,6 @@ def tutor_turma():
 
 
 @app_tutor.route("/tutor/alerts", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_alerts():
     if not _is_tutor():
@@ -354,7 +350,6 @@ def tutor_alerts():
 # aberto para sempre e SUPRIMIA todos os futuros do mesmo tipo daquele aluno — a
 # central de alertas do tutor parava de crescer após o primeiro dia.
 @app_tutor.route("/tutor/alert/ack", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_alert_ack():
     if not _is_tutor():
@@ -380,7 +375,6 @@ def tutor_alert_ack():
 
 
 @app_tutor.route("/tutor/reset-password", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_reset_password():
     """Plano 6 — atende o pedido "Esqueci minha senha": gera uma senha temporária
@@ -402,17 +396,27 @@ def tutor_reset_password():
             return json.dumps({"Error": "Alerta não encontrado"}), 404
         if alert.type != "redefinir_senha":
             return json.dumps({"Error": "Este alerta não é um pedido de senha."}), 400
+        student = alert.student_id
+        # Professor só redefine senha de ALUNO: "esqueci a senha" é público, então
+        # qualquer um abre o pedido em nome de um admin, e quem atende recebe a senha.
+        if is_staff(student) and (g.student.role or "aluno") != "admin":
+            return json.dumps({"Error": "Só a coordenação redefine a senha desta conta."}), 403
         # Sem caracteres ambíguos (0/O, 1/l/I): o professor vai ditar ou anotar.
         alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
         temp = "".join(secrets.choice(alphabet) for _ in range(8))
-        student = alert.student_id
+        hashed = hash_password(temp)
         # B7: senha nova + alerta tratado gravam juntos (senão o pedido ficaria
-        # aberto com a senha já trocada).
+        # aberto com a senha já trocada). O UPDATE condicional garante que cada
+        # pedido gera uma senha só, mesmo com dois cliques ao mesmo tempo.
         with db.atomic():
-            student.student_password = hash_password(temp)
-            student.save()
-            alert.read = True
-            alert.save()
+            claimed = (Alerts.update(read=True)
+                       .where((Alerts.alert_id == alert.alert_id) & (Alerts.read == False))
+                       .execute())
+            if claimed:
+                (Students.update(student_password=hashed)
+                 .where(Students.student_id == student.student_id).execute())
+        if not claimed:
+            return json.dumps({"Error": "Este pedido já foi atendido. Peça ao aluno para solicitar de novo."}), 409
         return json.dumps({"ok": True, "aluno": student.student_name, "ra": student.ra,
                            "senha_temporaria": temp}), 200
     except PeeweeException:
@@ -421,7 +425,6 @@ def tutor_reset_password():
 
 
 @app_tutor.route("/tutor/students", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_create_student():
     """Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
@@ -461,7 +464,6 @@ def tutor_create_student():
 
 
 @app_tutor.route("/tutor/mastery", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_mastery():
     """D.6 — heatmap turma × competência a partir de `student_mastery`.
@@ -492,7 +494,7 @@ def tutor_mastery():
                              Subjects.subject_name_en.alias("subject_nome_en"))
                      .join(Subjects, on=(Competencies.subject_id == Subjects.subject_id))
                      .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
-                     .where(offered)
+                     .where(offered & competency_in_course(g.student.__data__.get("course_id")))
                      .order_by(Subjects.subject_id, Competencies.competency_id)
                      .distinct()
                      .dicts())
@@ -589,7 +591,6 @@ def _queue_alert(alert_id):
 
 
 @app_tutor.route("/tutor/queue", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_queue():
     """Ações propostas pelo EduBot que aguardam aprovação do tutor (B.5)."""
@@ -621,7 +622,6 @@ def tutor_queue():
 
 
 @app_tutor.route("/tutor/queue/approve", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_queue_approve():
     if not _is_tutor():
@@ -645,7 +645,6 @@ def tutor_queue_approve():
 
 
 @app_tutor.route("/tutor/queue/reject", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_queue_reject():
     if not _is_tutor():
@@ -678,7 +677,6 @@ def _set_decision_outcome(decision_id, outcome):
 
 
 @app_tutor.route("/tutor/agent-kpi", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_agent_kpi():
     """B.6 — KPI do agente: taxa de aceitação das intervenções por tipo, na
@@ -744,7 +742,6 @@ def tutor_agent_kpi():
 
 
 @app_tutor.route("/tutor/engagement", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_engagement():
     """E.4 (Plano 2) — engajamento da turma: participação no ranking, distribuição
@@ -866,7 +863,6 @@ def tutor_engagement():
 
 
 @app_tutor.route("/tutor/evaluate", methods=["POST"])
-@cross_origin()
 @require_auth
 def tutor_evaluate():
     if not _is_tutor():
@@ -885,7 +881,6 @@ def tutor_evaluate():
 
 
 @app_tutor.route("/tutor/student/<int:student_id>", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_student_detail(student_id):
     """Plano 5 (17.3) — perfil DETALHADO de um aluno, para o professor.
@@ -1005,7 +1000,6 @@ def _alternativas(raw):
 
 
 @app_tutor.route("/tutor/question-health", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_question_health():
     """Questões com comportamento estranho (fácil/difícil demais, distrator morto).
@@ -1109,7 +1103,6 @@ def tutor_question_health():
 
 
 @app_tutor.route("/tutor/overview", methods=["GET"])
-@cross_origin()
 @require_auth
 def tutor_overview():
     """Plano 5 (17.4) — rollup da turma para o painel do GESTOR.
@@ -1173,7 +1166,8 @@ def tutor_overview():
                   .join(Offerings, on=(Offerings.subject_id == Subjects.subject_id))
                   .switch(Subjects)
                   .join(Competencies, JOIN.LEFT_OUTER,
-                        on=(Competencies.subject_id == Subjects.subject_id))
+                        on=((Competencies.subject_id == Subjects.subject_id) &
+                            competency_in_course(g.student.__data__.get("course_id"))))
                   .join(Questions, JOIN.LEFT_OUTER,
                         on=(Questions.competency_id == Competencies.competency_id))
                   .where(Offerings.course_id == course_id)

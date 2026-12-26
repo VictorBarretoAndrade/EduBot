@@ -6,7 +6,6 @@
 # token; as competências vêm traduzidas conforme ?lang= (A12).
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException, fn
 import datetime
 import json
@@ -22,7 +21,6 @@ app_review = Blueprint("review", __name__)
 
 
 @app_review.route("/reviews", methods=["GET"])
-@cross_origin()
 @require_auth
 def get_reviews():
     try:

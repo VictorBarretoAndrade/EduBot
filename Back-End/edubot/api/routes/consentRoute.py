@@ -10,7 +10,6 @@
 # contrato: aceito, mas não revogável (o serviço É o rastreamento).
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 import datetime
@@ -24,7 +23,6 @@ app_consent = Blueprint("consent", __name__)
 
 
 @app_consent.route("/consents", methods=["GET"])
-@cross_origin()
 @require_auth
 def get_consents():
     try:
@@ -35,7 +33,6 @@ def get_consents():
 
 
 @app_consent.route("/consents", methods=["POST"])
-@cross_origin()
 @require_auth
 def post_consent():
     try:
@@ -54,7 +51,6 @@ def post_consent():
 
 
 @app_consent.route("/student/me/delete-request", methods=["POST"])
-@cross_origin()
 @require_auth
 def request_deletion():
     """Direito de exclusão (LGPD): na v1 a exclusão efetiva é manual (o admin

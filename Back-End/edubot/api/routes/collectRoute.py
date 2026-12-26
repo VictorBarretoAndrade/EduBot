@@ -82,12 +82,25 @@ def _error(message, status):
         {"Content-Type": "application/json; charset=utf-8"}
 
 
-def _read_body():
+def _read_raw():
+    """Lê no máximo MAX_BODY_BYTES + 1 bytes. O Content-Length não basta: um corpo
+    chunked não o informa, e a leitura acontece antes de validar a chave."""
+    chunks, left = [], MAX_BODY_BYTES + 1
+    while left > 0:
+        part = request.stream.read(left)
+        if not part:
+            break
+        chunks.append(part)
+        left -= len(part)
+    return b"".join(chunks)
+
+
+def _parse_body(raw):
     """Corpo como dict, independente do Content-Type (o sendBeacon manda
     text/plain). Retorna None se não for um objeto JSON."""
     try:
-        data = json.loads(request.get_data(as_text=True) or "null")
-    except ValueError:
+        data = json.loads(raw.decode("utf-8", errors="replace") or "null")
+    except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -131,8 +144,11 @@ def collect():
 
     if (request.content_length or 0) > MAX_BODY_BYTES:
         return _error(f"Corpo maior que {MAX_BODY_BYTES // 1024} KB.", 413)
+    raw = _read_raw()
+    if len(raw) > MAX_BODY_BYTES:
+        return _error(f"Corpo maior que {MAX_BODY_BYTES // 1024} KB.", 413)
 
-    data = _read_body()
+    data = _parse_body(raw)
     if data is None:
         return _error("Corpo inválido (esperado objeto JSON).", 400)
 

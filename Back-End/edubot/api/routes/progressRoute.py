@@ -13,7 +13,6 @@
 
 import logging
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException, fn
 import json
@@ -62,7 +61,6 @@ def _scoped_ova(ova_id):
 # Lists every resource of an OVA along with the logged student's progress.
 # The frontend uses this to render the media section (video/audio players).
 @app_progress.route("/ova/<int:ova_id>/resources", methods=["GET"])
-@cross_origin()
 @require_auth
 def ova_resources(ova_id):
     try:
@@ -112,7 +110,6 @@ def ova_resources(ova_id):
 # manda o valor absoluto): sem seconds_delta, cai no max() antigo até o legado
 # ser aposentado (Fase 5). perc_scrolled continua sendo marca d'água (max).
 @app_progress.route("/progress/ova", methods=["POST"])
-@cross_origin()
 @require_auth
 def save_ova_progress():
     try:
@@ -222,7 +219,6 @@ def save_ova_progress():
 # `perc_consumed` continua sendo aceito e guardado como POSIÇÃO máxima (legado):
 # quem quer saber consumo de verdade lê coverage_perc/watched_seconds.
 @app_progress.route("/progress/resource", methods=["POST"])
-@cross_origin()
 @require_auth
 def save_resource_progress():
     try:
@@ -321,7 +317,6 @@ MAX_SECTIONS_PER_BATCH = 60
 # que por seção — é o que responde "ONDE o aluno travou", e não apenas "quanto
 # ele leu". O lote existe porque o leitor sincroniza várias seções de uma vez.
 @app_progress.route("/progress/ova-section", methods=["POST"])
-@cross_origin()
 @require_auth
 def save_ova_section_progress():
     try:

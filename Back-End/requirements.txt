@@ -1,5 +1,7 @@
 flask
 flask-cors
+# Servidor HTTP de produção (o do Flask é só para desenvolvimento)
+waitress>=3.0.1
 peewee
 PyMySQL
 cryptography

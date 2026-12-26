@@ -15,7 +15,6 @@
 
 
 from flask import Blueprint, g, request
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 import datetime
@@ -74,7 +73,6 @@ def _too_many_requests():
 
 
 @app_personalized_ova.route("/edubot/personalized-ova", methods=["POST"])
-@cross_origin()
 @require_auth
 def create_personalized_ova():
     if _rate_limited(g.student.student_id):
@@ -155,7 +153,6 @@ def create_personalized_ova():
 
 
 @app_personalized_ova.route("/personalized-ova", methods=["GET"])
-@cross_origin()
 @require_auth
 def list_personalized_ovas():
     try:
@@ -180,7 +177,6 @@ def list_personalized_ovas():
 
 
 @app_personalized_ova.route("/personalized-ova/<int:pova_id>", methods=["GET"])
-@cross_origin()
 @require_auth
 def get_personalized_ova(pova_id):
     try:

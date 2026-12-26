@@ -3,7 +3,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request
-from flask_cors import cross_origin
 from edubot.api.http import get_payload
 from peewee import PeeweeException # ORM library
 import json
@@ -15,7 +14,7 @@ from edubot.data.models.courses import Courses
 # MELHORIA (4.2): token de sessão emitido no login (ver api/auth.py)
 # Fase 4d (A5): verificação por hash PBKDF2 + upgrade-on-login do seed legado
 # A.3: rate-limit contra força bruta (RA enumerável, senha do seed = RA)
-from edubot.api.auth import (generate_token, hash_password, is_hashed,
+from edubot.api.auth import (MAX_LOGIN_ID_CHARS, generate_token, hash_password, is_hashed,
                              login_throttled, password_login_enabled,
                              record_login_failure, verify_password)
 
@@ -26,8 +25,6 @@ app_login = Blueprint('login', __name__)
 
 # Define a route to verify if a user is in the database
 @app_login.route("/login", methods=["POST"])
-# Enable cross-origin requests from other domains
-@cross_origin()
 def login():
     if request.method == "POST":
         if not password_login_enabled():
@@ -39,7 +36,7 @@ def login():
             # A.3: rate-limit por (RA, IP). Bloqueia força bruta antes de tocar o
             # banco. 429 com Retry-After.
             ra = str(login_data.get("ra", "")).strip()
-            if not ra:
+            if not ra or len(ra) > MAX_LOGIN_ID_CHARS:
                 return "Wrong RA or Password", 401
 
             if login_throttled(ra, request.remote_addr or "?"):
@@ -116,18 +113,21 @@ FORGOT_TYPE = "redefinir_senha"
 
 
 @app_login.route("/login/forgot-password", methods=["POST"])
-@cross_origin()
 def forgot_password():
     import datetime
     from peewee import fn
     from edubot.data.models.alerts import Alerts
 
+    if not password_login_enabled():
+        return json.dumps({"Error": "A entrada por RA e senha está desligada."}), 403
     generic = json.dumps({"ok": True}), 202
     try:
         data = get_payload()
         ra = str(data.get("ra", "")).strip()
         if not ra:
             return json.dumps({"Error": "Informe seu RA ou usuário."}), 400
+        if len(ra) > MAX_LOGIN_ID_CHARS:
+            return generic      # não existe conta assim; mesma resposta de sempre
         if login_throttled(f"forgot:{ra}", request.remote_addr or "?"):
             return json.dumps({"Error": "Muitas tentativas. Tente novamente em instantes."}), 429, {"Retry-After": "60"}
         record_login_failure(request.remote_addr or "?")

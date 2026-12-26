@@ -8,7 +8,6 @@
 # lista vazia quando a gamificação está desligada.
 import logging
 from flask import Blueprint, g
-from flask_cors import cross_origin
 from peewee import PeeweeException
 import json
 
@@ -21,7 +20,6 @@ app_goals = Blueprint("goals", __name__)
 
 
 @app_goals.route("/goals", methods=["GET"])
-@cross_origin()
 @require_auth
 def get_goals():
     try:
@@ -40,7 +38,6 @@ def get_goals():
 
 
 @app_goals.route("/goals/accept", methods=["POST"])
-@cross_origin()
 @require_auth
 def accept_goal():
     try:

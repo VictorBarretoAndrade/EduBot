@@ -1,7 +1,6 @@
 # Import necessary libraries
 import logging
 from flask import Blueprint, request, g
-from flask_cors import cross_origin
 from peewee import PeeweeException # ORM library
 import json
 
@@ -27,7 +26,6 @@ VALID_PERSONAS = {"edubot", *PERSONA_IDS}
 # logado, recursos consumidos, desempenho por competência, inatividade...).
 # É o mesmo perfil consumido pelo edubot_agent e pelo painel (painel.html).
 @app_student.route("/student/me", methods=["GET"])
-@cross_origin()
 @require_auth
 def student_me():
     try:
@@ -47,7 +45,6 @@ def student_me():
 # dispositivos e o tutor IA sabe qual persona "fala"). Desacoplada da gamificação:
 # funciona mesmo com EDUBOT_GAMIFICATION=off.
 @app_student.route("/student/persona", methods=["POST"])
-@cross_origin()
 @require_auth
 def set_persona():
     persona = get_payload().get("persona") or ""
@@ -69,7 +66,6 @@ def set_persona():
 # A.3: expõe nome + ID de alunos (dado pessoal — LGPD). Restrito a tutor/admin;
 # antes era anônimo.
 @app_student.route("/student/course/<int:course_id>", methods=["GET"])
-@cross_origin()
 @require_roles("tutor", "admin")
 def student_by_course(course_id):
     if request.method == "GET":

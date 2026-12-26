@@ -16,6 +16,8 @@ MAX_BYTES = 5 * 1024 * 1024
 # Teto TOTAL de bytes descomprimidos por PDF (anti "zip bomb"): um stream de 5 MB
 # pode expandir para gigabytes; acima do orçamento o arquivo é tratado como inválido.
 MAX_INFLATED_BYTES = 20 * 1024 * 1024
+MAX_STREAMS = 2000                 # um certificado real tem poucas dezenas
+_INFLATE_STEP = 256 * 1024
 
 
 class _PdfTooLarge(ValueError):
@@ -25,21 +27,63 @@ CERT_SIGNS = ("certificate", "certificado", "completion", "conclusão", "conclus
               "has successfully", "concluiu", "achievement", "badge")
 
 
+def _streams(data: bytes):
+    """Corpo de cada `stream ... endstream`, em tempo linear no tamanho do arquivo.
+
+    Não use regex aqui: com muitos `stream` sem `endstream`, `(.*?)` relê o arquivo a
+    cada ocorrência (custo quadrático) e o `re` segura o GIL. Um PDF de 80 KB parava a
+    API inteira por 9 s."""
+    pos = 0
+    for _ in range(MAX_STREAMS):
+        while True:
+            start = data.find(b"stream", pos)
+            if start < 0:
+                return
+            pos = start + len(b"stream")
+            if data.startswith(b"\r\n", pos):
+                pos += 2
+                break
+            if data.startswith(b"\n", pos):
+                pos += 1
+                break
+        end = data.find(b"endstream", pos)
+        if end < 0:
+            return      # nenhum outro stream fecha: não há o que procurar adiante
+        yield data[pos:end]
+        pos = end + len(b"endstream")
+    raise _PdfTooLarge()
+
+
+def _inflate(body: bytes, budget: int):
+    """Descomprime em pedaços. Devolve (texto, bytes gastos do orçamento).
+
+    O que saiu antes de um erro também conta: senão, muitos streams corrompidos no fim
+    fariam o servidor descomprimir gigabytes sem gastar o orçamento."""
+    inflater = zlib.decompressobj()
+    parts, used = [], 0
+    try:
+        while body and not inflater.eof:
+            out = inflater.decompress(body, _INFLATE_STEP)
+            used += len(out)
+            if used > budget:
+                raise _PdfTooLarge()
+            parts.append(out)
+            body = inflater.unconsumed_tail
+        parts.append(inflater.flush())      # resto (poucos bytes) que ficou no zlib
+    except zlib.error:
+        return b"", used
+    return b"".join(parts), used
+
+
 def _pdf_text(data: bytes) -> str:
     """Texto legível do PDF: bytes crus + streams FlateDecode descomprimidos."""
     chunks = [data]
     budget = MAX_INFLATED_BYTES
-    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
-        try:
-            d = zlib.decompressobj()
-            # max_length+1 permite distinguir "coube exatamente" de "estourou".
-            out = d.decompress(m.group(1), budget + 1)
-        except zlib.error:
-            continue
-        if len(out) > budget:
-            raise _PdfTooLarge()
-        budget -= len(out)
-        chunks.append(out)
+    for body in _streams(data):
+        out, used = _inflate(body, budget)
+        budget -= used
+        if out:
+            chunks.append(out)
     return " ".join(c.decode("latin-1", errors="ignore") for c in chunks).lower()
 
 
