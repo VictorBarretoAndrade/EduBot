@@ -1,0 +1,104 @@
+/* Telas do professor e da coordenação. */
+
+/* Marca da matéria: a montanha dela, no topo do cartão ou ao lado do nome. */
+.prof-marca { display: block; flex: none; }
+.prof-marca.faixa { width: 100%; height: 84px; }
+.prof-marca.selo { width: 48px; height: 32px; border-radius: var(--radius-sm); }
+
+/* A turma na trilha. */
+.prof-cena { position: relative; border-radius: var(--radius); }
+.prof-relevo { display: block; width: 100%; height: 100%; border-radius: var(--radius); }
+.prof-marcador { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 44px; height: 44px; color: rgb(var(--ink)); font-size: 13px; line-height: 16px; font-weight: 600; text-decoration: none; }
+.prof-marcador > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgb(var(--surface)); stroke: rgb(var(--ink)); stroke-width: 2; transition: transform var(--dur-rapido) var(--ease-saida); }
+.prof-marcador > span { position: relative; }
+.prof-marcador.atencao { color: rgb(var(--on-ink)); }
+.prof-marcador.atencao > svg { fill: rgb(var(--ink)); stroke: rgb(var(--surface)); stroke-width: 1.6; }
+.prof-marcador.atencao > span { top: 5px; }
+.prof-marcador:not(.atencao) { border-radius: 50%; }
+.prof-marcador.mais > svg { stroke-dasharray: 3.2 3.2; stroke-width: 1.6; }
+.prof-marcador:focus-visible { z-index: 2; outline-offset: 0; }
+@media (hover: hover) and (pointer: fine) { .prof-marcador:hover { z-index: 2; } .prof-marcador:hover > svg { transform: scale(1.08); } }
+.prof-dica { position: absolute; z-index: 3; width: max-content; padding: 6px 10px; border-radius: var(--radius); background: rgb(var(--ink)); color: rgb(var(--on-ink)); font-size: 14px; line-height: 20px; pointer-events: none; }
+.prof-dica b { display: block; font-weight: 600; }
+/* Os nomes do "+N": cada um leva à ficha. */
+.prof-dica.nomes { max-height: 264px; padding: 4px; overflow-y: auto; pointer-events: auto; }
+.prof-dica.nomes a { display: block; padding: 5px 8px; border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
+@media (hover: hover) { .prof-dica.nomes a:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+.prof-eixo { position: relative; height: 52px; color: rgb(var(--muted)); font-size: 13px; line-height: 18px; }
+.prof-eixo > span { position: absolute; top: 0; }
+.prof-eixo > span::before { content: ""; position: absolute; left: -.5px; width: 1px; height: 5px; background: rgb(var(--line-strong)); }
+.prof-eixo > .fim::before { height: 9px; background: rgb(var(--ink)); }
+.prof-eixo b { position: absolute; top: 12px; left: 0; transform: translateX(-50%); font-weight: 500; color: rgb(var(--ink)); text-align: center; white-space: nowrap; }
+.prof-eixo small { display: block; font-size: 13px; font-weight: 400; color: rgb(var(--muted)); }
+
+/* Quem precisa de ação: nome, motivo, próximo passo e os botões, em colunas alinhadas entre
+   os grupos. O recado e o alerta do aluno abrem embaixo da linha dele. */
+.prof-aluno { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 12px; align-items: center; padding: 14px 0; border-top: 1px solid rgb(var(--line)); }
+.prof-aluno > * { min-width: 0; }
+.prof-aluno > .acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.prof-aluno > .acoes > .btn { white-space: nowrap; }
+.prof-aluno > .passo::before { content: attr(data-rotulo); color: rgb(var(--muted)); }
+.prof-painel { margin-top: 12px; }
+.prof-painel > li { display: grid; gap: 10px 24px; padding: 14px 0; border-top: 1px solid rgb(var(--line)); }
+.prof-painel > li > * { min-width: 0; }
+.prof-painel .botoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (min-width: 640px) {
+  .prof-aluno { grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; }
+  .prof-aluno > .acoes { grid-column: 2; grid-row: 1 / span 3; flex-wrap: nowrap; margin-top: 0; }
+  .prof-painel { grid-column: 1 / -1; }
+  .prof-painel > li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .prof-painel .larga { grid-column: 1 / -1; }
+}
+@media (min-width: 1200px) {
+  .prof-aluno { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) minmax(0, 13.5rem) 15.75rem; column-gap: 24px; padding: 10px 0; }
+  .prof-aluno > .acoes { grid-column: 4; grid-row: 1; justify-content: flex-end; }
+  .prof-aluno > .passo::before { content: none; }
+  .prof-painel { grid-column: 2 / -1; margin-top: 8px; }
+}
+.prof-grupo { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; font-size: 16px; line-height: 24px; font-weight: 600; text-align: left; color: rgb(var(--ink)); }
+.prof-grupo > .icone { display: inline-flex; flex: none; width: 18px; height: 18px; }
+.prof-grupo > .icone > svg { width: 100%; height: 100%; }
+
+/* Onde a turma trava: aluno × competência, com a coluna do aluno fixa. */
+.prof-matriz { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 16px; line-height: 24px; color: rgb(var(--ink)); }
+.prof-matriz th, .prof-matriz td { padding: 0 20px 0 0; border-bottom: 1px solid rgb(var(--line)); text-align: left; font-weight: 400; vertical-align: middle; }
+.prof-matriz thead th { min-width: 132px; max-width: 200px; padding-bottom: 10px; font-size: 14px; line-height: 20px; font-weight: 500; vertical-align: bottom; }
+.prof-matriz th:first-child { position: sticky; left: 0; z-index: 1; min-width: 200px; background: rgb(var(--bg)); }
+.prof-matriz tbody a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; }
+.prof-matriz tbody a:hover { text-decoration: underline; }
+.prof-matriz .media th, .prof-matriz .media td { height: 48px; border-bottom-color: rgb(var(--line-strong)); font-weight: 600; }
+.prof-matriz td { font-variant-numeric: tabular-nums; }
+.prof-celula { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+
+/* Distribuição simples: rótulo, barra e quantidade. */
+.prof-dist { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; max-width: 560px; }
+.prof-dist i { display: block; height: 10px; min-width: 2px; border-radius: 2px; background: rgb(var(--ink)); }
+
+/* Cartão da turma: inteiro clicável. */
+.prof-turma { display: flex; flex-direction: column; height: 100%; overflow: hidden; transition: border-color var(--dur-rapido); }
+.prof-turma:focus-visible { outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .prof-turma:hover { border-color: rgb(var(--ink)); }
+  .prof-turma:hover strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+}
+
+/* Tabelas da coordenação. No celular, .prof-uma põe um dado por linha (rótulos longos) e
+   .largo ocupa a linha inteira. */
+.prof-meio tbody th, .prof-meio tbody td { vertical-align: middle; }
+.prof-kpi caption { padding-bottom: 8px; font-weight: 600; text-align: left; }
+@media (max-width: 639px) {
+  .prof-questoes tbody td.largo { grid-column: 1 / -1; }
+  .prof-uma tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .prof-uma tbody td { display: flex; justify-content: space-between; gap: 16px; }
+  .prof-kpi caption { display: block; }
+}
+@media (min-width: 640px) {
+  .prof-acessos th:first-child { min-width: 200px; }
+  .prof-acessos thead th { vertical-align: bottom; white-space: normal; }
+  .prof-kpi { table-layout: fixed; }
+  .prof-kpi th:first-child { width: 32%; }
+  .prof-kpi thead th { vertical-align: bottom; white-space: normal; }
+}
+@media (min-width: 1100px) {
+  .prof-acessos td, .prof-acessos thead th { white-space: nowrap; }
+}

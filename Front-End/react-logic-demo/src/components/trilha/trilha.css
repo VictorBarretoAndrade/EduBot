@@ -57,6 +57,10 @@
 .tri-voce { position: absolute; left: 0; top: 0; z-index: 2; padding: 3px 10px; border-radius: var(--radius); background: rgb(var(--trail)); color: rgb(var(--on-trail)); font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 .tri-rotulo { position: absolute; left: 0; top: 0; z-index: 1; padding: 1px 8px; border-radius: var(--radius); background: rgb(var(--surface)); color: rgb(var(--ink)); font-size: 14px; font-weight: 500; white-space: nowrap; pointer-events: none; }
 
+/* Número da parada: o mesmo na rota, na lista e na montanha da matéria. */
+.tri-num { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: rgb(var(--ink)); color: rgb(var(--on-ink)); font-size: 14px; line-height: 1; font-weight: 600; pointer-events: none; box-shadow: 0 0 0 2px rgb(var(--surface)); }
+.tri-num.feita { background: rgb(var(--mata)); }
+
 @media (prefers-reduced-motion: reduce) {
   .tri-gente, .tri-gente .perna { animation: none !important; }
 }

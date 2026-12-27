@@ -10,6 +10,8 @@ Tudo best-effort e atrás da flag de gamificação (via gamification.award/enabl
 import datetime
 import logging
 
+from peewee import IntegrityError
+
 from edubot.data.models.weekly_goals import WeeklyGoals
 from edubot.data.models.xp_events import XpEvents
 from edubot.services.gamification import _week_start, award, gamification_enabled
@@ -66,13 +68,19 @@ def suggest_weekly_goals(student_id, week_start=None):
     targets = _suggested_targets(student_id, week_start)
     second = "revisoes_em_dia" if _has_active_reviews(student_id) else "concluir_modulos"
     for kind in ("dias_de_estudo", second):
-        existing = WeeklyGoals.get_or_none(
-            (WeeklyGoals.student_id == student_id) &
-            (WeeklyGoals.week_start == week_start) & (WeeklyGoals.kind == kind))
-        if existing is None:
-            WeeklyGoals.create(student_id=student_id, week_start=week_start, kind=kind,
-                               target=targets[kind], progress=0, status="sugerida",
-                               created_at=datetime.datetime.now())
+        meta = ((WeeklyGoals.student_id == student_id) &
+                (WeeklyGoals.week_start == week_start) & (WeeklyGoals.kind == kind))
+        if WeeklyGoals.select().where(meta).exists():
+            continue
+        # A tela inicial faz dois pedidos ao mesmo tempo no primeiro acesso da semana: quem
+        # chega depois bate na chave única e segue com a meta que o outro acabou de criar.
+        try:
+            with WeeklyGoals._meta.database.atomic():
+                WeeklyGoals.create(student_id=student_id, week_start=week_start, kind=kind,
+                                   target=targets[kind], progress=0, status="sugerida",
+                                   created_at=datetime.datetime.now())
+        except IntegrityError:
+            pass
     return recompute_progress(student_id, week_start)
 
 

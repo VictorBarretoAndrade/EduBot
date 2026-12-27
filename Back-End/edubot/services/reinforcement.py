@@ -66,14 +66,14 @@ def suggest_reinforcement(student_id, competency_id, competency_name, p_mastery,
         nome = competency_name or "esta competência"
         # A marca [comp:N] é o que permite o CTA do front abrir a trilha já
         # apontada para a competência certa (e a dedup achar a cobrança anterior).
-        descricao = (f"Percebi dificuldade em \"{nome}\". Preparei um reforço "
-                     f"focado nesse assunto — quer praticar agora? [comp:{competency_id}]")
+        descricao = (f"Você teve dificuldade em “{nome}”. Uma prática curta sobre isso "
+                     f"ajuda antes de seguir. [comp:{competency_id}]")
         # Versão EN (o aluno com a interface em inglês via o texto em português).
         comp = Competencies.get_or_none(Competencies.competency_id == competency_id)
         nome_en = ((comp.competency_description_en if comp else None)
                    or competency_name or "this learning outcome")
-        descricao_en = (f"Looks like \"{nome_en}\" is giving you trouble. I put together "
-                        f"a practice path on it. Want to practice now? [comp:{competency_id}]")
+        descricao_en = (f"“{nome_en}” is giving you trouble. A short practice set on it "
+                        f"will help before you move on. [comp:{competency_id}]")
         created = Interventions.create(
             student_id=student_id, date=today, type=INTERVENTION_TYPE,
             description=descricao, description_en=descricao_en, result="pendente")

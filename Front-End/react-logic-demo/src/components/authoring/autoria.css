@@ -1,0 +1,3 @@
+/* Criar módulo: a seta do "Mais detalhes" vira quando abre. */
+.abre { transition: transform var(--dur-rapido) var(--ease-subida); }
+details[open] > summary .abre { transform: rotate(180deg); }

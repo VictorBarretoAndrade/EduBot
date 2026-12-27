@@ -1,46 +1,33 @@
 /*
 Renderização unificada dos blocos de conteúdo de um OVA (legados e gerados por IA).
 Garante acessibilidade (ícone + rótulo textual nos destaques, nunca apenas cor;
-região de código navegável por teclado; fórmulas com aria-label descritivo).
+região de código navegável por teclado; fórmulas em MathML, que o leitor de tela lê).
 */
 import { AlertTriangle, BookOpenText, Info, Lightbulb } from "lucide-react";
 import { useT } from "../../i18n";
+import { juntaConta } from "../../services/format";
 import { CalloutVariant, OvaBlock } from "../../services/ovaContent";
 import { Accordion } from "./Accordion";
 import { Carousel } from "./Carousel";
+import { Formula } from "./Formula";
 
 export interface OvaBlockViewProps {
   block: OvaBlock;
   onInteract?: (label: string) => void;
 }
 
-interface CalloutStyle {
-  icon: typeof Info;
-  boxClass: string;
-  headerClass: string;
-}
+const ICONE: Record<CalloutVariant, typeof Info> = {
+  atencao: AlertTriangle,
+  exemplo: BookOpenText,
+  dica: Lightbulb,
+  nota: Info
+};
 
-const CALLOUT_STYLES: Record<CalloutVariant, CalloutStyle> = {
-  atencao: {
-    icon: AlertTriangle,
-    boxClass: "border-l-2 border-trail py-2 pl-4 text-ink",
-    headerClass: "text-trail-text"
-  },
-  exemplo: {
-    icon: BookOpenText,
-    boxClass: "rounded border border-line border-l-2 border-l-ink bg-surface-2 p-5 text-ink",
-    headerClass: "text-ink"
-  },
-  dica: {
-    icon: Lightbulb,
-    boxClass: "rounded border border-line border-l-2 border-l-mata bg-surface-2 p-5 text-ink",
-    headerClass: "text-mata"
-  },
-  nota: {
-    icon: Info,
-    boxClass: "rounded border border-line border-l-2 border-l-line-strong bg-surface-2 p-5 text-ink",
-    headerClass: "text-muted"
-  }
+const NOME: Record<CalloutVariant, [pt: string, en: string]> = {
+  atencao: ["Atenção", "Warning"],
+  exemplo: ["Exemplo", "Example"],
+  dica: ["Dica", "Tip"],
+  nota: ["Nota", "Note"]
 };
 
 const noop = (_label: string) => {
@@ -52,7 +39,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
 
   switch (block.kind) {
     case "paragraph":
-      return <p className="max-w-[70ch] text-[17px] leading-[1.65] text-ink">{block.text}</p>;
+      return <p className="leitura">{juntaConta(block.text)}</p>;
 
     case "image":
       return (
@@ -76,45 +63,32 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
         <ListTag
           className={`${
             block.ordered ? "list-decimal" : "list-disc"
-          } max-w-[70ch] space-y-2 pl-6 text-[17px] leading-[1.65] text-ink`}
+          } leitura space-y-2 pl-6`}
         >
           {block.items.map((item, idx) => (
-            <li key={idx}>{item}</li>
+            <li key={idx}>{juntaConta(item)}</li>
           ))}
         </ListTag>
       );
     }
 
     case "callout": {
-      const style = CALLOUT_STYLES[block.variant] ?? CALLOUT_STYLES.nota;
-      const Icon = style.icon;
-      const variantLabel =
-        block.variant === "atencao"
-          ? t("Atenção", "Warning")
-          : block.variant === "exemplo"
-            ? t("Exemplo", "Example")
-            : block.variant === "dica"
-              ? t("Dica", "Tip")
-              : t("Nota", "Note");
-      // Título igual ao rótulo da variante ("Exemplo · Exemplo") não se repete.
-      const calloutTitle =
-        block.title && block.title.trim().toLowerCase() !== variantLabel.toLowerCase() ? block.title : undefined;
+      const Icon = ICONE[block.variant] ?? Info;
+      const nomes = NOME[block.variant] ?? NOME.nota;
+      const variantLabel = t(...nomes);
+      // Título igual ao rótulo ("Exemplo: Exemplo"), em qualquer idioma, não se repete.
+      const titulo = block.title?.trim() ?? "";
+      const calloutTitle = nomes.some((n) => n.toLowerCase() === titulo.toLowerCase()) ? "" : titulo;
       return (
         <aside
           aria-label={calloutTitle ? `${variantLabel}: ${calloutTitle}` : variantLabel}
-          className={style.boxClass}
+          className={`rounded border bg-surface-2 px-5 py-4 text-ink ${block.variant === "atencao" ? "border-ink" : "border-line"}`}
         >
-          <div className={`mb-2 flex flex-wrap items-center gap-2 text-sm font-bold ${style.headerClass}`}>
-            <Icon size={18} aria-hidden="true" className="shrink-0" />
-            <span className="font-mono text-[11.5px] font-medium uppercase tracking-[0.1em]">{variantLabel}</span>
-            {calloutTitle && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-base font-bold normal-case tracking-normal text-ink">{calloutTitle}</span>
-              </>
-            )}
-          </div>
-          <p className="max-w-[70ch] text-[16px] leading-[1.65] text-ink">{block.text}</p>
+          <p className="mb-1 flex items-start gap-2 font-semibold">
+            <Icon size={18} aria-hidden="true" className="mt-[3px] shrink-0" />
+            <span>{calloutTitle ? `${variantLabel}: ${calloutTitle}` : variantLabel}</span>
+          </p>
+          <p className="max-w-[70ch]">{juntaConta(block.text)}</p>
         </aside>
       );
     }
@@ -137,16 +111,7 @@ export const OvaBlockView = ({ block, onInteract }: OvaBlockViewProps) => {
       );
 
     case "formula":
-      return (
-        <div className="overflow-x-auto rounded border border-line bg-surface-2 px-4 py-3 text-center">
-          <code
-            aria-label={t(`Fórmula: ${block.latex}`, `Formula: ${block.latex}`)}
-            className="font-mono text-base text-ink"
-          >
-            {block.latex}
-          </code>
-        </div>
-      );
+      return <Formula latex={block.latex} />;
 
     default:
       return null;

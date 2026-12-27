@@ -3,13 +3,12 @@
 .mon-cena { position: absolute; inset: 0; }
 .mon-quadro { position: relative; aspect-ratio: 1 / 0.98; overflow: hidden; border-radius: var(--radius); background: rgb(var(--surface-2)); transition: transform 240ms var(--ease-saida); }
 .mon-barraca { position: absolute; left: 0; top: 0; overflow: visible; }
-.mon-mastro { transform-box: fill-box; }
 
 /* Grade das matérias: o quadrado de cada uma, com o nome e a situação embaixo. */
 .mon-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 32px 24px; }
 .mon-materia { display: grid; grid-template-rows: auto 1fr; gap: 14px; width: 100%; text-align: left; border-radius: var(--radius); }
-.mon-materia strong { display: block; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.03em; color: rgb(var(--ink)); }
-.mon-materia small { display: block; margin-top: 4px; font-size: 16px; color: rgb(var(--muted)); }
+.mon-materia strong { display: block; font-size: 22px; font-weight: 700; line-height: 28px; letter-spacing: -0.02em; color: rgb(var(--ink)); }
+.mon-materia small { display: block; margin-top: 2px; font-size: 16px; line-height: 24px; color: rgb(var(--muted)); }
 @media (hover: hover) and (pointer: fine) {
   .mon-materia:hover .mon-quadro { transform: translateY(-5px); }
   .mon-materia:hover strong { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
@@ -19,20 +18,52 @@
 
 /* Página da matéria: cena de fundo com o painel por cima (contêiner largo) ou embaixo. */
 .mon-subida { position: relative; overflow: clip; border-radius: var(--radius); background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); }
-.mon-tela { position: relative; height: 400px; overflow: hidden; }
-.mon-subida.larga .mon-tela { height: clamp(540px, 66vh, 680px); }
-.mon-painel { display: grid; gap: 16px; padding: 18px 18px 22px; }
-.mon-subida.larga .mon-painel { position: absolute; z-index: 3; left: 20px; top: 20px; width: 336px; max-height: calc(100% - 40px); overflow: auto; padding: 20px 22px 22px; border-radius: var(--radius); background: rgb(var(--surface)); }
+.mon-tela { position: relative; height: 380px; overflow: hidden; background: linear-gradient(var(--ceu-alto), var(--ceu-baixo) 88%); }
+.mon-tela > .maq-palco { height: 100%; min-height: 0; }
+.mon-tela:has(> .maq-palco) { height: 320px; }
+.mon-painel { display: grid; gap: 18px; padding: 18px 16px; }
+.mon-subida.larga .mon-tela { height: clamp(520px, 62vh, 640px); }
+.mon-subida.larga .mon-painel { position: absolute; z-index: 3; left: 20px; top: 20px; width: 336px; max-height: calc(100% - 40px); overflow: auto; padding: 18px 20px 20px; border-radius: var(--radius); background: rgb(var(--surface)); }
+/* "O que você já sabe": mesma moldura; a lista encosta nas bordas do painel. */
+.mon-painel.sabe { gap: 14px; padding: 18px 0 0; align-content: start; }
+.mon-painel.sabe .maq-lista { border-top: 1px solid rgb(var(--line)); }
+.mon-painel.sabe .maq-pe { margin-top: -14px; }
+.mon-painel.sabe .maq-pe .btn { width: 100%; }
+/* A lista define a altura da cena: com muitas competências ela cresce, sem cortar nem rolar por dentro. */
+.mon-subida.larga:has(> .sabe) { display: grid; }
+.mon-subida.larga:has(> .sabe) > * { grid-area: 1 / 1; }
+.mon-subida.larga:has(> .sabe) > .mon-tela { height: auto; min-height: clamp(520px, 62vh, 640px); }
+.mon-subida.larga .mon-painel.sabe { position: relative; left: auto; top: auto; align-self: start; width: 380px; max-height: none; margin: 20px; padding: 18px 0 0; }
+.mon-subida.larga .mon-tela > .maq-palco { position: absolute; inset: 0 0 0 400px; }
 .mon-etapas li + li { border-top: 1px solid rgb(var(--line)); }
 .mon-etapas a { display: flex; align-items: center; gap: 10px; min-height: 44px; color: rgb(var(--ink)); }
 .mon-etapas a:hover span:nth-of-type(1) { text-decoration: underline; text-underline-offset: 3px; }
-.mon-etapas .sit { margin-left: auto; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; }
-.mon-etapas .agora { font-weight: 700; }
-.mon-etapas .agora .sit { color: rgb(var(--trail-text)); }
-.mon-marca { flex: none; width: 18px; height: 18px; }
-.mon-placa { position: absolute; left: 0; top: 0; z-index: 1; padding: 8px 12px 9px; border-radius: var(--radius); background: rgb(var(--surface)); line-height: 1.25; pointer-events: none; }
-.mon-placa b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: rgb(var(--ink)); }
+.mon-etapas .sit { margin-left: auto; color: rgb(var(--muted)); }
+.mon-etapas .agora { font-weight: 600; }
+.mon-etapas .agora .sit { font-weight: 400; }
+.mon-pendente { display: flex; align-items: center; min-height: 36px; color: rgb(var(--ink)); text-decoration: underline; text-decoration-color: rgb(var(--line-strong)); text-underline-offset: 4px; }
+.mon-pendente:hover { text-decoration-color: currentColor; }
+
+/* Módulos da matéria. */
+.mod-topo { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 76px; padding: 14px 16px; text-align: left; transition: background-color var(--dur-rapido); }
+.mod-topo:focus-visible, .mod-passos a:focus-visible { outline-offset: -3px; }
+.mod-seta { flex: none; color: rgb(var(--ink)); transition: transform var(--dur-medio) var(--ease-saida); }
+.mod-passos { border-top: 1px solid rgb(var(--line)); }
+.mod-passos li + li { border-top: 1px solid rgb(var(--line)); }
+.mod-passos a { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 48px; padding: 8px 16px 8px 21px; transition: background-color var(--dur-rapido); }
+.mod-sit { margin-left: auto; color: rgb(var(--muted)); }
+@media (hover: hover) and (pointer: fine) {
+  .mod-topo:hover, .mod-passos a:hover { background: rgb(var(--surface-2)); }
+  .mod-topo:hover .mod-seta { transform: translateX(4px); }
+}
+.mon-ponto { position: absolute; left: 0; top: 0; z-index: 1; width: 13px; height: 13px; border-radius: 50%; border: 2.4px solid rgb(var(--ink)); background: rgb(var(--surface)); pointer-events: none; }
+.mon-num { position: absolute; left: 0; top: 0; z-index: 1; }
+.mon-placa { position: absolute; left: 0; top: 0; z-index: 1; width: max-content; padding: 8px 12px 9px; border-radius: var(--radius); background: rgb(var(--surface)); line-height: 1.25; pointer-events: none; }
+.mon-placa b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 16px; line-height: 20px; font-weight: 600; color: rgb(var(--ink)); }
 .mon-placa span { display: block; margin-top: 2px; font-size: 14px; color: rgb(var(--muted)); }
+.mon-placa.curta { padding: 4px 8px; text-align: center; white-space: nowrap; }
+.mon-placa.curta b { display: block; font-size: 14px; font-weight: 500; }
+.mon-placa.curta span { display: none; }
 .mon-etapa { animation: mon-aparece 200ms var(--ease-saida); }
 @keyframes mon-aparece { from { opacity: 0; } }
 
@@ -43,3 +74,4 @@
   .mon-quadro { transition: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+@media (pointer: coarse), (max-width: 639px) { .mon-pendente { min-height: 44px; } }

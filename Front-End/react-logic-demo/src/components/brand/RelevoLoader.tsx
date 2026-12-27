@@ -1,36 +1,36 @@
 /*
-Identidade "Relevo" — carregamento: curvas de nível se abrindo a partir do cume
-(2,4 s, contínuo). Para esperas acima de 400 ms. Com "reduzir movimento" fica
-parado; o texto (visível ou sr-only) mantém o sentido.
+Carregamento: quatro passos da trilha pontilhada, subindo. Aparece depois de 300 ms
+(espera curta não pisca nada na tela). Com "reduzir movimento" os pontos ficam parados.
 */
-import { RING_OUTER } from "./LearniaLogo";
+import { useT } from "../../i18n";
+import "./relevoLoader.css";
 
 interface RelevoLoaderProps {
+  /** Largura do desenho, em px. */
   size?: number;
-  /** Título visível ao lado (ex.: "Lendo o seu rastro…"). Sem ele, vira sr-only. */
+  /** O que está sendo feito, quando não é só carregar ("Preparando sua turma…"). */
   label?: string;
-  /** Linha de apoio em mono, abaixo do título. */
+  /** Com `label`, linha de apoio; sozinho, troca o "Carregando…". */
   hint?: string;
   className?: string;
 }
 
-export const RelevoLoader = ({ size = 48, label, hint, className = "" }: RelevoLoaderProps) => (
-  <div className={`flex items-center gap-4 ${className}`} role="status">
-    <div className="ripple" style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 48 48">
-        {[0, 1, 2].map((i) => (
-          <path key={i} d={RING_OUTER} style={{ ["--i" as string]: i }} />
-        ))}
-        <circle cx="26.5" cy="24" r="3" />
+const comReticencias = (texto: string) => (/[….]$/.test(texto) ? texto : `${texto}…`);
+
+export const RelevoLoader = ({ size = 40, label, hint, className = "" }: RelevoLoaderProps) => {
+  const t = useT();
+  return (
+    <div className={`carregando flex items-center gap-3 ${className}`} role="status">
+      <svg viewBox="0 0 48 28" width={size} height={(size * 28) / 48} className="shrink-0" aria-hidden="true">
+        <circle cx="5" cy="23" r="3.6" />
+        <circle cx="18" cy="19" r="3.6" />
+        <circle cx="31" cy="12" r="3.6" />
+        <circle cx="43" cy="5" r="3.6" />
       </svg>
+      <span>
+        <span className="block text-ink">{comReticencias(label ?? hint ?? t("Carregando", "Loading"))}</span>
+        {label && hint && <span className="block text-sm text-muted">{hint}</span>}
+      </span>
     </div>
-    {label ? (
-      <div>
-        <b className="block font-semibold text-ink">{label}</b>
-        {hint && <small className="num text-[11.5px] text-muted">{hint}</small>}
-      </div>
-    ) : (
-      <span className="sr-only">{hint ?? "…"}</span>
-    )}
-  </div>
-);
+  );
+};

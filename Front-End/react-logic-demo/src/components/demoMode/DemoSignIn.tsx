@@ -7,12 +7,13 @@ Quem entra ganha um workspace de demonstração: é coordenador de uma turma de
 exemplo e pode trocar para a visão de aluno a qualquer momento.
 
 Com o Google configurado, ele é obrigatório para abrir a demo e o bloco vem primeiro na
-tela de login. Sem ele, o botão "Entrar no Demo" (EDUBOT_DEMO_SEM_LOGIN=1) dispensa
+tela de login. Sem ele, o botão "Abrir a demonstração" (EDUBOT_DEMO_SEM_LOGIN=1) dispensa
 login: cada navegador ganha a própria turma e a reabre ao voltar. A configuração vem do
 backend (GET /auth/config, lida pelo Login); sem nenhum dos dois, o bloco não aparece.
 */
 import { ArrowRight } from "lucide-react";
 import { RelevoLoader } from "../brand/RelevoLoader";
+import { Aviso } from "../entrada/Aviso";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, AuthConfig, Session, loginDemo, loginWithGoogle } from "../../services/api";
 import { useLanguage, useT } from "../../i18n";
@@ -88,7 +89,7 @@ export const DemoSignIn = ({ config, onLogged }: DemoSignInProps) => {
 
   const fail = (err: unknown) => {
     if (err instanceof ApiError && err.status === 429)
-      setError(t("Muitas tentativas seguidas. Aguarde um minuto e tente de novo.", "Too many attempts in a row. Please wait a minute and try again."));
+      setError(t("Muitas tentativas seguidas. Espere um minuto e tente de novo.", "Too many attempts in a row. Wait a minute and try again."));
     else if (err instanceof ApiError && err.status === 401)
       setError(t("O Google não confirmou sua conta. Tente de novo.", "Google couldn't confirm your account. Please try again."));
     else setError(t("Não conseguimos abrir a demonstração agora. Tente de novo em instantes.", "We couldn't open the demo right now. Please try again in a moment."));
@@ -156,73 +157,59 @@ export const DemoSignIn = ({ config, onLogged }: DemoSignInProps) => {
 
   if (!config.google_client_id && !config.demo_sem_login) return null;
 
+  // Só a demonstração na tela: ela é a ação principal. Junto do formulário de RA, é a segunda opção.
+  const sozinha = config.login_ra === false && !clientId;
   return (
-    <section aria-labelledby="demo-title" className="mt-6">
-      {!clientId && config.login_ra !== false && (
-        <div className="k k-muted mb-5 flex items-center gap-3" aria-hidden="true">
-          <span className="h-px flex-1 bg-line" />
-          {t("ou", "or")}
-          <span className="h-px flex-1 bg-line" />
+    <section aria-labelledby="demo-title" className={clientId || sozinha ? "mt-6" : "mt-8 border-t border-line pt-8"}>
+      <h2 id="demo-title" className="text-lg font-semibold text-ink">
+        {clientId ? t("Abra a demonstração com o Google", "Open the demo with Google") : t("Conheça sem ter conta", "Try it without an account")}
+      </h2>
+      <p className="mt-1 text-muted">
+        {t(
+          "Você ganha uma turma de exemplo só sua: cria alunos, acompanha a turma e troca para a visão de aluno quando quiser.",
+          "You get a sample class of your own: add students, follow the class, and switch to the student view anytime."
+        )}
+      </p>
+
+      {config.demo_sem_login && (
+        <>
+          <button
+            type="button"
+            onClick={enterDemo}
+            disabled={busy}
+            className={`btn mt-4 w-full ${sozinha ? "btn-acc btn-lg" : "btn-gh"}`}
+          >
+            {t("Abrir a demonstração", "Open the demo")}
+            <ArrowRight size={18} className="arw" aria-hidden="true" />
+          </button>
+          <p className="mt-2 text-sm text-muted">
+            {t("Sem cadastro. Sua turma fica salva neste navegador.", "No sign-up. Your class is saved in this browser.")}
+          </p>
+        </>
+      )}
+
+      {config.google_client_id && (
+        <div className="mt-4">
+          <div ref={buttonRef} className="flex min-h-[44px] w-full justify-center" />
+          {gisFailed && (
+            <Aviso className="mt-2">
+              {t("O botão do Google não carregou. Confira se há um bloqueador de conteúdo ligado e recarregue a página.",
+                 "The Google button didn't load. Check for a content blocker and reload the page.")}
+            </Aviso>
+          )}
+          {/* LGPD: o que fica guardado, dito antes de a pessoa entrar (migration 029). */}
+          <p className="mt-3 text-sm text-muted">
+            {t("Guardamos seu nome, seu e-mail e as datas em que você entrou, para saber quem está usando a Learnia. Não vemos sua senha do Google.",
+               "We store your name, email, and sign-in dates so we know who is using Learnia. We never see your Google password.")}{" "}
+            <a href={`/privacidade.html?lang=${lang}`} className="font-medium text-ink underline underline-offset-4">
+              {t("Política de privacidade", "Privacy policy")}
+            </a>
+          </p>
         </div>
       )}
-      <div className="card p-5">
-        <div className="k">{t("Demonstração", "Demo")}</div>
-        <h2 id="demo-title" className="mt-1.5 text-lg font-bold tracking-[-0.02em] text-ink">
-          {clientId ? t("Entre com o Google para abrir a demo", "Sign in with Google to open the demo") : t("Experimente a versão DEMO", "Try the DEMO")}
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-muted">
-          {t(
-            "Ganhe uma turma de demonstração só sua: você é o coordenador, cria alunos e acompanha o painel — e pode trocar para a visão de aluno quando quiser.",
-            "Get a demo class of your own: you're the coordinator, you can add students and follow the dashboard — and switch to the student view anytime."
-          )}
-        </p>
 
-        {config.demo_sem_login && (
-          <>
-            <button
-              type="button"
-              onClick={enterDemo}
-              disabled={busy}
-              className="btn btn-acc mt-4 h-12 w-full"
-            >
-              {t("Entrar no Demo", "Enter the demo")}
-              <ArrowRight size={18} className="arw" aria-hidden="true" />
-            </button>
-            <p className="mt-2 text-center text-xs text-muted">
-              {t("Sem cadastro. Sua turma fica salva neste navegador.", "No sign-up. Your class is saved in this browser.")}
-            </p>
-          </>
-        )}
-
-        {config.google_client_id && (
-          <div className="mt-4">
-            <div ref={buttonRef} className="flex min-h-[44px] w-full justify-center" />
-            {gisFailed && (
-              <p className="mt-2 text-sm text-trail-text">
-                {t("Não foi possível carregar o botão do Google (bloqueador de conteúdo?).", "Couldn't load the Google button (content blocker?).")}
-              </p>
-            )}
-            {/* LGPD: o que fica guardado, dito antes de a pessoa entrar (migration 029). */}
-            <p className="mt-3 text-xs leading-relaxed text-muted">
-              {t("Guardamos seu nome, seu e-mail e as datas em que você entrou, para saber quem está usando a Learnia. Não vemos sua senha do Google.",
-                 "We store your name, email, and sign-in dates so we know who is using Learnia. We never see your Google password.")}{" "}
-              <a href={`/privacidade.html?lang=${lang}`} className="font-semibold text-ink underline underline-offset-2">
-                {t("Política de privacidade", "Privacy policy")}
-              </a>
-            </p>
-          </div>
-        )}
-
-        {busy && (
-          <RelevoLoader
-            className="mt-4"
-            size={36}
-            label={t("Preparando sua turma…", "Setting up your class…")}
-            hint={t("montando os dados de demonstração", "building the demo data")}
-          />
-        )}
-        {error && <p role="alert" className="mt-3 border-l-2 border-trail py-1 pl-3 text-sm font-semibold text-trail-text">{error}</p>}
-      </div>
+      {busy && <RelevoLoader className="mt-4" label={t("Preparando sua turma", "Setting up your class")} />}
+      {error && <Aviso className="mt-3">{error}</Aviso>}
     </section>
   );
 };

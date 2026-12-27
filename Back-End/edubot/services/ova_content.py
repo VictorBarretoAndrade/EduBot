@@ -29,19 +29,15 @@ def _iso(value):
 
 
 def get_content(ova_id, lang="pt"):
-    """Última versão do conteúdo do OVA no idioma pedido.
-
-    EN sem tradução publicada cai no PT. Devolve None se o OVA não tem
-    conteúdo no banco (OVA antigo, em HTML)."""
+    """Última versão do conteúdo do OVA no idioma pedido (linha com
+    `content_json` e `lang`). EN sem tradução publicada cai no PT. None se o OVA
+    não tem conteúdo no banco (OVA antigo, em HTML)."""
     def _latest(code):
         return (OvaContent.select()
                 .where((OvaContent.ova_id == ova_id) & (OvaContent.lang == code))
                 .order_by(OvaContent.version.desc())
                 .first())
-    row = _latest("en") if lang == "en" else None
-    if row is None:
-        row = _latest("pt")
-    return row.content_json if row is not None else None
+    return (_latest("en") if lang == "en" else None) or _latest("pt")
 
 
 def draft_to_dict(draft, include_package=True):

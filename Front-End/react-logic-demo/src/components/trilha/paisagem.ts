@@ -5,7 +5,7 @@ A trilha é uma linha quebrada com índice fracionário `u`: 0 é a base, e cada
 (leitura, atividades, quiz) ocupa um intervalo [a, b]. O número de pontos de cada passo é
 fixo, então `u` não muda com o tamanho da tela e serve para guardar onde o boneco estava.
 */
-import { clamp, lerp, sorteio, type TipoEtapa, type Trilha } from "./modelo";
+import { clamp, lerp, paletaDa, sorteio, type TipoEtapa, type Trilha } from "./modelo";
 
 export type Ponto = [number, number];
 
@@ -15,7 +15,11 @@ const TRECHO: Record<TipoEtapa, readonly [number, number, number]> = {
   atividades: [0.75, 0.5, 7],
   quiz: [0.17, 1, 5]
 };
-const PLATO = 0.56;
+/* Platô da bandeira. No caminho ela fica na chegada, com lugar para o boneco depois dela; no
+   topo fica no fim, com lugar antes. */
+const PLATO = 0.8;
+const BANDEIRA = 0.22;
+const BANDEIRA_TOPO = 0.88;
 
 export interface Caixa {
   x0: number;
@@ -41,7 +45,7 @@ export const montaLinha = (trilha: Trilha, c: Caixa): Linha => {
   const bandeiras: number[] = [];
   let x = 0;
   let y = 0;
-  trilha.modulos.forEach((m) => {
+  trilha.modulos.forEach((m, i) => {
     trechos.push(
       m.etapas.map(({ tipo }) => {
         const [dx, dy, n] = TRECHO[tipo];
@@ -56,7 +60,7 @@ export const montaLinha = (trilha: Trilha, c: Caixa): Linha => {
         return [a, P.length - 1] as Ponto;
       })
     );
-    P.push([x + PLATO * 0.62, y + 0.01]);
+    P.push([x + PLATO * (i === trilha.modulos.length - 1 ? BANDEIRA_TOPO : BANDEIRA), y + 0.01]);
     bandeiras.push(P.length - 1);
     P.push([x + PLATO, y]);
     x += PLATO;
@@ -74,12 +78,31 @@ export const pontoEm = (P: Ponto[], u: number): Ponto => {
   return [lerp(P[i][0], P[i + 1][0], f), lerp(P[i][1], P[i + 1][1], f)];
 };
 
-/** Onde o boneco fica: no meio do passo aberto ou logo antes da bandeira conquistada. */
+/** Onde o boneco fica: no meio do passo aberto; no platô, depois da bandeira conquistada; no topo, antes dela. */
 export const lugarDo = (trilha: Trilha, l: Linha): number => {
   const { mod, etapa, p } = trilha.posicao;
-  if (etapa === null) return l.bandeiras[mod] - 0.55;
+  if (etapa === null) return l.bandeiras[mod] + (mod === l.bandeiras.length - 1 ? -0.55 : 1);
   const [a, b] = l.trechos[mod][etapa];
   return lerp(a, b, p);
+};
+
+/**
+ * O boneco não pisa no mastro: fica pelo menos `folga` px depois das bandeiras do caminho e
+ * antes da do topo (sem sair do platô). O desvio cresce aos poucos, para não pular ao andar.
+ */
+export const pontoDoBoneco = (l: Linha, u: number, folga: number): Ponto => {
+  const P = l.pontos;
+  const topo = l.bandeiras[l.bandeiras.length - 1];
+  let perto = l.bandeiras[0];
+  for (const b of l.bandeiras) if (Math.abs(b - u) < Math.abs(perto - u)) perto = b;
+  const passo = perto === topo ? -1 : 1;
+  const alvo = P[perto][0] + folga * passo;
+  const limite = perto === topo ? topo - 1 : P.length - 1;
+  let v = perto;
+  while ((limite - v) * passo > 0.05 && (alvo - pontoEm(P, v)[0]) * passo > 0) v += 0.05 * passo;
+  // Já passou da bandeira (ou está no platô do topo): só a distância conta.
+  if ((u - perto) * passo >= 0) return pontoEm(P, passo > 0 ? Math.max(u, v) : Math.min(u, v));
+  return pontoEm(P, lerp(u, v, clamp(1 - Math.abs(perto - u), 0, 1)));
 };
 
 export const traco = (p: Ponto[]): string => p.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
@@ -112,6 +135,7 @@ export const feitoAte = (trilha: Trilha, l: Linha, u: number): string => {
 export interface Paisagem {
   silhueta: string;
   sombra: string;
+  /** Uma por módulo, do segundo ao último: cada uma começa na altura da bandeira anterior. */
   faixas: string[];
   serra1: string;
   serra2: string;
@@ -128,28 +152,34 @@ export const montaPaisagem = (trilha: Trilha, l: Linha, c: Caixa, W: number, H: 
   const r = sorteio(trilha.id * 331 + 7);
   const e = clamp((c.y0 - c.y1) / 520, 0.35, 1.1);
   const topo = l.pontos[l.pontos.length - 1];
+  // Encosta de trás: os pontos da paleta, com quinas de rocha entre eles.
   const desce: Ponto[] = [];
-  for (let j = 1; j <= 10; j++) {
-    const f = j / 10;
-    const solto = j < 10 ? 1 : 0;
-    desce.push([
-      lerp(topo[0], c.xr, f ** 1.05) + solto * (r() - 0.5) * 26 * e,
-      lerp(topo[1], H + 10, f ** 0.86) + solto * (r() - 0.5) * 24 * e
-    ]);
-  }
+  let antes: readonly [number, number] = [0, 0];
+  [...paletaDa(trilha.id).encosta, [1, 1] as const].forEach((q, k, todos) => {
+    for (let j = 1; j <= 2; j++) {
+      const quina = j === 2 ? 0.35 : 1;
+      const fim = k === todos.length - 1 && j === 2 ? 0 : quina;
+      desce.push([
+        lerp(topo[0], c.xr, lerp(antes[0], q[0], j / 2)) + fim * (r() - 0.5) * 16 * e,
+        lerp(topo[1], H + 10, lerp(antes[1], q[1], j / 2)) + fim * (r() - 0.5) * 16 * e
+      ]);
+    }
+    antes = q;
+  });
   const silhueta = `${traco([[-20, H + 20], [-20, c.y0 + 22 * e], [c.x0 * 0.5, c.y0 + 5 * e], ...l.pontos, ...desce, [c.xr + 20, H + 20]])}Z`;
 
-  const faixas = [0.13, 0.29, 0.45, 0.61, 0.76, 0.89].map((f, k) => {
-    const y = lerp(c.y0, c.y1, f);
+  // Cada módulo ocupa a sua fatia da montanha, de uma bandeira à outra.
+  const faixas = l.bandeiras.slice(0, -1).map((b, k) => {
+    const y = l.pontos[b][1];
     const onda: Ponto[] = [];
-    for (let x = -20; x <= W + 90; x += 16) {
-      onda.push([x, y + Math.sin(x / (66 * e) + k * 2.1) * 8 * e + Math.sin(x / (21 * e) + k * 1.3) * 3 * e]);
+    for (let x = -20; x <= W + 90; x += 14) {
+      onda.push([x, y + Math.sin(x / (66 * e) + k * 2.1) * 6 * e + Math.sin(x / (21 * e) + k * 1.3) * 2.4 * e]);
     }
     return `${traco([[-20, -60], ...onda, [W + 90, -60]])}Z`;
   });
 
   const quina: Ponto[] = [topo];
-  for (let j = 1; j <= 8; j++) quina.push([topo[0] + (j % 2 ? 30 : -12) * e + j * 5 * e, lerp(topo[1], H + 20, j / 8)]);
+  for (let j = 1; j <= 8; j++) quina.push([topo[0] + (j % 2 ? 24 : -8) * e + j * 6 * e, lerp(topo[1], H + 20, j / 8)]);
 
   const serra = (y: number, a: number, p: number, n: number) => {
     const q: Ponto[] = [];

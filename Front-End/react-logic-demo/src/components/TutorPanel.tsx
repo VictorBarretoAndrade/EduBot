@@ -1,68 +1,61 @@
 /*
-MELHORIA (Roteiro Cena 4) — Painel do Tutor / Gestão Pedagógica.
+Página da turma (#/turma/:turma/:matéria): quem precisa de quê, e onde a turma trava?
 
-Visão de turma + Central de Alertas preventivos. O botão "Analisar turma" roda
-as regras do EduBot no servidor (POST /tutor/evaluate) e gera os alertas dos
-alunos em risco — o beat "o Engage-Agent envia o plano de retomada e alerta o tutor".
+De cima para baixo: os alunos que pedem ação (com o recado a aprovar e o alerta na linha de
+cada um), a turma na montanha da matéria e a matriz aluno × competência. "Analisar turma"
+roda as regras no servidor (POST /tutor/evaluate) e gera os alertas dos alunos em risco.
 */
-import { AlertTriangle, Bell, Check, Copy, KeyRound, LoaderCircle, RefreshCw, Target, UserPlus, Users } from "lucide-react";
+import { LoaderCircle, RefreshCw, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   MasteryColumn,
   MasteryRow,
-  StudentRisk,
   TurmaStudent,
-  TutorAlert,
   TutorClassCard,
   TutorScope,
-  ackTutorAlert,
   evaluateTurma,
   getTurma,
   getTutorAlerts,
   getTutorClasses,
   getTutorMastery,
-  tutorResetPassword
+  getTutorQueue
 } from "../services/api";
+import { Voltar } from "./ui/Voltar";
 import { useToast } from "./ui/Toast";
 import { MasteryHeatmap } from "./MasteryHeatmap";
-import { ApprovalQueue } from "./ApprovalQueue";
-import { StudentsOverview } from "./StudentsOverview";
+import { OutrosAvisos, StudentsOverview } from "./StudentsOverview";
 import { AddStudentForm } from "./demoMode/AddStudentForm";
 import { useLanguage, useT } from "../i18n";
+import { plural } from "../services/format";
 import { RelevoLoader } from "./brand/RelevoLoader";
-import { StatusIcon } from "./ui/Relevo";
-import { levelLabel, noticeTypeLabel } from "../services/labels";
+import { IconeEstado, META, estadoDoValor } from "./ui/Dominio";
+import { ErroDeCarga, Numeros } from "./professor/comum";
+import { usePendencias } from "./professor/pendencias";
+import { errouEmOutra } from "./professor/situacao";
+import { TrilhaTurma } from "./professor/TrilhaTurma";
+import { classLabel } from "./SubjectBlock";
 
-const severityStyle: Record<string, string> = {
-  // Relevo: severidade pelo filete à esquerda (Trilha = alta); o texto fica legível.
-  alta: "border-line border-l-2 border-l-trail bg-surface text-ink",
-  media: "border-line border-l-2 border-l-ink bg-surface text-ink",
-  baixa: "border-line bg-bg text-ink"
-};
-
-type Translate = (pt: string, en: string) => string;
-
-// Fase 3 — nomes dos componentes do risco. Cada um pede uma ação diferente do
-// professor: "sumiu" se resolve com contato, "errando" com reforço.
-export const motivoLabel = (motivo: string, t: Translate): string => {
-  if (motivo === "inatividade") return t("sumiu", "inactive");
-  if (motivo === "erro_quiz") return t("errando", "high error rate");
-  if (motivo === "dominio_caindo") return t("esquecendo", "forgetting");
-  if (motivo === "revisoes_vencidas") return t("revisões", "overdue reviews");
-  if (motivo === "consumo_baixo") return t("pouco estudo", "low engagement");
-  return motivo;
-};
-
-/** Texto do tooltip: a composição inteira do score, para o professor auditar. */
-export const riscoDetalhe = (risco: StudentRisk, t: Translate): string => {
-  const partes = Object.entries(risco.componentes)
-    .sort(([, a], [, b]) => b - a)
-    // Decimal no formato do idioma ("9,4" em PT; antes saía "9.4").
-    .map(([motivo, peso]) => `${motivoLabel(motivo, t)}: ${peso.toLocaleString(t("pt-BR", "en-US"), { maximumFractionDigits: 1 })}`);
-  return partes.length
-    ? `${t("Risco", "Risk")} ${risco.score}/100 — ${partes.join(" · ")}`
-    : t("Sem sinais de risco", "No risk signals");
+/** Aluno → matéria em que ele mais erra. A turma só traz a taxa da matéria pedida, então a
+    página pergunta pelas outras; se alguma falhar, o texto fica em "outra matéria". */
+const ondeErram = async (scope: TutorScope, turmas: TutorClassCard[]): Promise<Map<number, string>> => {
+  const outras = await Promise.all(
+    turmas
+      .filter((c) => c.class_id === scope.classId && c.subject_id !== scope.subjectId)
+      .map((c) =>
+        getTurma({ classId: c.class_id, subjectId: c.subject_id })
+          .then(({ alunos }) => ({ materia: c.materia, alunos }))
+          .catch(() => ({ materia: c.materia, alunos: [] as TurmaStudent[] }))
+      )
+  );
+  // Percorre na ordem das turmas: com taxas iguais, o nome é sempre o mesmo.
+  const pior = new Map<number, { taxa: number; materia: string }>();
+  for (const { materia, alunos } of outras)
+    for (const a of alunos) {
+      const taxa = a.taxa_erro ?? 0;
+      if (taxa > 0.3 && taxa > (pior.get(a.student_id)?.taxa ?? 0)) pior.set(a.student_id, { taxa, materia });
+    }
+  return new Map([...pior].map(([id, p]) => [id, p.materia]));
 };
 
 // `demo` (migration 026): coordenador do modo DEMO — libera "Adicionar aluno".
@@ -71,10 +64,12 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
   const [adding, setAdding] = useState(false);
   const { lang } = useLanguage();
   const [alunos, setAlunos] = useState<TurmaStudent[]>([]);
-  const [alertas, setAlertas] = useState<TutorAlert[]>([]);
+  const pend = usePendencias();
+  const [materiaDoErro, setMateriaDoErro] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [mastery, setMastery] = useState<{ competencias: MasteryColumn[]; matriz: MasteryRow[] } | null>(null);
-  const [classInfo, setClassInfo] = useState<TutorClassCard | null>(null);
+  const [titulo, setTitulo] = useState<{ materia?: string; turma?: string; modulos?: number }>({});
   const [notFound, setNotFound] = useState(false);
+  const [falhou, setFalhou] = useState(false);
   const [loading, setLoading] = useState(true);
   const [evaluating, setEvaluating] = useState(false);
   const toast = useToast();
@@ -83,30 +78,48 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
 
   const load = (showSpinner = false) => {
     const reqId = ++reqIdRef.current;
-    if (showSpinner) setLoading(true);
+    if (showSpinner) {
+      setLoading(true);
+      setMateriaDoErro(new Map());
+    }
     setNotFound(false);
+    setFalhou(false);
     return Promise.all([
       getTurma(scope),
       getTutorAlerts(scope),
+      getTutorQueue(scope).catch(() => ({ fila: [] })),
       getTutorMastery(scope).catch(() => null),
       getTutorClasses().catch(() => null)
     ])
-      .then(([turma, al, mast, cls]) => {
+      .then(([turma, al, fila, mast, cls]) => {
         if (reqId !== reqIdRef.current) return;
         setAlunos(turma.alunos);
-        setAlertas(al.alertas);
+        pend.carrega(al.alertas, fila.fila);
         setMastery(mast);
         if (cls) {
-          const found = cls.turmas.find(
-            (c) => c.class_id === scope.classId && c.subject_id === scope.subjectId
-          );
-          setClassInfo(found ?? null);
+          // O par turma e matéria pode não estar na lista (matéria desligada da turma): cada
+          // nome vem de qualquer cartão que o tenha.
+          const daTurma: TutorClassCard | undefined = cls.turmas.find((c) => c.class_id === scope.classId);
+          const daMateria = cls.turmas.find((c) => c.subject_id === scope.subjectId);
+          setTitulo({
+            materia: daMateria?.materia,
+            modulos: daMateria?.modulos,
+            turma: daTurma && classLabel(daTurma.turma, daTurma.periodo)
+          });
+          if (turma.alunos.some(errouEmOutra)) {
+            void ondeErram(scope, cls.turmas).then((onde) => {
+              if (reqId === reqIdRef.current) setMateriaDoErro(onde);
+            });
+          }
         }
       })
       .catch((err) => {
         if (reqId !== reqIdRef.current) return;
         if (err instanceof ApiError && err.status === 404) {
           setNotFound(true);
+        } else if (showSpinner) {
+          // Sem dado nenhum: diz que falhou, em vez de mostrar uma turma vazia.
+          setFalhou(true);
         } else {
           toast.error(t("Não foi possível carregar o painel da turma.", "Couldn't load the class panel."));
         }
@@ -133,8 +146,8 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
       if (!mountedRef.current) return;
       toast.success(
         alertas_criados > 0
-          ? t(`${alertas_criados} ${alertas_criados === 1 ? "novo alerta gerado" : "novos alertas gerados"} pela Learnia.`, `${alertas_criados} new ${alertas_criados === 1 ? "alert" : "alerts"} from Learnia.`)
-          : t("Análise concluída — nenhum aluno novo em zona de risco.", "Analysis complete — no new at-risk students.")
+          ? t("A Learnia abriu ", "Learnia opened ") + plural(alertas_criados, lang, ["novo alerta.", "novos alertas."], ["new alert.", "new alerts."])
+          : t("Análise concluída. Nenhum aluno novo precisa de atenção.", "Analysis complete. No new students need attention.")
       );
       await load(false);
     } catch {
@@ -146,263 +159,96 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
     }
   };
 
-  // A.4: marca o alerta como tratado. Atualiza o estado local (read=true) para
-  // sair da contagem de abertos sem recarregar o painel inteiro.
-  // Plano 6: "Esqueci minha senha" — a senha temporária aparece UMA vez, aqui.
-  const [tempPasswords, setTempPasswords] = useState<Record<number, string>>({});
-  const [resetting, setResetting] = useState<number | null>(null);
-  const resetPassword = (alertId: number) => {
-    setResetting(alertId);
-    tutorResetPassword(alertId)
-      .then((r) => {
-        setTempPasswords((cur) => ({ ...cur, [alertId]: r.senha_temporaria }));
-        setAlertas((current) => current.map((a) => (a.alert_id === alertId ? { ...a, read: true } : a)));
-      })
-      .catch(() => toast.error(t("Não foi possível gerar a senha agora.", "Couldn't create the password right now.")))
-      .finally(() => setResetting(null));
-  };
-
-  const [treating, setTreating] = useState<Set<number>>(() => new Set());
-  const treat = (alertId: number) => {
-    if (treating.has(alertId)) return;
-    setTreating((prev) => new Set(prev).add(alertId));
-    setAlertas((current) => current.map((a) => (a.alert_id === alertId ? { ...a, read: true } : a)));
-    ackTutorAlert(alertId)
-      .catch(() => {
-        setAlertas((current) => current.map((a) => (a.alert_id === alertId ? { ...a, read: false } : a)));
-        toast.error(t("Não foi possível marcar o alerta como tratado.", "Couldn't mark the alert as handled."));
-      })
-      .finally(() => {
-        setTreating((prev) => {
-          const next = new Set(prev);
-          next.delete(alertId);
-          return next;
-        });
-      });
-  };
-
   if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
-        <RelevoLoader size={44} />
-        <span className="sr-only" role="status">{t("Carregando", "Loading")}</span>
+        <RelevoLoader size={44} hint={t("Carregando a turma", "Loading the class")} />
       </div>
     );
   }
 
   if (notFound) {
     return (
-      <section className="card space-y-3 p-6" role="alert">
-        <p className="font-semibold text-ink">
-          {t("Turma não encontrada.", "Class not found.")}
-        </p>
-        <div>
-          <a
-            href="#/tutor"
-            className="inline-flex items-center text-sm font-semibold text-trail-text underline underline-offset-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {t("← Minhas turmas", "← My classes")}
-          </a>
-        </div>
+      <section role="alert">
+        <h1 className="h-display text-ink">{t("Turma não encontrada", "Class not found")}</h1>
+        <p className="mt-2 text-muted">{t("Ela pode ter sido encerrada ou não ser sua.", "It may have ended, or it isn't one of yours.")}</p>
+        <a href="#/tutor" className="btn btn-pri mt-5">{t("Ver minhas turmas", "See my classes")}</a>
       </section>
     );
   }
 
-  const alertasAbertos = alertas.filter((a) => !a.read).length;
-  const alunosEmRisco = alunos.filter((a) => a.risco?.em_risco ?? (a.taxa_erro ?? 0) > 0.5).length;
-
-  const valoresDominio: number[] = [];
-  if (mastery) {
-    for (const row of mastery.matriz) {
-      for (const cell of row.celulas) {
-        if (cell.p_mastery != null) {
-          valoresDominio.push(cell.p_mastery);
-        }
-      }
-    }
+  if (falhou) {
+    return <ErroDeCarga tentar={() => void load(true)}>{t("Não foi possível carregar a turma.", "Couldn't load the class.")}</ErroDeCarga>;
   }
-  const dominioMedioTurma =
-    valoresDominio.length > 0
-      ? Math.round((valoresDominio.reduce((acc, v) => acc + v, 0) / valoresDominio.length) * 100)
-      : null;
 
-  const periodo = classInfo?.periodo?.trim();
-  const subtituloTurma = classInfo
-    ? periodo
-      ? `${periodo} · ${classInfo.turma}`
-      : classInfo.turma
-    : null;
+  const alertasAbertos = pend.alertas.filter((a) => !a.read).length;
+  // Fase 3: risco COMPOSTO, calculado no backend (erro, ausência, esquecimento, revisões e
+  // consumo). Sem ele (backend anterior), vale a regra antiga da taxa de erro.
+  const precisam = alunos.filter((a) => a.risco?.em_risco ?? (a.taxa_erro ?? 0) > 0.5).length;
+  const valores = (mastery?.matriz ?? []).flatMap((r) => r.celulas.flatMap((c) => (c.p_mastery != null ? [c.p_mastery] : [])));
+  const dominio = valores.length ? Math.round((100 * valores.reduce((s, v) => s + v, 0)) / valores.length) : null;
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <a
-            href="#/tutor"
-            className="inline-flex items-center text-sm font-semibold text-muted transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          >
-            {t("← Minhas turmas", "← My classes")}
-          </a>
-          <h1 className="h-display mt-2 text-ink">
-            {classInfo?.materia ?? t("Turma", "Class")}
-          </h1>
-          <p className="mt-1.5 text-muted">
-            {subtituloTurma ??
-              t(
-                "Acompanhe a turma e os alertas preventivos da Learnia.",
-                "Monitor your class and early alerts from Learnia."
+    <div className="space-y-10">
+      <header className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div>
+            <Voltar href="#/tutor">{t("Minhas turmas", "My classes")}</Voltar>
+            <h1 className="h-display text-ink">{titulo.materia ?? t("Turma", "Class")}</h1>
+            {titulo.turma && <p className="mt-2 text-muted">{titulo.turma}</p>}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {demo && (
+              <button
+                type="button"
+                onClick={() => setAdding((a) => !a)}
+                aria-expanded={adding}
+                aria-controls={adding ? "add-student-form" : undefined}
+                className="btn btn-gh"
+              >
+                <UserPlus size={18} aria-hidden="true" /> {t("Adicionar aluno", "Add student")}
+              </button>
+            )}
+            <button type="button" onClick={analisar} disabled={evaluating} className="btn btn-acc">
+              {evaluating ? (
+                <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />
+              ) : (
+                <RefreshCw size={18} aria-hidden="true" />
               )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          {demo && (
-            <button
-              onClick={() => setAdding((a) => !a)}
-              aria-expanded={adding}
-              aria-controls={adding ? "add-student-form" : undefined}
-              className="btn btn-gh"
-            >
-              <UserPlus size={18} aria-hidden="true" /> {t("Adicionar aluno", "Add student")}
+              {t("Analisar turma", "Analyze class")}
             </button>
-          )}
-          <button
-            onClick={analisar}
-            disabled={evaluating}
-            className="btn btn-pri"
-          >
-            {evaluating ? (
-              <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />
-            ) : (
-              <RefreshCw size={18} aria-hidden="true" />
-            )}
-            {t("Analisar turma", "Analyze class")}
-          </button>
-        </div>
-      </div>
-
-      {demo && adding && (
-        <div id="add-student-form">
-          <AddStudentForm
-            classId={scope.classId}
-            onClose={() => setAdding(false)}
-            onCreated={() => {
-              void load(false);
-            }}
-          />
-        </div>
-      )}
-
-      {/* KPIs rápidos */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Alunos ativos", "Active students")} <Users size={16} strokeWidth={1.8} aria-hidden="true" /></div>
-          <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">{alunos.length}</div>
-        </div>
-        <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Em risco", "At risk")} <AlertTriangle size={16} strokeWidth={1.8} aria-hidden="true" /></div>
-          <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">
-            {/* Fase 3: risco COMPOSTO, calculado no backend (erro + ausência +
-                esquecimento + revisões + consumo). Fallback para a regra antiga
-                se o backend for anterior à Fase 3. */}
-            {alunosEmRisco}
           </div>
         </div>
-        <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Alertas abertos", "Open alerts")} <Bell size={16} strokeWidth={1.8} aria-hidden="true" /></div>
-          <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-trail-text [font-variant-numeric:tabular-nums]">{alertasAbertos}</div>
-        </div>
-        <div className="card p-5">
-          <div className="k k-muted flex items-center justify-between">{t("Domínio médio da turma", "Class avg. mastery")} <Target size={16} strokeWidth={1.8} aria-hidden="true" /></div>
-          <div className="mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] text-ink [font-variant-numeric:tabular-nums]">
-            {dominioMedioTurma != null ? `${dominioMedioTurma}%` : "—"}
+
+        {demo && adding && (
+          <div id="add-student-form">
+            <AddStudentForm
+              classId={scope.classId}
+              onClose={() => setAdding(false)}
+              onCreated={() => {
+                void load(false);
+              }}
+            />
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* Visão operacional aluno a aluno (largura total: ao lado dos alertas os cards
-          ficavam estreitos e os rótulos se sobrepunham) */}
-      <StudentsOverview alunos={alunos} mastery={mastery} alertas={alertas} />
+        <Numeros
+          itens={[
+            { valor: alunos.length, rotulo: alunos.length === 1 ? t("aluno", "student") : t("alunos", "students") },
+            precisam > 0 && { valor: precisam, rotulo: precisam === 1 ? t("precisa de atenção", "needs attention") : t("precisam de atenção", "need attention") },
+            alertasAbertos > 0 && { valor: alertasAbertos, rotulo: alertasAbertos === 1 ? t("alerta aberto", "open alert") : t("alertas abertos", "open alerts") },
+            dominio != null && {
+              valor: <><IconeEstado estado={estadoDoValor(dominio)} className="h-[18px] w-[18px]" />{dominio}</>,
+              rotulo: t(`domínio médio (meta\u00a0${META})`, `average mastery (goal\u00a0${META})`)
+            }
+          ]}
+        />
+      </header>
 
-      {/* Central de alertas */}
-      <div>
-        <section className="card p-5" aria-label={t("Central de alertas", "Alert center")}>
-          <h2 className="lab">
-            <span>{t("Central de alertas", "Alert center")}</span>
-            <span>{alertasAbertos} {t("abertos", "open")}</span>
-          </h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {alertas.length === 0 && (
-              <p className="text-sm text-muted sm:col-span-2 xl:col-span-3">
-                {t("Sem alertas. Clique em", "No alerts. Click")} <strong>"{t("Analisar turma", "Analyze class")}"</strong> {t("para a Learnia avaliar os alunos.", "for Learnia to evaluate the students.")}
-              </p>
-            )}
-            {alertas.map((al) => (
-              <div key={al.alert_id} className={`rounded border p-3 ${al.read ? "border-line bg-bg text-muted" : severityStyle[al.severity] ?? severityStyle.baixa}`}>
-                <div className="k flex items-center justify-between">
-                  <span>{noticeTypeLabel(al.type, lang)}</span>
-                  <span>{levelLabel(al.severity, lang)}</span>
-                </div>
-                <p className="mt-1 text-sm font-medium">{al.message}</p>
-                {tempPasswords[al.alert_id] && (
-                  <div role="status" className="mt-2 rounded border border-mata/50 bg-mata/10 p-2.5 text-sm text-mata">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>
-                        {t("Senha temporária:", "Temporary password:")}{" "}
-                        <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-base font-bold tracking-wider">{tempPasswords[al.alert_id]}</code>
-                      </span>
-                      <button
-                        onClick={() => navigator.clipboard?.writeText(tempPasswords[al.alert_id]).then(() => toast.success(t("Copiada.", "Copied.")))}
-                        aria-label={t("Copiar senha temporária", "Copy temporary password")}
-                        className="rounded p-1 transition hover:bg-surface"
-                      >
-                        <Copy size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                    <p className="mt-1 text-xs">
-                      {t("Entregue ao aluno pessoalmente. Ela só aparece agora.", "Give it to the student in person. It's only shown now.")}
-                    </p>
-                  </div>
-                )}
-                <div className="mt-2 flex justify-end">
-                  {al.type === "redefinir_senha" && !al.read ? (
-                    <button
-                      onClick={() => resetPassword(al.alert_id)}
-                      disabled={resetting === al.alert_id}
-                      className="btn btn-gh btn-sm"
-                    >
-                      {resetting === al.alert_id
-                        ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                        : <KeyRound size={14} aria-hidden="true" />}
-                      {t("Gerar senha temporária", "Create temporary password")}
-                    </button>
-                  ) : al.read && !treating.has(al.alert_id) ? (
-                    <span className="tag tag-ok">
-                      <StatusIcon kind="ok" /> {t("Tratado", "Handled")}
-                    </span>
-                  ) : (
-                    <button
-                      onClick={() => treat(al.alert_id)}
-                      disabled={treating.has(al.alert_id)}
-                      className="btn btn-gh btn-sm"
-                    >
-                      {treating.has(al.alert_id)
-                        ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                        : <Check size={14} aria-hidden="true" />}
-                      {t("Marcar como tratado", "Mark as handled")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* B.5 — fila de aprovação das ações propostas pelo agente */}
-      <ApprovalQueue scope={scope} />
-
-      {/* D.6 — heatmap turma × competência (domínio por BKT) */}
-      <MasteryHeatmap scope={scope} />
-    </section>
+      <StudentsOverview alunos={alunos} matriz={mastery?.matriz ?? []} pend={pend} materiaDoErro={materiaDoErro} />
+      <OutrosAvisos alunos={alunos} pend={pend} />
+      {alunos.length > 0 && <TrilhaTurma alunos={alunos} subjectId={scope.subjectId} modulos={titulo.modulos} />}
+      <MasteryHeatmap mastery={mastery} alunos={alunos} />
+    </div>
   );
 };

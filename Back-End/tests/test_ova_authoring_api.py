@@ -294,7 +294,7 @@ def test_get_content_pt_en_e_fallback(client, auth):
     pt = client.get(f"/ova/{ova_id}/content", headers=auth(1)).get_json()
     assert pt["title"] == "Limites laterais" and pt["sections"][0]["id"] == "limites"
     en = client.get(f"/ova/{ova_id}/content?lang=en", headers=auth(1)).get_json()
-    assert en["title"] == "Limites laterais"  # sem EN: cai no PT
+    assert en["title"] == "Limites laterais" and en["lang"] == "pt"  # sem EN: cai no PT
     # OVA de seed (HTML) e inexistente: 404; sem token: 401
     assert client.get("/ova/1/content", headers=auth(1)).status_code == 404
     assert client.get(f"/ova/{ova_id}/content").status_code == 401
@@ -304,7 +304,7 @@ def test_get_content_en_traduzido(client, auth):
     did, base = _ready_draft(client, auth, translate=True)
     ova_id = _post(client, auth(9), base + "/publish").get_json()["ova_id"]
     en = client.get(f"/ova/{ova_id}/content?lang=en", headers=auth(1)).get_json()
-    assert en["title"] == "Lateral limits" and en["sections"][0]["heading"] == "Limits"
+    assert en["lang"] == "en" and en["title"] == "Lateral limits" and en["sections"][0]["heading"] == "Limits"
 
 
 def test_publicar_duas_vezes_nao_duplica(client, auth):

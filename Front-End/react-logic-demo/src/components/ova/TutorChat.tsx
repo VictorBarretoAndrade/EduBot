@@ -10,7 +10,7 @@ CP.4 (Plano 3):
 O tutor continua preso ao material do OVA (grounding no backend); a persona muda só
 o TOM. As "Fontes" (seções que embasaram a resposta) seguem exibidas.
 */
-import { ArrowRight, Pause, Play, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Pause, Volume2, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ChatMessage } from "../../hooks/useTutorChat";
 import { useToast } from "../ui/Toast";
@@ -33,6 +33,13 @@ function tutorName(personaId: string, lang: "pt" | "en", t: (pt: string, en: str
   const p = AVATAR_PERSONAS.find((x) => x.id === personaId);
   return p ? personaName(p, lang) : t("Tutor Learnia", "Learnia tutor");
 }
+
+/** Fontes da resposta, uma por seção: dois trechos da mesma seção ficam juntos. */
+const porSecao = (fontes: { secao: string; trecho: string }[] | null | undefined) => {
+  const grupos = new Map<string, string[]>();
+  (fontes ?? []).forEach((f) => grupos.set(f.secao, [...(grupos.get(f.secao) ?? []), f.trecho]));
+  return [...grupos].map(([secao, trechos]) => ({ secao, trechos }));
+};
 
 export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClose }: TutorChatProps) => {
   const t = useT();
@@ -64,7 +71,7 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
   // aria-live na lista rolável faria o leitor de tela repetir mensagens antigas
   // a cada re-render do React.
   const liveMessage = useMemo(() => {
-    if (loading) return t("O tutor está pensando...", "The tutor is thinking...");
+    if (loading) return t("O tutor está pensando…", "The tutor is thinking…");
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role !== "user") return messages[i].content;
     }
@@ -110,10 +117,8 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
             <CompanionAvatar personaId={personaId} speaking={speaking} visemeRef={visemeRef} size={40} estado={estado} still={false} />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[15px] font-semibold leading-tight text-ink">{name}</div>
-            <div className="truncate text-[12px] text-muted">
-              {t("Explorador · conversando sobre", "Explorer · talking about")} “{ovaName}”
-            </div>
+            <div className="truncate text-base font-semibold leading-tight text-ink">{name}</div>
+            <div className="truncate text-sm text-muted">{t(`Sobre “${ovaName}”`, `About “${ovaName}”`)}</div>
           </div>
         </div>
         <button
@@ -123,8 +128,8 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
             setSpeakingIdx(null);
             onClose();
           }}
-          aria-label={t("Fechar", "Close")}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
+          aria-label={t("Fechar o chat", "Close chat")}
+          className="btn-icone -mr-2"
         >
           <X size={18} aria-hidden="true" />
         </button>
@@ -146,8 +151,6 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
           }
           return (
             <div key={index} className="max-w-[94%]">
-              {/* Relevo: "Tutor Learnia" em mono; resposta com filete em Trilha. */}
-              <div className="msg-who" aria-hidden="true">{name}</div>
               <div className="msg-a whitespace-pre-wrap text-ink">
                 <span className="sr-only">{name}: </span>
                 {message.content}
@@ -172,41 +175,33 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
                       }}
                       className="chip"
                     >
-                      {speakingIdx === index ? <Pause size={11} aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
+                      {speakingIdx === index ? <Pause size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
                       {speakingIdx === index ? t("Parar", "Stop") : t("Ouvir", "Listen")}
                     </button>
                   )}
-                  {message.sources?.map((source, sourceIndex) => {
-                    const key = `${index}-${sourceIndex}`;
+                  {porSecao(message.sources).map((fonte, fonteIndex) => {
+                    const key = `${index}-${fonteIndex}`;
                     const isOpen = openSource === key;
                     return (
                       <button
-                        key={sourceIndex}
+                        key={fonte.secao}
                         type="button"
                         onClick={() => setOpenSource(isOpen ? null : key)}
                         aria-expanded={isOpen}
                         className={`chip ${isOpen ? "border-ink bg-surface-2" : ""}`}
                       >
-                        <span aria-hidden="true">◆</span>
-                        {source.secao}
-                        {/* Dois trechos da mesma seção viravam dois chips idênticos: numera o 2º em diante. */}
-                        {(() => {
-                          const n = message.sources!.slice(0, sourceIndex + 1).filter((s) => s.secao === source.secao).length;
-                          return n > 1 ? <span className="num text-muted"> · {n}</span> : null;
-                        })()}
+                        {t(`Trecho: ${fonte.secao}`, `Excerpt: ${fonte.secao}`)}
+                        <ChevronDown size={14} className={`transition-transform duration-rapido ${isOpen ? "rotate-180" : ""}`} aria-hidden="true" />
                       </button>
                     );
                   })}
                 </div>
               )}
-              {message.sources?.map((source, sourceIndex) =>
-                openSource === `${index}-${sourceIndex}` ? (
-                  <p
-                    key={`trecho-${sourceIndex}`}
-                    className="ml-[15px] mt-2 card px-3 py-2 text-[13px] leading-relaxed text-muted"
-                  >
-                    {source.trecho}
-                  </p>
+              {porSecao(message.sources).map((fonte, fonteIndex) =>
+                openSource === `${index}-${fonteIndex}` ? (
+                  <div key={fonte.secao} className="ml-[15px] mt-2 space-y-2 rounded border border-line bg-surface px-3 py-2 text-sm text-ink">
+                    {fonte.trechos.map((trecho) => <p key={trecho}>{trecho}</p>)}
+                  </div>
                 ) : null
               )}
             </div>
@@ -218,18 +213,18 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
             <span className="xp-av h-8 w-8">
               <Explorador estado="pensando" variant="cabeca" size={32} decorative />
             </span>
-            <span className="num text-[12px] text-muted">{t("Lendo o seu rastro…", "Reading your trail…")}</span>
+            <span className="text-sm text-muted">{t("Pensando…", "Thinking…")}</span>
           </div>
         )}
 
         {messages.length === 1 && !loading && (
           <div className="space-y-2 pt-1">
-            <p className="k k-muted">{t("Sugestões", "Suggestions")}</p>
+            <p className="text-sm text-muted">{t("Você pode começar por aqui:", "You can start here:")}</p>
             {SUGGESTIONS.map((suggestion) => (
               <button
                 key={suggestion}
                 onClick={() => ask(suggestion)}
-                className="block w-full card px-3 py-2.5 text-left text-sm text-ink transition-colors duration-rapido hover:border-ink"
+                className="card block min-h-[44px] w-full px-3 py-2.5 text-left text-ink transition-colors duration-rapido hover:border-ink"
               >
                 {suggestion}
               </button>
@@ -244,22 +239,22 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
             value={input}
             onChange={(event) => setInput(event.target.value)}
             maxLength={1000}
-            placeholder={t("Pergunte sobre este conteúdo...", "Ask about this content...")}
+            placeholder={t("Escreva sua pergunta…", "Type your question…")}
             aria-label={t("Pergunte sobre este conteúdo", "Ask about this content")}
-            className="field h-11 py-0 text-sm"
+            className="field h-11 min-w-0 flex-1 py-0"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
             aria-label={t("Enviar", "Send")}
-            className="btn btn-acc h-11 w-11 shrink-0 p-0"
+            className="btn btn-pri h-11 w-11 shrink-0 p-0"
           >
-            <ArrowRight size={18} aria-hidden="true" />
+            <ArrowUp size={20} aria-hidden="true" />
           </button>
         </div>
         {/* O tutor responde preso ao material do módulo (grounding no backend). */}
-        <p className="num mt-2 text-[10.5px] text-muted">
-          {t("Respostas a partir do material deste módulo", "Answers drawn from this module's material")}
+        <p className="mt-2 text-xs text-muted">
+          {t("As respostas saem do material deste módulo.", "Answers come from this module's material.")}
         </p>
       </form>
     </div>

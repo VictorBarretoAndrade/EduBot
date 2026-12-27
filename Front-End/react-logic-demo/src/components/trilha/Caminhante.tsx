@@ -53,8 +53,9 @@ export const Caminhante = ({ pose = "anda", altura = 84, andando = false }: { po
         <path className="l" d="M36 59L43 74L39 91" />
         <path className="l" d="M23 38L11 25L14 7M39 38L52 34L50 20" />
         <path className="o" d="M20 38Q21 31 28 31H34Q41 31 41.5 38L42 61H20Z" />
-        <rect className="k" x="21" y="35" width="20" height="23" rx="6" />
-        <rect className="p" x="20" y="30" width="22" height="7" rx="3.5" />
+        {/* De costas, a mochila é menor: a camisa laranja (você) continua aparecendo. */}
+        <rect className="k" x="24.5" y="40" width="13" height="15" rx="4" />
+        <rect className="p" x="24" y="36" width="14" height="5" rx="2.5" />
         <circle className="p" cx="31" cy="20" r="10" />
         <Chapeu />
       </>

@@ -66,8 +66,8 @@ def test_agent_mock_responds_in_lang():
     rec_pt = get_recommendation(profile, lang="pt")
     rec_en = get_recommendation(profile, lang="en")
     assert rec_pt["tipo"] == rec_en["tipo"] == "plano_retomada"
-    assert "Sentimos sua falta" in rec_pt["mensagem_aluno"]
-    assert "missed you" in rec_en["mensagem_aluno"]
+    assert "última visita" in rec_pt["mensagem_aluno"]
+    assert "last visit" in rec_en["mensagem_aluno"]
     assert rec_en["justificativa"].startswith("Regra 1")  # professor: PT
 
 

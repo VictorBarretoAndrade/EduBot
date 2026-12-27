@@ -1,6 +1,7 @@
 /*
-A parede do quiz: uma agarra por questão, bandeira no topo. Só desenha — quem
-decide se o aluno subiu ou escorregou é o OvaQuiz (correção no servidor).
+A parede do quiz: uma agarra numerada por acerto, com a trilha passando por todas até a
+bandeira. Só desenha: quem decide se o aluno subiu ou escorregou é o OvaQuiz (a correção
+é no servidor).
 
 Coordenadas: o "mundo" pode ser mais alto que o quadro (muitas questões); a
 câmera desce ou sobe para manter o boneco à vista.
@@ -8,7 +9,7 @@ câmera desce ou sobe para manter o boneco à vista.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { Caminhante } from "./Caminhante";
-import { anima, clamp, lerp, paletaDa, saida, sorteio, suave } from "./modelo";
+import { anima, clamp, lerp, saida, sorteio, suave } from "./modelo";
 import "./trilha.css";
 import "./parede.css";
 
@@ -19,14 +20,16 @@ export interface ParedeQuizProps {
   altura: number;
   /** Cada incremento faz o boneco escorregar e a corda segurar. */
   escorregoes: number;
-  /** Escolhe a paleta: a mesma matéria tem sempre a mesma parede. */
+  /** Escolhe o recorte da rocha: a mesma matéria tem sempre a mesma parede. */
   materiaId: number;
+  /** A cor do módulo na montanha. */
+  cor: string;
 }
 
 const PASSO_MINIMO = 28;
 const QUEDA = 36;
 
-export const ParedeQuiz = ({ total, altura, escorregoes, materiaId }: ParedeQuizProps) => {
+export const ParedeQuiz = ({ total, altura, escorregoes, materiaId, cor }: ParedeQuizProps) => {
   const t = useT();
   const quadro = useRef<HTMLDivElement>(null);
   const [tam, setTam] = useState({ w: 0, h: 0 });
@@ -68,15 +71,14 @@ export const ParedeQuiz = ({ total, altura, escorregoes, materiaId }: ParedeQuiz
   const { w, h } = tam;
   const n = Math.max(1, total);
   const largo = w >= 340 && h >= 400;
-  const alturaBoneco = largo ? 88 : 64;
+  const alturaBoneco = largo ? 88 : 56;
   const topoParede = alturaBoneco + 16;
-  const primeiraAlta = topoParede + alturaBoneco + 6;
-  const base = largo ? 40 : 28;
+  const primeiraAlta = topoParede + alturaBoneco + 24;
+  const base = largo ? 40 : 20;
   const passo = Math.max((h - base - primeiraAlta) / n, PASSO_MINIMO);
   const mundo = Math.max(h, primeiraAlta + passo * n + base);
   const cx = w / 2;
   const largura = Math.min(420, w * 0.74);
-  const paleta = paletaDa(materiaId).camadas;
 
   const ponto = (j: number): [number, number] => [
     cx + (j <= 0 || j >= n ? 0 : (j % 2 ? -1 : 1) * largura * 0.13),
@@ -98,13 +100,10 @@ export const ParedeQuiz = ({ total, altura, escorregoes, materiaId }: ParedeQuiz
       const y = lerp(topoParede + 30, mundo - 40, r());
       return linha([[x, y], [x + 18 * (r() - 0.5), y + 22], [x + 30 * (r() - 0.5), y + 44]]);
     }).join("");
-    const faixas = [0.64, 0.3].map((f, j) => {
-      const y = mundo * (1 - f);
-      const q: [number, number][] = [];
-      for (let x = 0; x <= w + 18; x += 18) q.push([x, y + Math.sin(x / 58 + j * 2) * 10]);
-      return `${linha([[0, 0], ...q, [w + 18, 0]])}Z`;
-    });
-    return { silhueta, rachas, faixas };
+    const base: [number, number][] = [];
+    for (let x = 0; x <= w + 18; x += 18) base.push([x, mundo * 0.72 + Math.sin(x / 58) * 10]);
+    const sombra = `${linha([[0, mundo + 50], ...base, [w + 18, mundo + 50]])}Z`;
+    return { silhueta, rachas, sombra };
   }, [materiaId, w, cx, largura, mundo, topoParede]);
 
   const noTopo = total > 0 && altura >= total && u >= total;
@@ -113,7 +112,14 @@ export const ParedeQuiz = ({ total, altura, escorregoes, materiaId }: ParedeQuiz
     lerp(mundo - base, primeiraAlta, u / n)
   ];
   const pes = noTopo ? topoParede + 2 : gy + dy;
-  const camera = clamp(pes - h * 0.68, 0, Math.max(0, mundo - h));
+  // No recorte baixo do celular os pés ficam perto da borda, para a próxima agarra aparecer inteira.
+  const camera = clamp(pes - h * (largo ? 0.68 : 0.84), 0, Math.max(0, mundo - h));
+  // A trilha passa por dentro das agarras (logo acima das mãos, sem o chapéu cobrir) e chega à bandeira.
+  const agarra = (j: number): [number, number] => [ponto(j)[0], ponto(j)[1] - alturaBoneco - 6];
+  const trilha: [number, number][] = [[cx, mundo - 8], ...Array.from({ length: total }, (_, i) => agarra(i + 1)), [cx + largura * 0.26, topoParede + 4]];
+  const risco = (p: [number, number][]) => p.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+  const ate = Math.floor(u);
+  const feito = u <= 0 ? [] : [...trilha.slice(0, ate + 1), ...(u > ate ? [[lerp(trilha[ate][0], trilha[ate + 1][0], u - ate), lerp(trilha[ate][1], trilha[ate + 1][1], u - ate)] as [number, number]] : [])];
   const ancora: [number, number] = [cx + 30, topoParede + 4];
   const bandeiraX = cx + largura * 0.26;
   const clip = `parede-rocha-${materiaId}`;
@@ -136,29 +142,29 @@ export const ParedeQuiz = ({ total, altura, escorregoes, materiaId }: ParedeQuiz
                 <path d={rocha.silhueta} />
               </clipPath>
             </defs>
-            <path d={rocha.silhueta} fill={paleta[1]} />
+            <path d={rocha.silhueta} fill={cor} />
             <g clipPath={`url(#${clip})`}>
-              <path d={rocha.faixas[0]} fill={paleta[2]} />
-              <path d={rocha.faixas[1]} fill={paleta[3]} />
+              <path d={rocha.sombra} fill="#14161a" opacity="0.12" />
               <path d={`M${cx + largura * 0.24} 0H${w}V${mundo}H${cx + largura * 0.32}Z`} fill="#14161a" opacity="0.12" />
               <path d={rocha.rachas} fill="none" stroke="#14161a" strokeOpacity="0.32" strokeWidth="2" />
             </g>
             <path d={rocha.silhueta} className="parede-noite" />
-            {/* No topo ele já está de pé em cima da parede: sem corda. */}
+            {/* A corda só existe durante a subida: é ela que segura no erro. */}
             {!noTopo && (
               <path
                 className="parede-corda"
                 d={`M${ancora[0]} ${ancora[1]}Q${gx + 34} ${lerp(ancora[1], pes, 0.6)} ${gx + 4} ${pes - alturaBoneco * 0.42}`}
               />
             )}
+            <path className="parede-falta" d={risco(trilha)} />
+            <path className="parede-feito" d={risco(noTopo ? trilha : feito)} />
             {Array.from({ length: total }, (_, i) => {
-              const [x, y] = ponto(i + 1);
+              const [x, y] = agarra(i + 1);
               return (
-                <path
-                  key={i}
-                  className={i < altura ? "parede-agarra parede-agarra-feita" : "parede-agarra"}
-                  d={`M${x - 15} ${y - alturaBoneco + 10}q4-13 16-12t15 9q-3 11-16 11t-15-8Z`}
-                />
+                <g key={i} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className={i < altura ? "parede-agarra feita" : "parede-agarra"}>
+                  <path d="M-18 1Q-17-13 0-13T18-1Q16 13-1 13T-18 1Z" />
+                  {i < altura ? <path className="visto" d="M-6 0.5L-1.5 5L7-4.5" /> : <text y="5" textAnchor="middle">{i + 1}</text>}
+                </g>
               );
             })}
             <g transform={`translate(${bandeiraX} ${topoParede + 4})`}>

@@ -49,16 +49,14 @@ def _apply_rules(profile, lang="pt"):
             "prioridade": "alta",
             "titulo": T("Plano de retomada dos estudos", "Plan to get back on track"),
             "mensagem_aluno": T(
-                f"Oi, {primeiro_nome}! Sentimos sua falta — já são {dias} dias sem "
-                "acessar a plataforma. Que tal retomar aos poucos? Separei um plano "
-                "leve para os próximos 3 dias.",
-                f"Hi, {primeiro_nome}! We've missed you — it's been {dias} days since "
-                "you last visited the platform. How about easing back in? I've put "
-                "together a light plan for the next 3 days."),
+                f"Oi, {primeiro_nome}! Faz {dias} dias desde a sua última visita. Que tal "
+                "voltar aos poucos? Separei um plano leve para os próximos 3 dias.",
+                f"Hi, {primeiro_nome}! It's been {dias} days since your last visit. How about "
+                "easing back in? I've put together a light plan for the next 3 days."),
             "acoes": [
-                T("Dia 1: revisitar por 10 minutos o último OVA acessado",
+                T("Dia 1: rever por 10 minutos o último módulo que você abriu",
                   "Day 1: spend 10 minutes reviewing the last module you opened"),
-                T("Dia 2: assistir/ouvir um recurso curto do OVA em andamento",
+                T("Dia 2: ver ou ouvir um recurso curto do módulo que você está fazendo",
                   "Day 2: watch or listen to a short resource from your current module"),
                 T("Dia 3: responder 2 questões do quiz para reativar a memória",
                   "Day 3: answer 2 quiz questions to refresh your memory"),
@@ -74,19 +72,16 @@ def _apply_rules(profile, lang="pt"):
         return {
             "tipo": "trilha_minima",
             "prioridade": "alta",
-            "titulo": T("Trilha mínima de recursos essenciais",
-                        "Essentials path: key resources"),
+            "titulo": T("Comece pelo essencial", "Start with the essentials"),
             "mensagem_aluno": T(
-                f"{primeiro_nome}, você consumiu {consumo}% dos recursos disponíveis. "
-                "Para não perder o fio da disciplina, foque primeiro nos itens "
-                "essenciais desta trilha mínima.",
-                f"{primeiro_nome}, you've gone through {consumo}% of the available "
-                "resources. To keep up with the course, start with the core "
-                "items in this essentials path."),
+                f"{primeiro_nome}, você já viu {consumo}% do material. Comece pelo essencial: "
+                "a leitura do módulo que você está fazendo e, no fim, o quiz.",
+                f"{primeiro_nome}, you've gone through {consumo}% of the material. Start with "
+                "the essentials: the reading for your current module and then the quiz."),
             "acoes": [
-                T("Ler a seção de texto principal do OVA em andamento",
+                T("Ler o texto principal do módulo que você está fazendo",
                   "Read the main text section of your current module"),
-                T("Assistir ao vídeo introdutório do OVA",
+                T("Assistir ao vídeo de introdução do módulo",
                   "Watch the module's introductory video"),
                 T("Fazer o quiz ao final para consolidar",
                   "Take the quiz at the end to reinforce what you learned"),
@@ -105,12 +100,12 @@ def _apply_rules(profile, lang="pt"):
             "titulo": T("Revisão com explicação alternativa",
                         "Review with an alternative explanation"),
             "mensagem_aluno": T(
-                f"{primeiro_nome}, percebi que {round(taxa_erro * 100)}% das suas "
-                "tentativas no quiz não foram bem. Acontece! Vamos revisar os mesmos "
-                "tópicos por um caminho diferente — com analogias e exemplos visuais.",
-                f"{primeiro_nome}, I noticed {round(taxa_erro * 100)}% of your quiz "
-                "attempts didn't go as planned. That happens! Let's review the same topics "
-                "from a different angle — with analogies and visual examples."),
+                f"{primeiro_nome}, {round(taxa_erro * 100)}% das suas respostas no quiz não "
+                "deram certo. Acontece! Vale rever os mesmos pontos de outro jeito, com "
+                "analogias e exemplos.",
+                f"{primeiro_nome}, {round(taxa_erro * 100)}% of your quiz answers missed the "
+                "mark. It happens! Try going over the same points a different way, with "
+                "analogies and examples."),
             "acoes": [
                 T("Revisar as competências com mais erros usando o material em outro formato",
                   "Review the learning outcomes with the most mistakes using material in another format"),
@@ -130,17 +125,16 @@ def _apply_rules(profile, lang="pt"):
         return {
             "tipo": "checklist_execucao",
             "prioridade": "media",
-            "titulo": T("Checklist para concluir o que começou",
-                        "Checklist to finish what you started"),
+            "titulo": T("Termine o que você começou", "Finish what you started"),
             "mensagem_aluno": T(
-                f"{primeiro_nome}, você já avançou bastante, mas tem "
-                f"{pendentes} OVA(s) começado(s) e não concluído(s). Um checklist "
-                "curto ajuda a fechar o ciclo!",
-                f"{primeiro_nome}, you've already made good progress, but you have "
-                f"{pendentes} module(s) started and not yet finished. A quick checklist "
-                "will help you wrap them up!"),
+                f"{primeiro_nome}, você já avançou bastante. Falta terminar "
+                + ("1 módulo que você começou." if pendentes == 1
+                   else f"{pendentes} módulos que você começou."),
+                f"{primeiro_nome}, you've made good progress. You still have "
+                + ("1 module to finish." if pendentes == 1
+                   else f"{pendentes} modules to finish.")),
             "acoes": [
-                T("Abrir o OVA pendente e ir direto à última seção lida",
+                T("Abrir o módulo que falta e ir direto à última seção lida",
                   "Open the unfinished module and go straight to the last section you read"),
                 T("Concluir a atividade prática pendente",
                   "Complete the pending practical activity"),
@@ -149,8 +143,7 @@ def _apply_rules(profile, lang="pt"):
             ],
             "formato_preferido": preferencia,
             "justificativa": (
-                f"Regra 4 (checklist): {pendentes} atividade(s)/OVA(s) acessado(s) "
-                "sem conclusão."),
+                f"Regra 4 (checklist): módulos começados e não concluídos: {pendentes}."),
         }
 
     # Regra 5 — competência desenvolvida
@@ -161,17 +154,16 @@ def _apply_rules(profile, lang="pt"):
             "prioridade": "baixa",
             "titulo": T("Desafio avançado desbloqueado", "Advanced challenge unlocked"),
             "mensagem_aluno": T(
-                f"Parabéns, {primeiro_nome}! Você desenvolveu a competência "
-                f"\"{comp}\". Que tal um desafio avançado para ir além?",
-                f"Congratulations, {primeiro_nome}! You've mastered the learning outcome "
-                f"\"{comp}\". Ready for an advanced challenge to take it further?"),
+                f"Parabéns, {primeiro_nome}! Você já domina “{comp}”. Que tal um desafio?",
+                f"Congratulations, {primeiro_nome}! You've mastered “{comp}”. Ready for a "
+                "challenge?"),
             "acoes": [
                 T(f"Explorar material de aprofundamento sobre: {comp}",
                   f"Explore advanced material on: {comp}"),
                 T("Tentar o desafio avançado relacionado à competência",
                   "Try the advanced challenge for this learning outcome"),
                 T("Compartilhar o resultado com o professor",
-                  "Share the result with your teacher"),
+                  "Share the result with your instructor"),
             ],
             "formato_preferido": preferencia,
             "justificativa": (
@@ -187,14 +179,12 @@ def _apply_rules(profile, lang="pt"):
         "titulo": T("Próximos passos no seu formato favorito",
                     "Next steps in your favorite format"),
         "mensagem_aluno": T(
-            f"{primeiro_nome}, você está em dia! Notei que você se engaja mais com "
-            f"conteúdo em {formato}. Selecionei os próximos OVAs priorizando esse "
-            "formato.",
-            f"{primeiro_nome}, you're all caught up! I noticed you engage more with "
-            f"{formato} content, so I've selected the next modules prioritizing that "
-            "format."),
+            f"{primeiro_nome}, você está em dia! Você aprende mais com {formato}, então "
+            "comece os próximos módulos por aí.",
+            f"{primeiro_nome}, you're all caught up! You learn best with {formato}, so start "
+            "your next modules there."),
         "acoes": [
-            T(f"Continuar a trilha priorizando recursos em {formato}",
+            T(f"Seguir nos módulos começando por {formato}",
               f"Continue your path prioritizing {formato} resources"),
             T("Manter o ritmo de acesso para não perder a constância",
               "Keep a steady study pace to stay consistent"),

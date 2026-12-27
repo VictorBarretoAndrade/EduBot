@@ -249,11 +249,15 @@ def _apply_subject(rows, subject_id):
     ids = [r["student_id"] for r in rows]
     if not ids:
         return rows
-    consumo = dict(OVAProgress
-                   .select(OVAProgress.student_id, fn.AVG(OVAProgress.perc_scrolled))
-                   .join(OVAs, on=(OVAProgress.ova_id == OVAs.ova_id))
-                   .where(OVAProgress.student_id.in_(ids) & (OVAs.subject_id == subject_id))
-                   .group_by(OVAProgress.student_id).tuples())
+    # Média sobre TODOS os módulos da matéria: contar só os abertos dava 100% a quem
+    # leu um de dois.
+    da_materia = (OVAs.subject_id == subject_id) & visible_in_course(g.student.course_id_id)
+    modulos = OVAs.select().where(da_materia).count()
+    consumo = {sid: (lido or 0) / modulos for sid, lido in (OVAProgress
+               .select(OVAProgress.student_id, fn.SUM(OVAProgress.perc_scrolled))
+               .join(OVAs, on=(OVAProgress.ova_id == OVAs.ova_id))
+               .where(OVAProgress.student_id.in_(ids) & da_materia)
+               .group_by(OVAProgress.student_id).tuples())} if modulos else {}
     erros = {sid: (total, int(wrong or 0)) for sid, total, wrong in (Attempts
              .select(Attempts.student_id, fn.COUNT(Attempts.attempt_id),
                      fn.SUM(Case(None, [(Attempts.is_correct == False, 1)], 0)))

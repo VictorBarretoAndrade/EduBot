@@ -15,24 +15,13 @@ Regras:
 import { useCallback, useRef, useState } from "react";
 import { track } from "../services/events";
 
-export type CompanionKind = "idle" | "talking" | "celebrating";
-
-export interface CompanionAction {
-  label: string;
-  run: () => void;
-}
-
 export interface CompanionLine {
   text: string;
-  kind: CompanionKind;
-  action?: CompanionAction;
 }
 
 interface SayOpts {
   trigger: string;
   text: string;
-  kind?: CompanionKind;
-  action?: CompanionAction;
   /** true = fala espontânea (marco); respeita cooldown + teto. */
   spontaneous?: boolean;
 }
@@ -58,23 +47,15 @@ export function useCompanionScript(ovaId: number) {
         spontaneousCount.current += 1;
         firedTriggers.current.add(opts.trigger);
       }
-      setLine({ text: opts.text, kind: opts.kind ?? "talking", action: opts.action });
+      setLine({ text: opts.text });
       track("companion_spoke", "ova", ovaId, { trigger: opts.trigger });
     },
     [ovaId]
   );
 
-  const dismiss = useCallback(() => {
-    setLine(null);
-    track("companion_dismissed", "ova", ovaId);
-  }, [ovaId]);
-
-  // Fala que some sozinha (tempo esgotado): não conta como "dispensada" pelo aluno.
-  const expire = useCallback(() => setLine(null), []);
-
   const listened = useCallback(() => {
     track("companion_listened", "ova", ovaId);
   }, [ovaId]);
 
-  return { line, say, dismiss, expire, listened };
+  return { line, say, listened };
 }

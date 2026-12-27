@@ -312,9 +312,9 @@ def _is_en(lang):
 def _resumo_section(title, lang="pt"):
     if _is_en(lang):
         return {"id": RESUMO_ID, "heading": "Lesson summary",
-                "goal": f"Review the main points of the lesson «{title}».", "bloom": "lembrar"}
+                "goal": f"Review the main points of the lesson “{title}”.", "bloom": "lembrar"}
     return {"id": RESUMO_ID, "heading": "Resumo da aula",
-            "goal": f"Revisar os pontos principais da aula «{title}».", "bloom": "lembrar"}
+            "goal": f"Revisar os pontos principais da aula “{title}”.", "bloom": "lembrar"}
 
 
 def _mock_outline(plan, subject, lang="pt"):
@@ -341,7 +341,7 @@ def _mock_outline(plan, subject, lang="pt"):
     for i, topic in enumerate(topics):
         sections.append({
             "id": ova_schema.unique_slug(topic, taken), "heading": topic[:200],
-            "goal": f"Understand and apply «{topic}»." if en else f"Compreender e aplicar o assunto «{topic}».",
+            "goal": f"Understand and apply “{topic}”." if en else f"Compreender e aplicar “{topic}”.",
             "bloom": _BLOOM[i % 3],
             "competency_ref": comps[min(i * len(comps) // len(topics), len(comps) - 1)]["ref"],
         })
@@ -576,8 +576,8 @@ def _mock_plan_modules(source_text, max_modules, lang):
         topics = _block_topics(body, title) or [title]
         modules.append({
             "title": title,
-            "objective": (f"Understand and apply the content of «{title}»." if en
-                          else f"Compreender e aplicar o conteúdo de «{title}»."),
+            "objective": (f"Understand and apply the content of “{title}”." if en
+                          else f"Compreender e aplicar o conteúdo de “{title}”."),
             "topics": topics[:_MAX_MODULE_TOPICS], "capacities": [],
             "source_excerpt": body[:MODULE_EXCERPT_CHARS]})
     return modules
@@ -722,19 +722,19 @@ def _mock_section(outline, section):
     if section["id"] == RESUMO_ID:
         heads = [s["heading"] for s in outline["sections"] if s["id"] != RESUMO_ID]
         return [{"kind": "paragraph",
-                 "text": f"[Exemplo] Resumo da aula «{outline['title']}»: revisamos os pontos principais."},
+                 "text": f"[Exemplo] Resumo da aula “{outline['title']}”: revisamos os pontos principais."},
                 {"kind": "list", "items": [f"Revisar: {h}" for h in heads][:20] or ["Revisar a aula."]},
                 {"kind": "callout", "variant": "dica", "title": "Para fixar",
-                 "text": "Refaça os exercícios de cada assunto e confira suas respostas."}]
+                 "text": "Refaça os exercícios de cada parte e confira suas respostas."}]
     blocks = [
-        {"kind": "paragraph", "text": f"[Exemplo] {head}: este texto de exemplo apresenta o assunto «{head}» "
-                                      f"e o relaciona ao objetivo da aula «{outline['title']}»."},
+        {"kind": "paragraph", "text": f"[Exemplo] {head}: este texto de exemplo apresenta “{head}” "
+                                      f"e o relaciona ao objetivo da aula “{outline['title']}”."},
         {"kind": "list", "items": [f"Ideia central de {head}", f"Aplicação prática de {head}",
                                    f"Erro comum ao estudar {head}"]},
         {"kind": "callout", "variant": "exemplo", "title": "Exemplo",
-         "text": f"Exemplo de template sobre «{head}» em um contexto de oficina."},
+         "text": f"[Exemplo] Como “{head}” aparece no dia a dia de uma oficina."},
         {"kind": "callout", "variant": "atencao", "title": "Atenção",
-         "text": f"Cuidado: confira as unidades e as hipóteses ao aplicar «{head}»."},
+         "text": f"Cuidado: confira as unidades e as hipóteses ao aplicar “{head}”."},
     ]
     low = head.lower()
     if re.search(r"python|código|codigo|programa|algoritm|sql|script", low):
@@ -811,7 +811,7 @@ def generate_section(plan, outline, section_id, source_text, lang="pt"):
             heads = "; ".join(s["heading"] for s in outline["sections"])
         user = (
             f"{_plan_brief(plan)}\n\nOVA: {outline['title']}\nSeções do OVA: {heads}\n\n"
-            f"Escreva a seção «{section['heading']}» (nível de Bloom: {section.get('bloom', 'compreender')}). "
+            f"Escreva a seção “{section['heading']}” (nível de Bloom: {section.get('bloom', 'compreender')}). "
             f"Objetivo da seção: {section.get('goal', '')}\n"
             + ("Esta é a seção final: resuma os pontos principais da aula inteira, em tópicos curtos.\n"
                if section_id == RESUMO_ID else "")
@@ -909,12 +909,12 @@ def _raw_q_errors(data, min_n=3, max_n=5, mix=True):
 def _mock_questions(ref, topic):
     out = []
     for n, difficulty in enumerate((1, 2, 3), start=1):
-        statement = f"[Exemplo] Questão {n} sobre «{topic}» ({ref}): qual afirmação é correta?"
+        statement = f"[Exemplo] Questão {n} sobre “{topic}”: qual afirmação é correta?"
         q = _assemble(
             statement, f"Afirmação correta {n} sobre {topic}",
             [f"Afirmação incorreta {n}A sobre {topic}", f"Afirmação incorreta {n}B sobre {topic}",
              f"Afirmação incorreta {n}C sobre {topic}"], difficulty, ref)
-        q["rationale"] = f"A alternativa {q['answer']} está correta porque descreve corretamente «{topic}»."
+        q["rationale"] = f"A alternativa {q['answer']} está correta porque descreve corretamente “{topic}”."
         q["judge"] = {"agrees": True, "answer": q["answer"]}
         out.append(q)
     return out

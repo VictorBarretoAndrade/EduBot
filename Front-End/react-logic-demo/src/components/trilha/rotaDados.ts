@@ -7,13 +7,11 @@ Os minutos são ESTIMATIVA e a tela sempre diz "cerca de".
 */
 import { useSyncExternalStore } from "react";
 import { safeGet, safeSet } from "../../services/storage";
-import { clamp, trilhaAtual, type Etapa, type ModuloTrilha, type Trilha } from "./modelo";
+import { clamp, linkRevisao, trilhaAtual, type Etapa, type ModuloTrilha, type Trilha } from "./modelo";
 
 export type Tempo = 10 | 20 | 40;
 export const TEMPOS: readonly Tempo[] = [10, 20, 40];
 export type TipoParada = "revisar" | "ler" | "atividades" | "quiz";
-/** Código, não frase: a tela traduz (o estado sobrevive à troca de idioma). */
-export type Motivo = "revisao" | "continuar" | "seguinte" | "outra";
 
 export interface Parada {
   id: string;
@@ -23,14 +21,12 @@ export interface Parada {
   materia: string;
   titulo: string;
   min: number;
-  esforco: number;
-  motivo: Motivo;
   href: string;
   /** De onde partiu: ler = pontos lidos (0 a 100); atividades = fração feita (0 a 1). */
   inicio?: number;
 }
 
-const ESFORCO: Record<TipoParada, number> = { revisar: 0.15, ler: 0.45, atividades: 0.8, quiz: 1.6 };
+const TIPOS: readonly TipoParada[] = ["revisar", "ler", "atividades", "quiz"];
 const MAX_REVISOES: Record<Tempo, number> = { 10: 1, 20: 2, 40: 3 };
 const MIN_REVISAO = 4;
 const MIN_QUIZ = 8;
@@ -45,6 +41,13 @@ export const minutosDeLeitura = (m: ModuloTrilha): number => {
   const min = lido >= 10 && m.ova.read_time > 0 ? ((m.ova.read_time / lido) * falta) / 60 : (12 * falta) / 100;
   return clamp(Math.round(min), LEITURA_MIN, LEITURA_MAX);
 };
+
+/** Minutos (estimados) para terminar um passo; 0 = já feito. */
+const minutosDoPasso = (m: ModuloTrilha, e: Etapa): number =>
+  e.p >= 1 ? 0 : e.tipo === "leitura" ? minutosDeLeitura(m) : e.tipo === "quiz" ? MIN_QUIZ : MIN_ATIVIDADE * Math.max(1, (e.total ?? 1) - (e.feitas ?? 0));
+
+/** Como numa placa de trilha: quanto falta até a bandeira do módulo. */
+export const minutosAteABandeira = (m: ModuloTrilha): number => m.etapas.reduce((s, e) => s + minutosDoPasso(m, e), 0);
 
 interface Passo {
   t: Trilha;
@@ -61,7 +64,7 @@ const passos = (t: Trilha): Passo[] => {
   return [...todos.slice(i), ...todos.slice(0, i)].filter((x) => x.e.p < 1 && !x.e.travado);
 };
 
-const parada = ({ t, m, e }: Passo, motivo: Motivo, sobra: number): Parada | null => {
+const parada = ({ t, m, e }: Passo, sobra: number): Parada | null => {
   const tipo: TipoParada = e.tipo === "leitura" ? "ler" : e.tipo;
   let min = MIN_QUIZ;
   let inicio: number | undefined;
@@ -83,8 +86,6 @@ const parada = ({ t, m, e }: Passo, motivo: Motivo, sobra: number): Parada | nul
     materia: t.nome,
     titulo: m.ova.ova_name,
     min,
-    esforco: ESFORCO[tipo],
-    motivo,
     href: e.href,
     ...(inicio === undefined ? {} : { inicio })
   };
@@ -116,9 +117,7 @@ export const montaRota = (trilhas: Trilha[], tempo: Tempo, foco?: number): Parad
         materia: t.nome,
         titulo: nomes.join(", ") || m.ova.ova_name,
         min: MIN_REVISAO,
-        esforco: ESFORCO.revisar,
-        motivo: "revisao",
-        href: `#/modulo/${m.ova.ova_id}/quiz`
+        href: linkRevisao(m.ova.ova_id, m.revisoes.map((r) => r.competency_id))
       });
     }
   }
@@ -128,16 +127,16 @@ export const montaRota = (trilhas: Trilha[], tempo: Tempo, foco?: number): Parad
   const fila = ordem.map(passos).filter((p) => p.length > 0);
   const [principal, ...outras] = fila;
   if (principal) {
-    const a = parada(principal[0], "continuar", sobra);
+    const a = parada(principal[0], sobra);
     if (a) {
       poe(a);
-      const b = principal[1] && parada(principal[1], "seguinte", sobra);
+      const b = principal[1] && parada(principal[1], sobra);
       if (b) poe(b);
     }
   }
   // 4) próximo passo das outras matérias.
   for (const [primeiro] of outras) {
-    const p = parada(primeiro, "outra", sobra);
+    const p = parada(primeiro, sobra);
     if (p) poe(p);
   }
 
@@ -150,7 +149,7 @@ export const montaRota = (trilhas: Trilha[], tempo: Tempo, foco?: number): Parad
   });
 };
 
-const moduloDa = (p: Parada, trilhas: Trilha[]): { t: Trilha; m: ModuloTrilha } | undefined => {
+export const moduloDa = (p: Parada, trilhas: Trilha[]): { t: Trilha; m: ModuloTrilha } | undefined => {
   for (const t of trilhas) {
     const m = t.modulos.find((x) => x.ova.ova_id === p.ovaId);
     if (m) return { t, m };
@@ -201,10 +200,9 @@ const paradaValida = (v: unknown): v is Parada => {
   return (
     !!p &&
     typeof p.id === "string" &&
-    Object.prototype.hasOwnProperty.call(ESFORCO, p.tipo) &&
-    [p.ovaId, p.materiaId, p.min, p.esforco].every((n) => Number.isFinite(n)) &&
+    TIPOS.includes(p.tipo) &&
+    [p.ovaId, p.materiaId, p.min].every((n) => Number.isFinite(n)) &&
     p.min > 0 &&
-    p.esforco > 0 &&
     typeof p.titulo === "string" &&
     typeof p.materia === "string" &&
     typeof p.href === "string" &&

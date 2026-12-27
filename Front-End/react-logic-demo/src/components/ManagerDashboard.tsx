@@ -1,73 +1,202 @@
 /*
-Visão do programa (#/gestor) — painel estratégico do coordenador com dados
-agregados da turma (sem olhar aluno por aluno, papel de "Minha turma"):
-  - 5 KPIs do programa (alunos ativos, em risco, progresso médio, quiz e competências na meta);
-  - saúde por matéria em cards (aproveitamento, acertos/erros, domínio médio e competências na meta);
-  - competências da turma agrupadas por matéria (OutcomesOverview);
-  - engajamento, eficácia do agente Learnia e saúde das questões;
-  - vídeo (consumo real), onde a turma trava, lacunas de conteúdo e catálogo de rastreamento recolhido.
+"Visão do programa" (#/gestor), para a coordenação: como vão as matérias, o conteúdo e a
+Learnia, sem olhar aluno por aluno (isso é da página da turma). Os números gerais ficam
+sempre à vista; o resto se divide em três abas, uma pergunta em cada:
 
-A11y: cada bloco é uma região com heading em ordem; os números aparecem sempre
-em texto; nada depende só de cor.
+  Aprendizagem   como vai cada matéria e que competências estão abaixo da meta?
+  Conteúdo       o que precisa ser reescrito ou completado?
+  Engajamento    os alunos estão vindo, e as sugestões da Learnia funcionam?
 */
-import { AlertTriangle, CheckCircle2, ChevronDown, Gauge, Target, Users, XCircle } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { MasteryColumn, SubjectRollup, TutorOverview, getTutorMastery, getTutorOverview } from "../services/api";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ContentGap, HardSection, MasteryColumn, SubjectRollup, TutorOverview, getTutorMastery, getTutorOverview } from "../services/api";
+import { fetchOvaContentFromApi } from "../services/ovaContent";
 import { useLanguage, useT } from "../i18n";
 import { resourceTypeLabel } from "../services/labels";
-import { formatNumber } from "../services/format";
+import { formatNumber, plural } from "../services/format";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { EngagementPanel } from "./EngagementPanel";
 import { OutcomesOverview } from "./OutcomesOverview";
 import { AgentKpi } from "./AgentKpi";
 import { QuestionHealth } from "./QuestionHealth";
+import { Abas, ErroDeCarga, Numeros, useCorte } from "./professor/comum";
+import { MarcaMateria } from "./professor/Relevo";
+import { enumera, maiuscula } from "./professor/situacao";
+import { IconeEstado, META, estadoDoValor } from "./ui/Dominio";
+import { StatusIcon } from "./ui/Relevo";
 
 // Catálogo: chave vinda do backend (rastreamento) -> rótulo amigável.
 const CATALOGO: { key: string; pt: string; en: string }[] = [
-  { key: "interacoes", pt: "Interações (scroll, clique, vídeo)", en: "Interactions (scroll, click, video)" },
-  { key: "ova_progress", pt: "Progresso por módulo (tempo e % de leitura)", en: "Module progress (time and % read)" },
-  { key: "progresso_recursos", pt: "Consumo de recursos (vídeo/podcast/atividade)", en: "Resource progress (video/podcast/activity)" },
-  { key: "tentativas_quiz", pt: "Tentativas de quiz (certas e erradas)", en: "Quiz attempts (correct and incorrect)" },
-  { key: "eventos_aprendizado", pt: "Eventos de aprendizado (login, tutor, mídia)", en: "Learning events (sign-in, AI chat, media)" },
-  { key: "linhas_mastery", pt: "Domínio estimado por competência (BKT)", en: "Estimated mastery per learning outcome (BKT)" },
-  { key: "leitura_por_secao", pt: "Leitura por seção do módulo (onde o aluno travou)", en: "Reading by module section (where students get stuck)" },
-  { key: "consentimentos", pt: "Consentimentos LGPD", en: "GDPR/LGPD consents" }
+  { key: "interacoes", pt: "Interações com a página (rolagem, clique, vídeo)", en: "Page interactions (scroll, click, video)" },
+  { key: "ova_progress", pt: "Progresso por módulo (tempo e quanto foi lido)", en: "Module progress (time and how much was read)" },
+  { key: "progresso_recursos", pt: "Uso de vídeo, podcast e atividade", en: "Use of videos, podcasts, and activities" },
+  { key: "tentativas_quiz", pt: "Respostas de quiz, certas e erradas", en: "Quiz answers, correct and incorrect" },
+  { key: "eventos_aprendizado", pt: "Eventos de estudo (entrada, tutor, mídia)", en: "Study events (sign-in, tutor, media)" },
+  { key: "linhas_mastery", pt: "Domínio estimado por competência", en: "Estimated mastery per learning outcome" },
+  { key: "leitura_por_secao", pt: "Leitura por seção do módulo", en: "Reading by module section" },
+  { key: "consentimentos", pt: "Consentimentos de privacidade", en: "Privacy consents" }
 ];
 
-// O que ainda NÃO é rastreado (transparência com a coordenação).
-const NAO_RASTREADO: { pt: string; en: string }[] = [
-  { pt: "Submissão e correção de atividades práticas", en: "Hands-on activity submission and grading" }
-];
+type Aba = "aprendizagem" | "conteudo" | "engajamento";
 
-interface KpiProps {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  alerta?: boolean;
-}
-const Kpi = ({ icon, label, value, alerta }: KpiProps) => (
-  <div className="card p-5">
-    <div className="k k-muted flex items-center justify-between gap-2">
-      {label}
-      <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{icon}</span>
-    </div>
-    <div
-      className={`num mt-3 text-[34px] font-bold leading-none tracking-[-0.04em] [font-variant-numeric:tabular-nums] ${
-        alerta ? "text-trail-text" : "text-ink"
-      }`}
-    >
-      {value}
-    </div>
-  </div>
-);
+const acertoDe = (acertos: number, erros: number) => (acertos + erros > 0 ? Math.round((100 * acertos) / (acertos + erros)) : null);
+const minSeg = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+const naMeta = (c: MasteryColumn) => c.media != null && Math.round(c.media * 100) >= META;
+const competenciasDaMateria = (s: SubjectRollup, competencias: MasteryColumn[]) =>
+  competencias.filter((c) => c.n > 0 && (c.subject_id != null ? c.subject_id === s.subject_id : c.subject_nome?.trim().toLowerCase() === s.subject_nome.trim().toLowerCase()));
 
-function competenciasDaMateria(s: SubjectRollup, competencias: MasteryColumn[]): MasteryColumn[] {
-  return competencias.filter((c) => {
-    if (c.subject_id != null) return c.subject_id === s.subject_id;
-    if (c.subject_nome) return c.subject_nome.trim().toLowerCase() === s.subject_nome.trim().toLowerCase();
-    return false;
-  });
-}
+const PorMateria = ({ materias, competencias }: { materias: SubjectRollup[]; competencias: MasteryColumn[] }) => {
+  const t = useT();
+  const semDado = <span className="text-muted">{t("sem respostas", "no answers")}</span>;
+  const col = { acerto: t("Acerto no quiz", "Quiz accuracy"), dominio: t("Domínio médio", "Avg. mastery"), meta: t("Competências na meta", "Outcomes at goal") };
+  return (
+    <section aria-labelledby="materias">
+      <h2 id="materias" className="h-sec mb-4 text-ink">{t("Por matéria", "By course")}</h2>
+      {materias.length === 0 ? (
+        <p className="text-muted">{t("Ainda não há respostas de quiz.", "There are no quiz answers yet.")}</p>
+      ) : (
+        <table className="tab-lista prof-uma prof-meio">
+          <thead>
+            <tr>
+              <th scope="col">{t("Matéria", "Course")}</th>
+              {Object.values(col).map((c) => <th key={c} scope="col" className="dir">{c}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {materias.map((s) => {
+              const acerto = acertoDe(s.acertos, s.erros);
+              const dominio = s.dominio_medio != null ? Math.round(s.dominio_medio * 100) : null;
+              const comps = competenciasDaMateria(s, competencias);
+              return (
+                <tr key={s.subject_id}>
+                  <th scope="row">
+                    <span className="flex items-center gap-3">
+                      <MarcaMateria subjectId={s.subject_id} tamanho="selo" />
+                      {s.subject_nome}
+                    </span>
+                  </th>
+                  <td className="dir" data-col={col.acerto}>{acerto != null ? `${acerto}%` : semDado}</td>
+                  <td className="dir" data-col={col.dominio}>
+                    {dominio != null ? <span className="inline-flex items-center gap-2"><IconeEstado estado={estadoDoValor(dominio)} />{dominio}</span> : semDado}
+                  </td>
+                  <td className="dir" data-col={col.meta}>
+                    {comps.length > 0 ? t(`${comps.filter(naMeta).length} de ${comps.length}`, `${comps.filter(naMeta).length} of ${comps.length}`) : semDado}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+};
+
+/** Título da seção no conteúdo do módulo; o painel só devolve o identificador ("regra-da-cadeia"). */
+const useTitulosDeSecao = (secoes: HardSection[]) => {
+  const { lang } = useLanguage();
+  const [titulos, setTitulos] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let ativo = true;
+    const ovas = new Map(secoes.map((s) => [s.ova_id, s.ova_nome]));
+    Promise.all(
+      [...ovas].map(([id, nome]) =>
+        fetchOvaContentFromApi(id, nome, lang)
+          .then((c) => c.sections.flatMap((s) => (s.heading ? [[`${id}/${s.id}`, s.heading] as const] : [])))
+          .catch(() => [])
+      )
+    ).then((r) => ativo && setTitulos(Object.fromEntries(r.flat())));
+    return () => { ativo = false; };
+  }, [secoes, lang]);
+  return (s: HardSection) => titulos[`${s.ova_id}/${s.section_id}`] ?? maiuscula(s.section_id.replace(/[-_]+/g, " "));
+};
+
+const SecoesDificeis = ({ secoes }: { secoes: HardSection[] }) => {
+  const t = useT();
+  const { lang } = useLanguage();
+  const titulo = useTitulosDeSecao(secoes);
+  const [visiveis, mais] = useCorte(secoes, 5, (n) => t(`Mostrar as outras ${n}`, `Show the other ${n}`));
+  const col = { tempo: t("Tempo médio", "Avg. time"), vezes: t("Leituras por aluno", "Reads per student"), alunos: t("Alunos", "Students") };
+  return (
+    <section aria-labelledby="secoes">
+      <h2 id="secoes" className="h-sec text-ink">{t("Onde a leitura demora mais", "Where reading takes longest")}</h2>
+      <p className="mb-5 mt-1 text-muted">{t("Muito tempo e várias leituras da mesma seção costumam indicar um texto difícil.", "A long time and repeated reads of the same section usually point to a hard text.")}</p>
+      <table className="tab-lista prof-uma">
+        <thead>
+          <tr>
+            <th scope="col">{t("Seção", "Section")}</th>
+            {Object.values(col).map((c) => <th key={c} scope="col" className="dir">{c}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {visiveis.map((s) => (
+            <tr key={`${s.ova_id}-${s.section_id}`}>
+              <th scope="row">
+                {titulo(s)}
+                <span className="block text-sm font-normal text-muted">{s.ova_nome}</span>
+              </th>
+              <td className="dir" data-col={col.tempo}>{minSeg(s.segundos_medios)}</td>
+              <td className="dir" data-col={col.vezes}>{formatNumber(s.releituras_por_aluno, lang, 1)}</td>
+              <td className="dir" data-col={col.alunos}>{s.alunos}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {mais}
+    </section>
+  );
+};
+
+// A prática personalizada só funciona com 3 questões e 2 formatos por competência (Fase 4, §6.2).
+const MIN_QUESTOES = 3;
+const MIN_FORMATOS = 2;
+
+const Lacunas = ({ lacunas }: { lacunas: ContentGap[] }) => {
+  const t = useT();
+  const { lang } = useLanguage();
+  const [visiveis, mais] = useCorte(lacunas, 6, (n) => t(`Mostrar as outras ${n}`, `Show the other ${n}`));
+  const col = { questoes: t("Questões", "Questions"), formatos: t("Formatos de material", "Resource formats") };
+  const quanto = (falta: boolean, texto: string) => (
+    <span className="inline-flex items-center gap-2 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0">
+      {falta && <StatusIcon kind="low" />}
+      {texto}
+      {falta && <span className="sr-only">{t("(falta)", "(missing)")}</span>}
+    </span>
+  );
+  return (
+    <section aria-labelledby="lacunas">
+      <h2 id="lacunas" className="h-sec text-ink">{t("Falta material para a prática personalizada", "Personalized practice needs more material")}</h2>
+      <p className="mb-5 mt-1 text-muted">
+        {t(`Cada competência precisa de ${MIN_QUESTOES} questões e ${MIN_FORMATOS} formatos (texto, vídeo, podcast ou atividade).`,
+           `Each learning outcome needs ${MIN_QUESTOES} questions and ${MIN_FORMATOS} formats (reading, video, podcast, or activity).`)}
+      </p>
+      <table className="tab-lista prof-uma">
+        <thead>
+          <tr>
+            <th scope="col">{t("Competência", "Learning outcome")}</th>
+            <th scope="col" className="dir">{col.questoes}</th>
+            <th scope="col" className="dir">{col.formatos}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visiveis.map((c) => (
+            <tr key={c.competency_id}>
+              <th scope="row">
+                {c.nome}
+                <span className="block text-sm font-normal text-muted">{c.assunto}</span>
+              </th>
+              <td className="dir" data-col={col.questoes}>{quanto(c.questoes < MIN_QUESTOES, String(c.questoes))}</td>
+              <td className="dir" data-col={col.formatos}>
+                {quanto(c.formatos.length < MIN_FORMATOS, c.formatos.length ? t(`só ${enumera(c.formatos.map((f) => resourceTypeLabel(f, lang)), t)}`, `only ${enumera(c.formatos.map((f) => resourceTypeLabel(f, lang)), t)}`) : t("nenhum", "none"))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {mais}
+    </section>
+  );
+};
 
 export const ManagerDashboard = () => {
   const t = useT();
@@ -75,9 +204,12 @@ export const ManagerDashboard = () => {
   const [data, setData] = useState<TutorOverview | null>(null);
   const [competencias, setCompetencias] = useState<MasteryColumn[]>([]);
   const [error, setError] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const [aba, setAba] = useState<Aba>("aprendizagem");
 
   useEffect(() => {
     let ativo = true;
+    setError(false);
     Promise.all([
       getTutorOverview(),
       getTutorMastery()
@@ -95,319 +227,104 @@ export const ManagerDashboard = () => {
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [lang, tentativa]);
+
+  const respondidas = useMemo(() => competencias.filter((c) => c.n > 0), [competencias]);
 
   if (error) {
-    return (
-      <div className="rounded border border-trail/40 bg-trail/10 p-6 text-trail-text" role="alert">
-        {t("Não foi possível carregar a visão do programa.", "Couldn't load the program overview.")}
-      </div>
-    );
+    return <ErroDeCarga tentar={() => setTentativa((n) => n + 1)}>{t("Não foi possível carregar a visão do programa.", "Couldn't load the program overview.")}</ErroDeCarga>;
   }
   if (!data) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
-        <RelevoLoader size={44} />
-        <span className="sr-only" role="status">{t("Carregando", "Loading")}</span>
+        <RelevoLoader size={44} hint={t("Carregando", "Loading")} />
       </div>
     );
   }
 
-  const totalRespostasQuiz = data.quiz.acertos + data.quiz.erros;
-  const aproveitamento =
-    totalRespostasQuiz > 0 ? Math.round((100 * data.quiz.acertos) / totalRespostasQuiz) : null;
-
-  const compsComDado = competencias.filter((c) => c.n > 0);
-  const compsNaMeta = compsComDado.filter((c) => c.media != null && c.media >= 0.8);
+  const acerto = acertoDe(data.quiz.acertos, data.quiz.erros);
+  const { alunos_ativos: ativos, em_risco: emRisco } = data.turma;
+  const video = data.video && data.video.segundos_assistidos > 0 ? data.video : null;
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="k k-muted">{t("Coordenação", "Program coordination")}</p>
-          <h1 className="h-display mt-2 text-ink">{t("Visão do programa", "Program overview")}</h1>
-          <p className="mt-2 max-w-3xl text-muted">
-            {t(
-              "Como vão as matérias, as competências e a própria Learnia. Para ver aluno por aluno, use Minhas turmas.",
-              "How courses, learning outcomes, and Learnia itself are performing. To inspect individual students, use My classes."
-            )}
-          </p>
+    <div className="space-y-8">
+      <header className="space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <h1 className="h-display text-ink">{t("Visão do programa", "Program overview")}</h1>
+          <a href="#/tutor" className="btn btn-gh">{t("Ver as turmas", "View classes")}</a>
         </div>
-        <button
-          type="button"
-          className="btn btn-gh shrink-0"
-          onClick={() => {
-            window.location.hash = "#/tutor";
-          }}
-        >
-          {t("Ver alunos", "View students")}
-        </button>
-      </div>
+        <Numeros
+          itens={[
+            { valor: ativos, rotulo: ativos === 1 ? t("aluno ativo", "active student") : t("alunos ativos", "active students") },
+            emRisco > 0 && { valor: emRisco, rotulo: emRisco === 1 ? t("precisa de atenção", "needs attention") : t("precisam de atenção", "need attention") },
+            { valor: `${data.consumo.percentual_medio}%`, rotulo: t("lido dos módulos abertos", "read of opened modules") },
+            acerto != null && { valor: `${acerto}%`, rotulo: t("de acerto no quiz", "quiz accuracy") },
+            respondidas.length > 0 && { valor: t(`${respondidas.filter(naMeta).length} de ${respondidas.length}`, `${respondidas.filter(naMeta).length} of ${respondidas.length}`), rotulo: t("competências na meta", "outcomes at goal") }
+          ]}
+        />
+      </header>
 
-      {/* KPIs do programa (5) */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <Kpi
-          icon={<Users size={18} />}
-          label={t("Alunos ativos", "Active students")}
-          value={String(data.turma.alunos_ativos)}
-        />
-        <Kpi
-          icon={<AlertTriangle size={18} />}
-          label={t("Em risco", "At risk")}
-          value={String(data.turma.em_risco)}
-          alerta={data.turma.em_risco > 0}
-        />
-        <Kpi
-          icon={<Gauge size={18} />}
-          label={t("Progresso médio", "Average progress")}
-          value={`${data.consumo.percentual_medio}%`}
-        />
-        <Kpi
-          icon={<CheckCircle2 size={18} />}
-          label={t("Aproveitamento no quiz", "Quiz accuracy")}
-          value={aproveitamento !== null ? `${aproveitamento}%` : "—"}
-        />
-        <Kpi
-          icon={<Target size={18} />}
-          label={t("Competências na meta", "Outcomes on target")}
-          value={`${compsNaMeta.length}/${compsComDado.length}`}
-        />
-      </div>
-
-      {/* Saúde por matéria — cards agregados em grid 1/2/3 colunas */}
-      <div className="card p-6">
-        <h2 className="lab">{t("Saúde por matéria", "Course health")}</h2>
-        <p className="mt-1 text-sm text-muted">
-          {t(
-            "Aproveitamento nos quizzes, domínio médio estimado e competências que já atingiram a meta (≥ 80%).",
-            "Quiz accuracy, average estimated mastery, and learning outcomes on target (≥ 80%)."
-          )}
-        </p>
-        {data.por_assunto.length === 0 ? (
-          <p className="mt-4 rounded bg-bg p-4 text-sm text-muted">
-            {t("Ainda não há respostas registradas nesta turma.", "No answers recorded in this class yet.")}
-          </p>
-        ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {data.por_assunto.map((s) => {
-              const resp = s.acertos + s.erros;
-              const perc = resp > 0 ? Math.round((100 * s.acertos) / resp) : null;
-              const dominio = s.dominio_medio != null ? Math.round(s.dominio_medio * 100) : null;
-              const colsMateria = competenciasDaMateria(s, competencias);
-              const colsMateriaComDado = colsMateria.filter((c) => c.n > 0);
-              const colsMateriaNaMeta = colsMateriaComDado.filter((c) => c.media != null && c.media >= 0.8);
-
-              return (
-                <div
-                  key={s.subject_id}
-                  className="flex flex-col justify-between rounded border border-line bg-bg p-4"
-                >
-                  <div>
-                    <h3 className="text-base font-bold text-ink">{s.subject_nome}</h3>
-                    <div className="mt-3 flex items-baseline justify-between gap-2">
-                      <div>
-                        <span className="num text-2xl font-bold text-ink">
-                          {perc != null ? `${perc}%` : "—"}
-                        </span>
-                        <span className="ml-1.5 text-xs text-muted">
-                          {t("no quiz", "quiz accuracy")}
-                        </span>
-                      </div>
-                      <span className="text-xs text-muted num">
-                        <span className="text-mata font-medium">
-                          {s.acertos} {s.acertos === 1 ? t("acerto", "correct") : t("acertos", "correct")}
-                        </span>
-                        {" · "}
-                        <span className="text-trail-text font-medium">
-                          {s.erros} {s.erros === 1 ? t("erro", "incorrect") : t("erros", "incorrect")}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
-                    <div>
-                      <dt className="text-xs text-muted">{t("Domínio médio", "Avg. mastery")}</dt>
-                      <dd className="num mt-0.5 font-semibold text-ink">
-                        {dominio != null ? `${dominio}%` : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted">{t("Competências na meta", "Outcomes on target")}</dt>
-                      <dd className="num mt-0.5 font-semibold text-ink">
-                        {colsMateriaComDado.length > 0
-                          ? `${colsMateriaNaMeta.length}/${colsMateriaComDado.length}`
-                          : "—"}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              );
-            })}
-          </div>
+      <Abas
+        rotulo={t("Seções da visão do programa", "Program overview sections")}
+        aba={aba}
+        muda={setAba}
+        abas={[
+          { id: "aprendizagem", nome: t("Aprendizagem", "Learning") },
+          { id: "conteudo", nome: t("Conteúdo", "Content") },
+          { id: "engajamento", nome: t("Engajamento", "Engagement") }
+        ]}
+      >
+        {aba === "aprendizagem" && (
+          <>
+            <PorMateria materias={data.por_assunto} competencias={competencias} />
+            <OutcomesOverview competencias={competencias} />
+          </>
         )}
-      </div>
 
-      {/* Competências agregadas, engajamento, eficácia do agente e saúde das questões */}
-      <OutcomesOverview competencias={competencias} />
-      <EngagementPanel />
-      <AgentKpi />
-      <QuestionHealth />
+        {aba === "conteudo" && (
+          <>
+            {data.secoes_dificeis && data.secoes_dificeis.length > 0 && <SecoesDificeis secoes={data.secoes_dificeis} />}
+            <QuestionHealth />
+            {data.lacunas_conteudo && data.lacunas_conteudo.length > 0 && <Lacunas lacunas={data.lacunas_conteudo} />}
+            {video && (
+              <section aria-labelledby="videos">
+                <h2 id="videos" className="h-sec text-ink">{t("Vídeos", "Videos")}</h2>
+                <p className="mb-5 mt-1 text-muted">{t("Conta só o que foi assistido de verdade; pular para a frente não conta.", "Counts only what was actually watched; skipping ahead doesn't count.")}</p>
+                <Numeros
+                  itens={[
+                    { valor: `${video.cobertura_media}%`, rotulo: t("do vídeo assistido, em média", "of each video watched on average") },
+                    { valor: `${Math.round(video.segundos_assistidos / 60)} min`, rotulo: t("assistidos no total", "watched in total") },
+                    video.ponto_abandono_medio != null && { valor: minSeg(video.ponto_abandono_medio), rotulo: t("onde costumam parar", "where students usually stop") }
+                  ]}
+                />
+              </section>
+            )}
+          </>
+        )}
 
-      {/* Fase 1 — consumo REAL de vídeo */}
-      {data.video && data.video.segundos_assistidos > 0 && (
-        <div className="card p-6">
-          <h2 className="lab">{t("Vídeo — consumo real", "Video — actual watch time")}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {t(
-              "Cobertura é o trecho do vídeo efetivamente percorrido (pular à frente não conta).",
-              "Coverage is the portion of the video actually played through (skipping ahead doesn't count)."
-            )}
-          </p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            <div>
-              <div className="num text-2xl font-bold text-ink">{data.video.cobertura_media}%</div>
-              <div className="k k-muted">{t("cobertura média", "average coverage")}</div>
-            </div>
-            <div>
-              <div className="num text-2xl font-bold text-ink">
-                {Math.round(data.video.segundos_assistidos / 60)} min
-              </div>
-              <div className="k k-muted">{t("assistidos pela turma", "watched by the class")}</div>
-            </div>
-            {data.video.ponto_abandono_medio != null && (
-              <div>
-                <div className="num text-2xl font-bold text-ink">
-                  {Math.floor(data.video.ponto_abandono_medio / 60)}m
-                  {String(data.video.ponto_abandono_medio % 60).padStart(2, "0")}s
-                </div>
-                <div className="k k-muted">{t("ponto médio de abandono", "average drop-off point")}</div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Fase 2 — onde a turma trava */}
-      {data.secoes_dificeis && data.secoes_dificeis.length > 0 && (
-        <div className="card p-6">
-          <h2 className="lab">{t("Onde a turma trava", "Where the class gets stuck")}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {t(
-              "Seções com maior tempo de leitura e mais releituras — candidatas a revisão do conteúdo.",
-              "Sections with the longest reading time and most re-reads — candidates for content revision."
-            )}
-          </p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-bg text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-semibold">{t("Seção", "Section")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("Módulo", "Module")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("Alunos", "Students")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("Tempo médio", "Avg. time")}</th>
-                  <th className="px-3 py-2 font-semibold">{t("Releituras", "Re-reads")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.secoes_dificeis.map((s) => (
-                  <tr key={`${s.ova_id}-${s.section_id}`} className="border-t border-line">
-                    <td className="px-4 py-2 font-semibold text-ink">{s.section_id}</td>
-                    <td className="px-3 py-2 text-muted">{s.ova_nome}</td>
-                    <td className="num px-3 py-2">{s.alunos}</td>
-                    <td className="num px-3 py-2">
-                      {Math.floor(s.segundos_medios / 60)}m{String(s.segundos_medios % 60).padStart(2, "0")}s
-                    </td>
-                    <td className="num px-3 py-2">
-                      <span className={s.releituras_por_aluno > 1 ? "font-bold text-ink" : "text-ink"}>
-                        {s.releituras_por_aluno}×
-                      </span>
-                    </td>
-                  </tr>
+        {aba === "engajamento" && (
+          <>
+            <EngagementPanel />
+            <AgentKpi />
+            <details className="group border-y border-line">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 font-semibold text-ink hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+                {t("O que a plataforma registra", "What the platform records")}
+                <ChevronDown size={20} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <ul className="divide-y divide-line pb-2">
+                {CATALOGO.map((c) => (
+                  <li key={c.key} className="flex items-baseline justify-between gap-6 py-2.5">
+                    <span className="min-w-0 text-ink">{t(c.pt, c.en)}</span>
+                    <span className="shrink-0 text-muted">{plural(data.rastreamento[c.key] ?? 0, lang, ["registro", "registros"], ["record", "records"])}</span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Fase 4 (§6.2) — lacunas de conteúdo */}
-      {data.lacunas_conteudo && data.lacunas_conteudo.length > 0 && (
-        <div className="rounded border border-line-strong bg-surface-2 p-6">
-          <h2 className="flex items-center gap-2 text-xl font-bold text-ink">
-            <XCircle size={20} className="text-ink" aria-hidden="true" />
-            {t("Lacunas de conteúdo para o reforço", "Content gaps for personalized practice")}
-          </h2>
-          <p className="mt-1 text-sm text-ink">
-            {t(
-              "Estas competências não têm material suficiente para a Learnia montar um reforço eficaz: são necessárias ao menos 3 questões e 2 formatos de material.",
-              "These learning outcomes don't have enough material for Learnia to build effective practice paths: at least 3 questions and 2 resource formats are needed."
-            )}
-          </p>
-          <ul className="mt-4 space-y-2">
-            {data.lacunas_conteudo.map((c) => (
-              <li key={c.competency_id} className="rounded border border-line-strong bg-surface p-3 text-sm">
-                <span className="font-semibold text-ink">{c.nome}</span>
-                <span className="text-muted"> · {c.assunto}</span>
-                <div className="mt-1 text-muted">
-                  {c.questoes} {c.questoes === 1 ? t("questão", "question") : t("questões", "questions")}
-                  {" · "}
-                  {c.formatos.length > 0
-                    ? `${t("formatos", "formats")}: ${c.formatos.map((f) => resourceTypeLabel(f, lang)).join(", ")}`
-                    : t("nenhum material de reforço", "no practice material")}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Catálogo de rastreamento — fechado por padrão em <details> */}
-      <details className="card group p-6">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
-          <h2 className="lab">{t("O que a plataforma rastreia", "What the platform tracks")}</h2>
-          <ChevronDown
-            size={18}
-            className="shrink-0 text-muted transition-transform group-open:rotate-180"
-            aria-hidden="true"
-          />
-        </summary>
-
-        <div className="mt-3">
-          <p className="text-sm text-muted">
-            {t(
-              "Cada sinal com a contagem real de registros da turma. Tudo abaixo persiste no banco.",
-              "Each learning signal and its live record count for this class."
-            )}
-          </p>
-          <ul className="mt-4 divide-y divide-line">
-            {CATALOGO.map((c) => (
-              <li key={c.key} className="flex items-center justify-between gap-3 py-3">
-                <span className="flex items-center gap-2 text-sm text-ink">
-                  <CheckCircle2 size={16} className="text-mata" aria-hidden="true" />
-                  {t(c.pt, c.en)}
-                </span>
-                <span className="num shrink-0 text-sm">
-                  <strong className="text-ink">{formatNumber(data.rastreamento[c.key] ?? 0, lang)}</strong>{" "}
-                  <span className="text-muted">{t("registros", "records")}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <h3 className="k mt-6 text-muted">
-            {t("Ainda não rastreado", "Not tracked yet")}
-          </h3>
-          <ul className="mt-2 space-y-2">
-            {NAO_RASTREADO.map((c) => (
-              <li key={c.pt} className="flex items-center gap-2 text-sm text-muted">
-                <XCircle size={16} className="text-muted" aria-hidden="true" />
-                {t(c.pt, c.en)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
-    </section>
+              </ul>
+              {/* O que ainda NÃO é registrado (transparência com a coordenação). */}
+              <p className="border-t border-line py-3 text-sm text-muted">{t("Ainda não registra a entrega e a correção de atividades práticas.", "Hands-on activity submission and grading aren't recorded yet.")}</p>
+            </details>
+          </>
+        )}
+      </Abas>
+    </div>
   );
 };

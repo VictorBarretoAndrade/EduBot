@@ -1,7 +1,8 @@
 /* Frases da trilha usadas em mais de uma tela. */
 import type { Lang } from "../../i18n";
 import { plural } from "../../services/format";
-import type { Etapa, Trilha } from "./modelo";
+import type { Etapa, TipoEtapa, Trilha } from "./modelo";
+import { minutosAteABandeira } from "./rotaDados";
 
 type T = (pt: string, en: string) => string;
 
@@ -12,14 +13,29 @@ export const acaoDa = (e: Etapa, t: T): string => {
   return t("Fazer o quiz", "Take the quiz");
 };
 
-const faltaDa = (e: Etapa, t: T): string => {
-  if (e.tipo === "leitura") return e.p > 0 ? t("terminar a leitura", "finish the reading") : t("fazer a leitura", "do the reading");
-  if (e.tipo === "atividades") return t("fazer as atividades", "do the activities");
-  return t("fazer o quiz", "take the quiz");
-};
-
 const junta = (itens: string[], t: T) =>
   itens.length < 2 ? (itens[0] ?? "") : `${itens.slice(0, -1).join(", ")} ${t("e", "and")} ${itens[itens.length - 1]}`;
+
+/** Os três passos de um módulo têm sempre estes nomes. */
+export const nomeDaEtapa = (tipo: TipoEtapa, t: T): string =>
+  tipo === "leitura" ? t("Leitura", "Reading") : tipo === "atividades" ? t("Atividades", "Activities") : "Quiz";
+
+/** Situação de um passo, em poucas palavras. */
+export const situacaoDaEtapa = (e: Etapa, t: T): string => {
+  if (e.p >= 1) return e.tipo === "quiz" ? t("Feito", "Done") : e.tipo === "leitura" ? t("Feita", "Done") : t("Feitas", "Done");
+  if (e.tipo === "leitura") return e.p > 0 ? t(`${Math.round(e.p * 100)}% lido`, `${Math.round(e.p * 100)}% read`) : t("A fazer", "To do");
+  if (e.tipo === "atividades") return !e.feitas ? t("A fazer", "To do") : t(`${e.feitas} de ${e.total} feitas`, `${e.feitas} of ${e.total} done`);
+  if (!e.travado) return t("A fazer", "To do");
+  return e.minimo ? t(`Abre com ${e.minimo}% lido`, `Opens at ${e.minimo}% read`) : t("Abre com a leitura", "Opens after reading");
+};
+
+/** Quiz travado pela leitura mínima: o passo de agora é a leitura. */
+export const passoDeAgora = (trilha: Trilha): { mod: number; etapa: Etapa } | null => {
+  if (!trilha.proxima) return null;
+  const { mod, etapa } = trilha.proxima;
+  const etapas = trilha.modulos[mod].etapas;
+  return { mod, etapa: etapas[etapa].travado ? etapas[0] : etapas[etapa] };
+};
 
 /** "Falta terminar a leitura e fazer o quiz para chegar à próxima bandeira." */
 export const oQueFalta = (trilha: Trilha, t: T): string => {
@@ -42,21 +58,21 @@ export const oQueFalta = (trilha: Trilha, t: T): string => {
   );
 };
 
-/** Situação em uma linha, embaixo do quadro da matéria. */
+/** Situação em uma linha, embaixo do quadro da matéria: onde está e quanto falta. */
 export const situacao = (trilha: Trilha, lang: Lang, t: T): string => {
-  const total = plural(trilha.modulos.length, lang, ["módulo", "módulos"], ["module", "modules"]);
+  const total = trilha.modulos.length;
   const partes: string[] = [];
-  if (!trilha.comecou) partes.push(t(`Ainda não começou, ${total}`, `Not started yet, ${total}`));
-  else if (!trilha.proxima) partes.push(t("Topo alcançado", "Top reached"));
+  if (!trilha.proxima) partes.push(t("Topo alcançado", "Top reached"));
   else {
-    const { mod, etapa } = trilha.proxima;
-    const e = trilha.modulos[mod].etapas[etapa];
-    const onde = t(`Módulo ${mod + 1} de ${trilha.modulos.length}`, `Module ${mod + 1} of ${trilha.modulos.length}`);
+    const { mod } = trilha.proxima;
+    const min = minutosAteABandeira(trilha.modulos[mod]);
+    const destino = mod === total - 1 ? t("o topo", "the top") : t("a próxima bandeira", "the next flag");
     partes.push(
-      e.tipo === "leitura" && e.p > 0
-        ? t(`${onde}, ${Math.round(e.p * 100)}% lido`, `${onde}, ${Math.round(e.p * 100)}% read`)
-        : t(`${onde}, falta ${faltaDa(e, t)}`, `${onde}, next: ${faltaDa(e, t)}`)
+      trilha.comecou
+        ? t(`Módulo ${mod + 1} de ${total}`, `Module ${mod + 1} of ${total}`)
+        : t(`Ainda não começou, ${plural(total, lang, ["módulo", "módulos"], ["module", "modules"])}`, `Not started, ${plural(total, lang, ["módulo", "módulos"], ["module", "modules"])}`)
     );
+    partes.push(t(`Cerca de ${min} min até ${destino}`, `About ${min} min to ${destino}`));
   }
   if (trilha.revisoes) partes.push(plural(trilha.revisoes, lang, ["revisão para hoje", "revisões para hoje"], ["review due today", "reviews due today"]));
   return partes.join(". ");

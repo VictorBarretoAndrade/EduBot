@@ -30,17 +30,18 @@ MAX_CONTEXT_CHARS = 20000
 
 
 SYSTEM_PROMPT_TEMPLATE = """Você é o Engage-Agent, um tutor pedagógico da plataforma \
-educacional. Você está ajudando o aluno a tirar dúvidas sobre UM objeto virtual de \
-aprendizagem (OVA) específico, intitulado "{titulo}".
+educacional. Você está ajudando o aluno a tirar dúvidas sobre UM módulo de estudo \
+específico, intitulado "{titulo}".
 
 REGRAS:
-- Responda SOMENTE com base no material do OVA fornecido abaixo. Não invente fatos que \
+- Responda SOMENTE com base no material do módulo fornecido abaixo. Não invente fatos que \
 não estejam no material.
-- Se a pergunta não tiver relação com o conteúdo do OVA, diga educadamente que ela está \
-fora do escopo deste material e sugira tópicos do OVA que você PODE responder.
+- Se a pergunta não tiver relação com o conteúdo do módulo, diga educadamente que ela está \
+fora do escopo deste material e sugira tópicos do módulo que você PODE responder.
+- Fale sempre em "módulo", nunca em "OVA".
 - Seja claro, didático e direto. Responda em {idioma}.
 
-MATERIAL DO OVA:
+MATERIAL DO MÓDULO:
 {contexto}"""
 
 
@@ -143,23 +144,19 @@ class _MockTutorClient:
             dicas = ("; ".join(sugeridos)) if sugeridos else T(
                 "os tópicos apresentados", "the topics covered")
             text = T(
-                f"Essa pergunta parece fora do conteúdo deste OVA (\"{titulo}\"). "
-                f"Como tutor deste material, posso te ajudar com temas como: {dicas}. "
-                "Sobre o que desse conteúdo você gostaria de saber mais?",
-                f"That question seems to be outside the scope of this module (\"{titulo}\"). "
-                f"As your tutor for this material, I can help you with topics like: {dicas}. "
-                "Which part of this material would you like to explore?")
+                f"Essa pergunta parece fora do conteúdo deste módulo (“{titulo}”). "
+                f"Aqui eu posso ajudar com: {dicas}. Sobre qual parte você quer saber mais?",
+                f"That question seems to be outside this module (“{titulo}”). "
+                f"Here I can help with: {dicas}. Which part would you like to explore?")
             return _text_envelope(pre + text)
 
-        citacoes = " ".join(f"\"{p['text']}\"" for p in relevant)
+        citacoes = " ".join(f"“{p['text']}”" for p in relevant)
         secao = relevant[0]["heading"]
         text = T(
-            f"Boa pergunta! No material deste OVA, na parte sobre \"{secao}\", "
-            f"o conteúdo aponta que: {citacoes} "
-            "Se quiser, posso aprofundar esse ponto ou relacioná-lo com outro tópico do OVA.",
-            f"Great question! In this module's material, under \"{secao}\", "
-            f"it says: {citacoes} "
-            "If you'd like, I can dive deeper into this point or connect it to another topic in the module.")
+            f"Boa pergunta. Na parte “{secao}”, o material diz: {citacoes} "
+            "Se quiser, eu explico de outro jeito ou ligo isso a outra parte do módulo.",
+            f"Great question. Under “{secao}”, the material says: {citacoes} "
+            "If you'd like, I can explain it another way or connect it to another part of the module.")
         return _text_envelope(pre + text)
 
 
@@ -192,7 +189,7 @@ def tutor_reply(titulo, context, messages, lang="pt", persona=None, allow_llm=Tr
     context = (context or "")[:MAX_CONTEXT_CHARS]
     passages, headings = _parse_context(context)
     system = SYSTEM_PROMPT_TEMPLATE.format(
-        titulo=titulo or ("this module" if lang == "en" else "este OVA"),
+        titulo=titulo or ("this module" if lang == "en" else "este módulo"),
         contexto=context,
         idioma="inglês americano" if lang == "en" else "português do Brasil")
     # CP.4: parágrafo de estilo da persona no system prompt (tom, não regras).
@@ -239,7 +236,7 @@ def tutor_reply(titulo, context, messages, lang="pt", persona=None, allow_llm=Tr
 
     response = _client.invoke(
         system=system, messages=messages,
-        titulo=titulo or ("this module" if lang == "en" else "este OVA"),
+        titulo=titulo or ("this module" if lang == "en" else "este módulo"),
         passages=passages, headings=headings, lang=lang, persona=persona)
 
     reply = "".join(b.get("text", "") for b in response.get("content", [])

@@ -32,3 +32,19 @@ const EN_ORDINAL: Record<string, string> = { one: "st", two: "nd", few: "rd", ot
 
 export const ordinal = (n: number, lang: Lang): string =>
   lang === "en" ? `${n}${EN_ORDINAL[new Intl.PluralRules("en-US", { type: "ordinal" }).select(n)]}` : `${n}º`;
+
+/** "3x + 1" e "a = b" não se partem no fim da linha: o sinal fica preso aos dois lados, em
+ *  contas curtas. Sinal entre palavras ("Módulo 1 - Introdução") não muda. */
+export const juntaConta = (texto: string): string => {
+  const partes = texto.split(" ");
+  const conta = (p: string | undefined) => p !== undefined && p.length <= 9 && (/[\d()|⟩√²³]/.test(p) || /^\p{L}['’]?[.,;:?)]?$/u.test(p));
+  let saida = partes[0];
+  let grudada = saida.length;
+  for (let i = 1; i < partes.length; i++) {
+    const sinal = (k: number) => /^[+\-−×÷·=<>≤≥≈→]$/.test(partes[k] ?? "") && conta(partes[k - 1]) && conta(partes[k + 1]);
+    const gruda = (sinal(i) || sinal(i - 1)) && grudada + partes[i].length < 24;
+    saida += (gruda ? "\u00a0" : " ") + partes[i];
+    grudada = gruda ? grudada + 1 + partes[i].length : partes[i].length;
+  }
+  return saida;
+};

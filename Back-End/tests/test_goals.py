@@ -32,6 +32,16 @@ def test_suggest_creates_two_goals_idempotent(seeded_db):
     assert "concluir_modulos" in kinds     # sem revisão ativa -> a 2ª é concluir
 
 
+def test_suggest_sobrevive_a_dois_pedidos_ao_mesmo_tempo(seeded_db, monkeypatch):
+    """No 1º acesso da semana a tela pede as metas duas vezes: o outro pedido cria as mesmas
+    metas depois da consulta deste e antes do insert."""
+    ws = _week()
+    GO.suggest_weekly_goals(1, ws)
+    monkeypatch.setattr("peewee.SelectBase.exists", lambda self, database=None: False)
+    metas = GO.suggest_weekly_goals(1, ws)
+    assert sorted(m.kind for m in metas) == ["concluir_modulos", "dias_de_estudo"]
+
+
 def test_second_goal_is_reviews_when_active(seeded_db):
     ws = _week()
     ReviewSchedule.create(student_id=1, competency_id=1, due_date=datetime.date(2026, 7, 8),

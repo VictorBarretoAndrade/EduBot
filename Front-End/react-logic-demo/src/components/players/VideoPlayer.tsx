@@ -107,7 +107,6 @@ export const VideoPlayer = ({
 }: VideoPlayerProps) => {
   const slotRef = useRef<HTMLDivElement>(null);
   const [coverage, setCoverage] = useState(initialCoveragePerc);
-  const [watched, setWatched] = useState(0);
   const t = useT();
 
   // Estado da medição vive em refs: o ticker não deve re-renderizar o player.
@@ -178,7 +177,6 @@ export const VideoPlayer = ({
     const ticker = window.setInterval(() => {
       if (!playingRef.current || document.visibilityState === "hidden") return;
       unsyncedSecondsRef.current += 1;
-      setWatched((value) => value + 1);
       markPlayedRange();
       if (unsyncedSecondsRef.current >= SYNC_EVERY_SECONDS) sync();
     }, 1000);
@@ -312,24 +310,18 @@ export const VideoPlayer = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, ytId, resourceId]);
 
-  const minutes = Math.floor(watched / 60);
-  const seconds = watched % 60;
-
   return (
-    <div className="card p-5">
-      <h3 className="font-bold text-ink">{title}</h3>
-      <div ref={slotRef} className="mt-3 aspect-video overflow-hidden rounded bg-ink [&>iframe]:h-full [&>iframe]:w-full" />
-      <div className="mt-3 h-2 rounded-[1px] bg-surface-2">
-        <div className="h-2 rounded-[1px] bg-ink transition-all" style={{ width: `${coverage}%` }} />
+    <div>
+      <h3 className="mb-3 font-semibold text-ink">{title}</h3>
+      <div ref={slotRef} className="aspect-video overflow-hidden rounded bg-ink [&>iframe]:h-full [&>iframe]:w-full" />
+      {/* O rótulo diz o que a barra REALMENTE mede: trecho do vídeo percorrido (não a
+          posição alcançada). */}
+      <div className="mt-3 h-1.5 overflow-hidden rounded-sm bg-surface-2" aria-hidden="true">
+        <div className="h-full origin-left bg-ink transition-transform duration-medio" style={{ transform: `scaleX(${coverage / 100})` }} />
       </div>
-      {/* O rótulo diz o que a barra REALMENTE mede: trecho do vídeo percorrido
-          (não a posição alcançada). O tempo assistido aparece ao lado. */}
-      <div className="mt-1 text-sm text-muted">
-        {coverage}% {t("do vídeo assistido", "of the video watched")}
-        {watched > 0 && (
-          <> · {minutes}m{String(seconds).padStart(2, "0")}s {t("nesta sessão", "this session")}</>
-        )}
-      </div>
+      <p className="mt-1.5 text-sm text-muted">
+        {coverage > 0 ? t(`${coverage}% do vídeo assistido`, `${coverage}% of the video watched`) : t("Você ainda não assistiu", "You haven't watched it yet")}
+      </p>
     </div>
   );
 };

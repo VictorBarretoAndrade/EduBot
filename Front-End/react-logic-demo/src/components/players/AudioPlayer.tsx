@@ -6,7 +6,6 @@ Rastreia o tempo REAL de escuta (segundos com o áudio tocando, acumulados
 mesmo com pause/seek) e a conclusão. Reporta a cada 10s de escuta, no pause
 e no fim.
 */
-import { Headphones } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { MediaProgress } from "./VideoPlayer";
@@ -105,21 +104,16 @@ export const AudioPlayer = ({ url, title, durationSeconds, initialSeconds, resou
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, durationSeconds, resourceId]);
 
-  const minutes = Math.floor(listened / 60);
-  const seconds = Math.round(listened % 60);
   const total = durationSeconds ?? 0;
   const perc = total ? Math.min(100, Math.round((100 * listened) / total)) : 0;
 
   return (
-    <div className="card p-5">
-      <h3 className="flex items-center gap-2 font-bold text-ink">
-        <Headphones size={20} className="text-ink" />
-        {title}
-      </h3>
-      <audio ref={audioRef} controls preload="metadata" src={url ?? undefined} className="mt-3 w-full" />
-      <div className="mt-2 text-sm text-muted">
-        {t("Tempo de escuta", "Listening time")}: {minutes}m{String(seconds).padStart(2, "0")}s{total ? ` (${perc}%)` : ""}
-      </div>
+    <div>
+      <h3 className="mb-3 font-semibold text-ink">{title}</h3>
+      <audio ref={audioRef} controls preload="metadata" src={url ?? undefined} className="w-full" />
+      <p className="mt-1.5 text-sm text-muted">
+        {perc > 0 ? t(`${perc}% ouvido`, `${perc}% listened`) : t("Você ainda não ouviu", "You haven't listened yet")}
+      </p>
     </div>
   );
 };

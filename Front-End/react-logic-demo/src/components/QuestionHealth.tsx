@@ -1,81 +1,79 @@
 /*
-Saúde das questões — questões do banco com comportamento estranho: fáceis ou
-difíceis demais e distratores que ninguém escolhe. Dica para o professor revisar
-a questão; nunca mostra o gabarito. Texto + ícone, nunca só cor.
+Questões que merecem revisão: fáceis ou difíceis demais e alternativas que ninguém escolhe
+(só com 5 respostas ou mais). Dica para quem escreve a questão; nunca mostra o gabarito.
 */
-import { AlertTriangle, ArrowDown, ArrowUp, CircleOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { QuestionHealthItem, getQuestionHealth } from "../services/api";
-import { useT } from "../i18n";
+import { useLanguage, useT } from "../i18n";
 import { RelevoLoader } from "./brand/RelevoLoader";
+import { ErroDeCarga, useCorte } from "./professor/comum";
+import { enumera } from "./professor/situacao";
 
 export const QuestionHealth = () => {
   const t = useT();
+  const { lang } = useLanguage();
   const [items, setItems] = useState<QuestionHealthItem[] | null>(null);
   const [error, setError] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const [visiveis, mais] = useCorte(items ?? [], 8, (n) => t(`Mostrar as outras ${n}`, `Show the other ${n}`));
 
   useEffect(() => {
+    let ativo = true;
+    setError(false);
     getQuestionHealth()
-      .then((r) => setItems(r.questoes ?? []))
-      .catch(() => setError(true));
-  }, []);
+      .then((r) => ativo && setItems(r.questoes ?? []))
+      .catch(() => ativo && setError(true));
+    return () => { ativo = false; };
+  }, [lang, tentativa]);
 
-  const label = (a: string) => {
-    if (a === "facil_demais") return { icon: <ArrowUp size={12} aria-hidden="true" />, text: t("Fácil demais", "Too easy") };
-    if (a === "dificil_demais") return { icon: <ArrowDown size={12} aria-hidden="true" />, text: t("Difícil demais", "Too hard") };
-    return { icon: <CircleOff size={12} aria-hidden="true" />, text: t("Alternativa que ninguém escolhe", "Distractor nobody picks") };
+  const problema = (a: string, q: QuestionHealthItem) => {
+    if (a === "facil_demais") return t("Fácil demais", "Too easy");
+    if (a === "dificil_demais") return t("Difícil demais", "Too hard");
+    const letras = q.alternativas_nunca_escolhidas.map((l) => l.toUpperCase());
+    return letras.length > 1
+      ? t(`Ninguém escolhe as alternativas ${enumera(letras, t)}`, `Nobody picks options ${enumera(letras, t)}`)
+      : t(`Ninguém escolhe a alternativa ${letras[0] ?? ""}`, `Nobody picks option ${letras[0] ?? ""}`);
   };
+  const col = { acerto: t("Acerto", "Correct"), respostas: t("Respostas", "Answers") };
 
   return (
-    <div className="card p-6">
-      <h2 className="lab">
-        <span>{t("Saúde das questões", "Question health")}</span>
-      </h2>
-      <p className="mt-1 text-sm text-muted">
-        {t("Questões com pelo menos 5 respostas que merecem uma revisão.",
-           "Questions with at least 5 answers that deserve a review.")}
-      </p>
-
+    <section aria-labelledby="questoes">
+      <h2 id="questoes" className="h-sec text-ink">{t("Questões para revisar", "Questions to review")}</h2>
       {error ? (
-        <p role="alert" className="mt-4 flex items-center gap-2 text-sm text-trail-text">
-          <AlertTriangle size={16} aria-hidden="true" />
-          {t("Não foi possível carregar a saúde das questões.", "Couldn't load question health.")}
-        </p>
+        <div className="mt-2"><ErroDeCarga tentar={() => setTentativa((n) => n + 1)}>{t("Não foi possível carregar as questões.", "Couldn't load the questions.")}</ErroDeCarga></div>
       ) : items === null ? (
-        <div className="flex justify-center py-6"><RelevoLoader size={32} /></div>
+        <div className="flex justify-center py-8"><RelevoLoader size={40} hint={t("Carregando", "Loading")} /></div>
       ) : items.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">
-          {t("Nenhuma questão com comportamento estranho por enquanto.",
-             "No questions behaving oddly for now.")}
-        </p>
+        <p className="mt-1 text-muted">{t("Nenhuma questão com 5 respostas ou mais parece fácil ou difícil demais.", "No question with 5 or more answers looks too easy or too hard.")}</p>
       ) : (
-        <ul className="mt-4 space-y-3">
-          {items.map((q) => (
-            <li key={q.question_id} className="rounded border border-line p-4">
-              <p className="font-semibold text-ink">{q.enunciado}</p>
-              <p className="mt-1 text-xs text-muted">{q.ova_nome}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                {q.anomalias.map((a) => {
-                  const l = label(a);
-                  return (
-                    <span key={a} className="tag inline-flex items-center gap-1">
-                      {l.icon}
-                      {l.text}
-                    </span>
-                  );
-                })}
-                <span>{t("respostas", "answers")}: {q.respostas}</span>
-                <span>{t("acerto", "correct")}: {Math.round(q.taxa_acerto * 100)}%</span>
-                {q.alternativas_nunca_escolhidas.length > 0 && (
-                  <span>
-                    {t("nunca escolhidas", "never picked")}: {q.alternativas_nunca_escolhidas.map((l) => l.toUpperCase()).join(", ")}
-                  </span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="mb-5 mt-1 text-muted">{t("Quase todos acertam, quase ninguém acerta ou uma alternativa nunca é escolhida.", "Almost everyone gets it right, almost no one does, or an option is never picked.")}</p>
+          <table className="tab-lista prof-questoes">
+            <thead>
+              <tr>
+                <th scope="col">{t("Questão", "Question")}</th>
+                <th scope="col">{t("O que chama atenção", "What stands out")}</th>
+                <th scope="col" className="dir">{col.acerto}</th>
+                <th scope="col" className="dir">{col.respostas}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiveis.map((q) => (
+                <tr key={q.question_id}>
+                  <th scope="row">
+                    {q.enunciado}
+                    <span className="block text-sm font-normal text-muted">{q.ova_nome}</span>
+                  </th>
+                  <td className="largo">{q.anomalias.map((a) => <span key={a} className="block">{problema(a, q)}</span>)}</td>
+                  <td className="dir" data-col={col.acerto}>{Math.round(q.taxa_acerto * 100)}%</td>
+                  <td className="dir" data-col={col.respostas}>{q.respostas}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {mais}
+        </>
       )}
-    </div>
+    </section>
   );
 };

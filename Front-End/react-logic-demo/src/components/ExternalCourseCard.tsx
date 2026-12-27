@@ -5,7 +5,7 @@ O aluno abre o curso no site da Cisco, conclui e envia o certificado em PDF. O
 Engage-Agent avalia o arquivo (hoje de forma simulada, ver services/certificates
 no backend) e, se for o certificado certo, o recurso conta como concluído.
 */
-import { Award, CheckCircle2, ExternalLink, FileUp, LoaderCircle, XCircle } from "lucide-react";
+import { Check, ExternalLink, FileUp, LoaderCircle, TriangleAlert } from "lucide-react";
 import { ChangeEvent, useRef, useState } from "react";
 import { ApiError, CertificateState, ExternalCourse, uploadCertificate } from "../services/api";
 import { useLanguage, useT } from "../i18n";
@@ -52,43 +52,38 @@ export const ExternalCourseCard = ({ course, onApproved }: ExternalCourseCardPro
     }
   };
 
+  const recusado = Boolean(error) || cert.status === "recusado";
   return (
-    <div className={`rounded border bg-surface p-5 ${approved ? "border-mata/50" : "border-line"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <Award className="mt-0.5 shrink-0 text-ink" size={24} aria-hidden="true" />
-          <div className="min-w-0">
-            <div className="font-bold text-ink">{course.titulo}</div>
-            <div className="text-sm text-muted">
-              {t("Curso gratuito da Cisco Networking Academy, com certificado.",
-                 "Free Cisco Networking Academy course with a certificate.")}
-            </div>
+    <div className="card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <div className="text-lg font-semibold text-ink">{course.titulo}</div>
+          <div className="mt-0.5 text-sm text-muted">
+            {t("Curso gratuito da Cisco Networking Academy, com certificado.",
+               "Free Cisco Networking Academy course with a certificate.")}
           </div>
         </div>
         {approved && (
-          <span className="flex items-center gap-1.5 rounded bg-mata/10 px-3 py-1.5 text-sm font-semibold text-mata">
-            <CheckCircle2 size={16} aria-hidden="true" /> {t("Certificado aprovado", "Certificate approved")}
+          <span className="tag tag-ok">
+            <Check strokeWidth={2.4} aria-hidden="true" /> {t("Certificado aprovado", "Certificate approved")}
           </span>
         )}
       </div>
 
       {!approved && (
-        <ol className="mt-4 space-y-1 text-sm text-ink">
-          <li>1. {t("Faça o curso no site da Cisco (é gratuito).", "Take the course on Cisco's website (it's free).")}</li>
-          <li>2. {t("Ao terminar, baixe o certificado em PDF.", "When you finish, download your certificate as a PDF.")}</li>
-          <li>3. {t("Envie o PDF aqui — a Learnia confere o certificado.", "Upload the PDF here — Learnia will check it.")}</li>
+        <ol className="mt-4 list-decimal space-y-1 pl-5 text-ink">
+          <li>{t("Faça o curso no site da Cisco.", "Take the course on Cisco's website.")}</li>
+          <li>{t("Ao terminar, baixe o certificado em PDF.", "When you finish, download your certificate as a PDF.")}</li>
+          <li>{t("Envie o PDF aqui. A Learnia confere o certificado.", "Upload the PDF here. Learnia will check it.")}</li>
         </ol>
       )}
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {course.url && (
-          <a
-            href={course.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex h-10 items-center gap-2 rounded border border-ink px-4 text-sm font-semibold text-ink transition hover:bg-surface-2"
-          >
-            <ExternalLink size={16} aria-hidden="true" /> {t("Abrir curso na Cisco", "Open course on Cisco")}
+          <a href={course.url} target="_blank" rel="noopener noreferrer" className="btn btn-gh">
+            {t("Abrir o curso na Cisco", "Open the course on Cisco")}
+            <ExternalLink size={16} aria-hidden="true" />
+            <span className="sr-only">{t("(abre em outra aba)", "(opens in a new tab)")}</span>
           </a>
         )}
         {!approved && (
@@ -97,42 +92,33 @@ export const ExternalCourseCard = ({ course, onApproved }: ExternalCourseCardPro
               ref={inputRef}
               type="file"
               accept="application/pdf,.pdf"
-              className="sr-only"
+              className="hidden"
               onChange={send}
               aria-label={t(`Enviar certificado de ${course.titulo}`, `Upload certificate for ${course.titulo}`)}
             />
-            <button
-              onClick={() => inputRef.current?.click()}
-              disabled={sending}
-              className="btn btn-pri btn-sm h-10 px-4"
-            >
-              {sending ? <LoaderCircle className="animate-spin" size={16} aria-hidden="true" /> : <FileUp size={16} aria-hidden="true" />}
-              {sending ? t("Conferindo certificado…", "Checking certificate…") : t("Enviar certificado (PDF)", "Upload certificate (PDF)")}
+            <button type="button" onClick={() => inputRef.current?.click()} disabled={sending} aria-busy={sending} className="btn btn-pri">
+              {sending ? <LoaderCircle className="animate-spin" size={18} aria-hidden="true" /> : <FileUp size={18} aria-hidden="true" />}
+              {sending ? t("Conferindo…", "Checking…") : t("Enviar certificado", "Upload certificate")}
             </button>
           </>
         )}
       </div>
 
       {(cert.feedback || error) && (
-        <p
-          role="status"
-          className={`mt-3 flex items-start gap-2 rounded p-3 text-sm ${
-            error || cert.status === "recusado" ? "bg-trail/10 text-trail-text" : "bg-mata/10 text-mata"
-          }`}
-        >
-          {error || cert.status === "recusado"
-            ? <XCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            : <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />}
+        <div role="status" className="mt-4 flex items-start gap-2 text-sm text-ink">
+          {recusado
+            ? <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            : <Check size={16} strokeWidth={2.4} className="mt-0.5 shrink-0 text-mata" aria-hidden="true" />}
           <span>
             {error ?? cert.feedback}
             {!error && cert.enviado_em && (
-              <span className="block text-xs opacity-80">
+              <span className="block text-muted">
                 {t("Enviado em", "Submitted on")} {formatDate(cert.enviado_em.slice(0, 10), lang)}
-                {cert.mock ? t(" · avaliação de demonstração", " · demo review") : ""}
+                {cert.mock ? t(", avaliação de demonstração", ", demo review") : ""}
               </span>
             )}
           </span>
-        </p>
+        </div>
       )}
     </div>
   );

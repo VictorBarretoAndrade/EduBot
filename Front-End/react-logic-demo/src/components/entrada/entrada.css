@@ -1,0 +1,24 @@
+/* Entrada (login) e boas-vindas. O céu do painel é o topo do céu da cena: não há emenda. */
+.entrada { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: rgb(var(--bg)); color: rgb(var(--ink)); }
+.entrada-form { display: flex; flex-direction: column; }
+.entrada-cena { display: flex; flex: 1; flex-direction: column; min-height: 400px; background: var(--ceu-alto); }
+.entrada-montanha { position: relative; flex: 1; min-height: 0; }
+.entrada-montanha .mon-tela { position: absolute; inset: 0; height: 100%; }
+/* Cena estreita: a placa do topo cairia em cima do sol. */
+@media (max-width: 1279px) { .entrada-montanha .mon-svg > circle { display: none; } }
+
+/* No toque, idioma e tema também têm 44 px. */
+@media (max-width: 1023px) {
+  .entrada-topo button { min-width: 44px; min-height: 44px; }
+}
+@media (min-width: 1024px) {
+  .entrada { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(460px, 1fr); }
+  .entrada-form { min-height: 100vh; min-height: 100dvh; }
+  .entrada-cena { order: -1; position: sticky; top: 0; height: 100vh; height: 100dvh; }
+}
+
+/* Campo com erro: borda dupla em tinta; a frase vai embaixo (Aviso.tsx). */
+.field[aria-invalid="true"] { border-color: rgb(var(--ink)); box-shadow: inset 0 0 0 1px rgb(var(--ink)); }
+
+.boas-vindas-cena { position: relative; height: 232px; overflow: hidden; border-radius: var(--radius); background: rgb(var(--surface-2)); }
+.boas-vindas-cena .mon-quadro { height: 100%; aspect-ratio: auto; }

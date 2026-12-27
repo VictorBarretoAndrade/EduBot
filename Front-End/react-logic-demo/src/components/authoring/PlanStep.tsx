@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, LoaderCircle, Save, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronDown, Sparkles } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
 import { safeGet, safeRemove } from "../../services/storage";
@@ -14,9 +14,11 @@ import {
   updateDraftPlan,
   NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
-import { useToast } from "../ui/Toast";
-import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton } from "./PdfUploadButton";
+import { Aviso } from "../entrada/Aviso";
+import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton, RodapeMaterial } from "./PdfUploadButton";
 import { ReceivingClasses } from "./ReceivingClasses";
+import { Botao, Caixa, ErroBloco, campo, rotulo } from "./pecas";
+import "./autoria.css";
 
 interface PlanStepProps {
   subjects: AuthoringSubject[];
@@ -43,7 +45,6 @@ export const PlanStep = ({
 }: PlanStepProps) => {
   const t = useT();
   const { lang } = useLanguage();
-  const toast = useToast();
 
   const [subjectId, setSubjectId] = useState<number>(
     () => {
@@ -82,7 +83,13 @@ export const PlanStep = ({
   const [appendTruncated, setAppendTruncated] = useState(false);
   const [rightsAck, setRightsAck] = useState<boolean>(() => Boolean(draft?.plan?.rights_ack));
 
-  const [busy, setBusy] = useState(false);
+  // Já vem aberto quando o rascunho tem algo preenchido ali, para nada ficar escondido.
+  const [detalhesAbertos] = useState(() =>
+    Boolean(lessonDate || workloadHours || capacitiesText || socioemotionalText || strategy || assessment || instructions)
+  );
+  const [acao, setAcao] = useState<"salvar" | "gerar" | null>(null);
+  const busy = acao !== null;
+  const [falta, setFalta] = useState<{ campo: string; msg: string } | null>(null);
   const [error, setError] = useState<ParsedAuthoringError | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -130,40 +137,23 @@ export const PlanStep = ({
     setPdfMeta(meta);
   };
 
+  // O erro de preenchimento aparece embaixo do campo, que recebe o foco.
+  const faltou = (campoId: string, msg: string): null => {
+    setFalta({ campo: campoId, msg });
+    document.getElementById(campoId)?.focus();
+    return null;
+  };
+
   const validateAndBuildPlan = (): AuthoringPlan | null => {
-    if (!subjectId) {
-      setError({ message: t("Selecione uma matéria.", "Please select a course."), details: [] });
-      return null;
-    }
+    setFalta(null);
+    if (!subjectId) return faltou("plan-subject", t("Escolha uma matéria.", "Choose a course."));
     const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      setError({
-        message: t("Informe o título da aula.", "Please enter the lesson title."),
-        details: []
-      });
-      return null;
-    }
+    if (!cleanTitle) return faltou("plan-title", t("Escreva o título da aula.", "Enter the lesson title."));
     const topics = splitLines(topicsText);
-    if (topics.length < 1 || topics.length > 10) {
-      setError({
-        message: t(
-          "Informe entre 1 e 10 assuntos (um por linha).",
-          "Enter between 1 and 10 topics (one per line)."
-        ),
-        details: []
-      });
-      return null;
-    }
-    if (hasMaterial && !rightsAck) {
-      setError({
-        message: t(
-          "Confirme que você tem direito de usar o material de apoio.",
-          "Confirm that you have the right to use the supporting material."
-        ),
-        details: []
-      });
-      return null;
-    }
+    if (topics.length < 1 || topics.length > 10)
+      return faltou("plan-topics", t("Escreva de 1 a 10 tópicos, um por linha.", "Enter 1 to 10 topics, one per line."));
+    if (hasMaterial && !rightsAck)
+      return faltou("plan-rights-ack", t("Confirme que você tem direito de usar o material.", "Confirm that you have the right to use the material."));
 
     const plan: AuthoringPlan = {
       title: cleanTitle,
@@ -193,7 +183,7 @@ export const PlanStep = ({
     setSaved(false);
     const plan = validateAndBuildPlan();
     if (!plan) return;
-    setBusy(true);
+    setAcao("salvar");
     try {
       const updated = await updateDraftPlan(draft.draft_id, {
         plan,
@@ -204,7 +194,7 @@ export const PlanStep = ({
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
-      setBusy(false);
+      setAcao(null);
     }
   };
 
@@ -214,15 +204,14 @@ export const PlanStep = ({
     setSaved(false);
 
     if (draft) {
-      setBusy(true);
+      setAcao("gerar");
       try {
         const updated = await generateDraftOutline(draft.draft_id);
-        toast.success(t("Esboço gerado com sucesso.", "Outline generated successfully."));
         onOutlineReady(updated);
       } catch (err) {
         setError(parseAuthoringError(err, t));
       } finally {
-        setBusy(false);
+        setAcao(null);
       }
       return;
     }
@@ -232,7 +221,7 @@ export const PlanStep = ({
 
     const selectedSubject = subjects.find((s) => s.subject_id === subjectId);
 
-    setBusy(true);
+    setAcao("gerar");
     let createdDraft: Draft | null = null;
     try {
       createdDraft = await createAuthoringDraft({
@@ -243,157 +232,76 @@ export const PlanStep = ({
       });
       onDraftCreated(createdDraft);
       const withOutline = await generateDraftOutline(createdDraft.draft_id);
-      toast.success(t("Esboço gerado com sucesso.", "Outline generated successfully."));
       onOutlineReady(withOutline);
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
-      setBusy(false);
+      setAcao(null);
     }
   };
 
+  const temEsboco = Boolean(draft?.package?.outline && onGoToOutline);
+  const aviso = (id: string) => falta?.campo === id && <Aviso id={`${id}-erro`} className="mt-2">{falta.msg}</Aviso>;
+  const comErro = (id: string) => ({
+    "aria-invalid": falta?.campo === id,
+    "aria-describedby": falta?.campo === id ? `${id}-erro` : undefined
+  });
+  const opcional = <span className="font-normal text-muted"> {t("(opcional)", "(optional)")}</span>;
+
   return (
-    <form onSubmit={handleSubmit} className="card space-y-6 p-6">
+    <form onSubmit={handleSubmit} onChange={() => setFalta(null)} noValidate className="space-y-6">
       <div>
-        <h2 className="h-sec text-ink">
-          {t("1. Plano da aula", "1. Lesson plan")}
-        </h2>
-        <p className="mt-1 text-sm text-muted">
+        <h2 className="h-sec text-ink">{t("Plano da aula", "Lesson plan")}</h2>
+        <p className="mt-1 max-w-[65ch] text-muted">
           {t(
-            "Cada OVA corresponde a uma única aula. Preencha os dados pedagógicos para orientar a geração do esboço.",
-            "Each module corresponds to a single lesson. Fill in the pedagogical details to guide outline generation."
+            "Cada módulo é uma aula. Título e tópicos bastam para começar; o resto deixa o esboço mais próximo do que você quer.",
+            "Each module is one lesson. A title and topics are enough to start; the rest brings the outline closer to what you want."
           )}
         </p>
       </div>
 
-      {draft && (
-        <div className="rounded border border-line bg-surface-2 p-4 text-sm text-ink">
-          {t(
-            `Rascunho #${draft.draft_id} salvo. Edite o plano e salve, avance para o esboço ou gere um novo esboço a partir do plano salvo.`,
-            `Draft #${draft.draft_id} saved. Edit the plan and save, proceed to the outline, or regenerate the outline from the saved plan.`
-          )}
-        </div>
-      )}
-
-      <div role="status" className={saved ? "border-l-2 border-mata py-2 pl-4 text-sm font-bold text-ink" : "sr-only"}>
-        {saved ? t("Plano salvo.", "Plan saved.") : ""}
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
+      <div>
+        <label htmlFor="plan-subject" className={rotulo}>{t("Matéria", "Course")}</label>
+        <select
+          id="plan-subject"
+          value={subjectId}
+          disabled={isLocked || busy || subjects.length === 0}
+          onChange={(e) => setSubjectId(Number(e.target.value))}
+          className={campo}
+          {...comErro("plan-subject")}
         >
-          <div className="flex items-start gap-2 font-bold">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{error.message}</span>
-          </div>
-          {error.details.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              {error.details.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
+          {subjects.length === 0 && (
+            <option value={0}>{t("Nenhuma matéria disponível", "No courses available")}</option>
           )}
-        </div>
-      )}
-
-      <div className="grid gap-5 md:grid-cols-2">
-        <div>
-          <label htmlFor="plan-subject" className="block text-sm font-bold text-ink">
-            {t("Matéria *", "Course *")}
-          </label>
-          <select
-            id="plan-subject"
-            value={subjectId}
-            disabled={isLocked || busy || subjects.length === 0}
-            onChange={(e) => setSubjectId(Number(e.target.value))}
-            required
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {subjects.length === 0 && (
-              <option value={0}>
-                {t("Nenhuma matéria disponível", "No courses available")}
-              </option>
-            )}
-            {subjects.map((subj) => (
-              <option key={subj.subject_id} value={subj.subject_id}>
-                {lang === "en" && subj.name_en ? subj.name_en : subj.name}
-              </option>
-            ))}
-          </select>
-          <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
-        </div>
-
-        <div>
-          <label htmlFor="plan-title" className="block text-sm font-bold text-ink">
-            {t("Título da aula *", "Lesson title *")}
-          </label>
-          <input
-            id="plan-title"
-            type="text"
-            value={title}
-            disabled={planLocked || busy}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            placeholder={t("Ex.: Limites laterais e continuidade", "E.g., One-sided limits and continuity")}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="plan-date" className="block text-sm font-bold text-ink">
-            {t("Data da aula", "Lesson date")}
-          </label>
-          <input
-            id="plan-date"
-            type="date"
-            value={lessonDate}
-            disabled={planLocked || busy}
-            onChange={(e) => setLessonDate(e.target.value)}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="plan-workload" className="block text-sm font-bold text-ink">
-            {t("Carga horária (horas)", "Workload (hours)")}
-          </label>
-          <input
-            id="plan-workload"
-            type="number"
-            min={0.5}
-            step={0.5}
-            value={workloadHours}
-            disabled={planLocked || busy}
-            onChange={(e) => setWorkloadHours(e.target.value)}
-            placeholder="2"
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
+          {subjects.map((subj) => (
+            <option key={subj.subject_id} value={subj.subject_id}>
+              {lang === "en" && subj.name_en ? subj.name_en : subj.name}
+            </option>
+          ))}
+        </select>
+        {aviso("plan-subject")}
+        <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
       </div>
 
       <div>
-        <label htmlFor="plan-objective" className="block text-sm font-bold text-ink">
-          {t("Objetivo da aula", "Lesson objective")}
-        </label>
-        <textarea
-          id="plan-objective"
-          rows={2}
-          value={objective}
+        <label htmlFor="plan-title" className={rotulo}>{t("Título da aula", "Lesson title")}</label>
+        <input
+          id="plan-title"
+          type="text"
+          value={title}
           disabled={planLocked || busy}
-          onChange={(e) => setObjective(e.target.value)}
-          placeholder={t(
-            "O que o estudante deve compreender ou ser capaz de realizar ao final desta aula?",
-            "What should the student understand or be able to do by the end of this lesson?"
-          )}
-          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={t("Ex.: Limites laterais e continuidade", "E.g., One-sided limits and continuity")}
+          className={campo}
+          {...comErro("plan-title")}
         />
+        {aviso("plan-title")}
       </div>
 
       <div>
-        <label htmlFor="plan-topics" className="block text-sm font-bold text-ink">
-          {t("Assuntos (um por linha, 1 a 10) *", "Topics (one per line, 1 to 10) *")}
+        <label htmlFor="plan-topics" className={rotulo}>
+          {t("Tópicos da aula", "Lesson topics")}
+          <span className="font-normal text-muted"> {t("(um por linha, até 10)", "(one per line, up to 10)")}</span>
         </label>
         <textarea
           id="plan-topics"
@@ -401,108 +309,34 @@ export const PlanStep = ({
           value={topicsText}
           disabled={planLocked || busy}
           onChange={(e) => setTopicsText(e.target.value)}
-          required
           placeholder={t("Limites laterais\nContinuidade em um ponto", "One-sided limits\nContinuity at a point")}
-          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+          className={campo}
+          {...comErro("plan-topics")}
         />
-      </div>
-
-      <div className="grid gap-5 md:grid-cols-2">
-        <div>
-          <label htmlFor="plan-capacities" className="block text-sm font-bold text-ink">
-            {t("Capacidades / competências (uma por linha)", "Learning outcomes / capacities (one per line)")}
-          </label>
-          <textarea
-            id="plan-capacities"
-            rows={3}
-            value={capacitiesText}
-            disabled={planLocked || busy}
-            onChange={(e) => setCapacitiesText(e.target.value)}
-            placeholder={t("Calcular limites laterais em funções reais", "Compute one-sided limits of real functions")}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="plan-socioemotional" className="block text-sm font-bold text-ink">
-            {t("Competências socioemocionais (uma por linha)", "Socio-emotional skills (one per line)")}
-          </label>
-          <textarea
-            id="plan-socioemotional"
-            rows={3}
-            value={socioemotionalText}
-            disabled={planLocked || busy}
-            onChange={(e) => setSocioemotionalText(e.target.value)}
-            placeholder={t("Trabalho em equipe\nPensamento analítico", "Teamwork\nAnalytical thinking")}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-5 md:grid-cols-2">
-        <div>
-          <label htmlFor="plan-strategy" className="block text-sm font-bold text-ink">
-            {t("Estratégia de aprendizagem", "Learning strategy")}
-          </label>
-          <select
-            id="plan-strategy"
-            value={strategy}
-            disabled={planLocked || busy}
-            onChange={(e) => setStrategy(e.target.value as AuthoringStrategy | "")}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <option value="">{t("Selecione (opcional)", "Select (optional)")}</option>
-            <option value="situacao_problema">{t("Situação-problema", "Problem situation")}</option>
-            <option value="estudo_de_caso">{t("Estudo de caso", "Case study")}</option>
-            <option value="projeto_integrador">{t("Projeto integrador", "Capstone project")}</option>
-            <option value="pesquisa_aplicada">{t("Pesquisa aplicada", "Applied research")}</option>
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor="plan-assessment" className="block text-sm font-bold text-ink">
-            {t("Critérios de avaliação", "Assessment criteria")}
-          </label>
-          <textarea
-            id="plan-assessment"
-            rows={2}
-            value={assessment}
-            disabled={planLocked || busy}
-            onChange={(e) => setAssessment(e.target.value)}
-            placeholder={t("Resolução comentada de casos práticos", "Annotated solution of practical cases")}
-            className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          />
-        </div>
+        {aviso("plan-topics")}
       </div>
 
       <div>
-        <label htmlFor="plan-instructions" className="block text-sm font-bold text-ink">
-          {t("Instruções extras para a IA", "Additional instructions for the AI")}
-        </label>
+        <label htmlFor="plan-objective" className={rotulo}>{t("Objetivo da aula", "Lesson objective")}{opcional}</label>
         <textarea
-          id="plan-instructions"
+          id="plan-objective"
           rows={2}
-          value={instructions}
+          value={objective}
           disabled={planLocked || busy}
-          onChange={(e) => setInstructions(e.target.value)}
-          placeholder={t("Ex.: Foque em exemplos de chão de fábrica", "E.g., Focus on shop-floor manufacturing examples")}
-          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+          onChange={(e) => setObjective(e.target.value)}
+          placeholder={t("O que o aluno deve saber fazer ao final?", "What should students be able to do by the end?")}
+          className={campo}
         />
       </div>
 
       <div>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <label htmlFor="plan-source-text" className="block text-sm font-bold text-ink">
-            {t("Material de apoio (texto-base da aula)", "Supporting material (lesson source text)")}
-          </label>
-          <PdfUploadButton
-            disabled={planLocked || busy}
-            onText={handlePdfExtracted}
-          />
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <label htmlFor="plan-source-text" className={rotulo}>{t("Material de apoio", "Supporting material")}{opcional}</label>
+          <PdfUploadButton disabled={planLocked || busy} onText={handlePdfExtracted} />
         </div>
         <textarea
           id="plan-source-text"
-          rows={8}
+          rows={6}
           maxLength={MAX_SOURCE_TEXT_CHARS}
           value={sourceText}
           disabled={planLocked || busy}
@@ -514,109 +348,113 @@ export const PlanStep = ({
             }
           }}
           placeholder={t(
-            "Cole aqui apostilas, notas de aula ou trechos de referência que devem embasar o conteúdo gerado...",
-            "Paste handouts, lecture notes, or reference excerpts that should ground the generated content..."
+            "Envie um PDF ou cole aqui a apostila, as notas de aula ou o trecho em que o módulo deve se basear.",
+            "Upload a PDF or paste the handout, lecture notes or excerpt the module should be based on."
           )}
-          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+          className={campo}
         />
-        <div
-          id="plan-source-text-footer"
-          className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted"
-        >
-          <span>
-            {pdfMeta
-              ? t(
-                  `Texto extraído de ${pdfMeta.fileName} (${
-                    pdfMeta.pagesRead === 1 ? "1 página" : `${pdfMeta.pagesRead} páginas`
-                  }).`,
-                  `Text extracted from ${pdfMeta.fileName} (${
-                    pdfMeta.pagesRead === 1 ? "1 page" : `${pdfMeta.pagesRead} pages`
-                  }).`
-                )
-              : ""}
-            {appendTruncated
-              ? ` ${t(
-                  "Limite de 200.000 caracteres atingido; o restante foi cortado.",
-                  "200,000-character limit reached; excess text was truncated."
-                )}`
-              : ""}
-          </span>
-          <span className="num">
-            {lang === "en"
-              ? `${sourceText.length.toLocaleString("en-US")} / 200,000`
-              : `${sourceText.length.toLocaleString("pt-BR")} / 200.000`}
-          </span>
+        <RodapeMaterial texto={sourceText} pdf={pdfMeta} cortado={appendTruncated} id="plan-source-text-footer" />
+        {hasMaterial && (
+          <>
+            <Caixa id="plan-rights-ack" checked={rightsAck} disabled={planLocked || busy} onChange={setRightsAck} className="mt-1">
+              {t("Tenho direito de usar este material.", "I have the right to use this material.")}
+            </Caixa>
+            {aviso("plan-rights-ack")}
+          </>
+        )}
+      </div>
+
+      <details open={detalhesAbertos} className="border-y border-line py-1">
+        <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <ChevronDown size={18} className="abre shrink-0" aria-hidden="true" />
+          {t("Mais detalhes da aula", "More lesson details")}
+          <span className="font-normal text-muted">{t("(opcional)", "(optional)")}</span>
+        </summary>
+        <div className="grid gap-5 pb-5 pt-3 md:grid-cols-2">
+          <div>
+            <label htmlFor="plan-date" className={rotulo}>{t("Data da aula", "Lesson date")}</label>
+            <input id="plan-date" type="date" value={lessonDate} disabled={planLocked || busy} onChange={(e) => setLessonDate(e.target.value)} className={campo} />
+          </div>
+          <div>
+            <label htmlFor="plan-workload" className={rotulo}>{t("Duração, em horas", "Length, in hours")}</label>
+            <input id="plan-workload" type="number" min={0.5} step={0.5} value={workloadHours} disabled={planLocked || busy} onChange={(e) => setWorkloadHours(e.target.value)} className={campo} />
+          </div>
+          <div>
+            <label htmlFor="plan-capacities" className={rotulo}>
+              {t("Competências", "Learning outcomes")}
+              <span className="font-normal text-muted"> {t("(uma por linha)", "(one per line)")}</span>
+            </label>
+            <textarea id="plan-capacities" rows={3} value={capacitiesText} disabled={planLocked || busy} onChange={(e) => setCapacitiesText(e.target.value)} placeholder={t("Calcular limites laterais", "Compute one-sided limits")} className={campo} />
+          </div>
+          <div>
+            <label htmlFor="plan-socioemotional" className={rotulo}>
+              {t("Competências socioemocionais", "Social-emotional skills")}
+              <span className="font-normal text-muted"> {t("(uma por linha)", "(one per line)")}</span>
+            </label>
+            <textarea id="plan-socioemotional" rows={3} value={socioemotionalText} disabled={planLocked || busy} onChange={(e) => setSocioemotionalText(e.target.value)} placeholder={t("Trabalho em equipe", "Teamwork")} className={campo} />
+          </div>
+          <div>
+            <label htmlFor="plan-strategy" className={rotulo}>{t("Estratégia de aprendizagem", "Learning strategy")}</label>
+            <select id="plan-strategy" value={strategy} disabled={planLocked || busy} onChange={(e) => setStrategy(e.target.value as AuthoringStrategy | "")} className={campo}>
+              <option value="">{t("Sem preferência", "No preference")}</option>
+              <option value="situacao_problema">{t("Situação-problema", "Problem situation")}</option>
+              <option value="estudo_de_caso">{t("Estudo de caso", "Case study")}</option>
+              <option value="projeto_integrador">{t("Projeto integrador", "Capstone project")}</option>
+              <option value="pesquisa_aplicada">{t("Pesquisa aplicada", "Applied research")}</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="plan-assessment" className={rotulo}>{t("Critérios de avaliação", "Assessment criteria")}</label>
+            <textarea id="plan-assessment" rows={2} value={assessment} disabled={planLocked || busy} onChange={(e) => setAssessment(e.target.value)} placeholder={t("Resolução comentada de casos práticos", "Annotated solution of practical cases")} className={campo} />
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="plan-instructions" className={rotulo}>{t("Pedidos para a IA", "Requests for the AI")}</label>
+            <textarea id="plan-instructions" rows={2} value={instructions} disabled={planLocked || busy} onChange={(e) => setInstructions(e.target.value)} placeholder={t("Ex.: use exemplos do chão de fábrica", "E.g., use examples from the shop floor")} className={campo} />
+          </div>
         </div>
-      </div>
+      </details>
 
-      <div className="rounded border border-line bg-surface-2 p-4">
-        <label htmlFor="plan-rights-ack" className="flex cursor-pointer items-start gap-3 text-sm text-ink">
-          <input
-            id="plan-rights-ack"
-            type="checkbox"
-            checked={rightsAck}
-            disabled={planLocked || busy}
-            required={hasMaterial}
-            onChange={(e) => setRightsAck(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line-strong bg-surface accent-ink"
-          />
-          <span>
-            <strong className="font-bold">
-              {t("Tenho direito de usar este material", "I have the right to use this material")}
-            </strong>
-            {hasMaterial ? " *" : ""}
-            <span className="block text-xs text-muted">
-              {t(
-                "Obrigatório quando houver material de apoio colado acima.",
-                "Required whenever supporting material is provided above."
-              )}
-            </span>
-          </span>
-        </label>
-      </div>
+      <ErroBloco erro={error} />
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
-        {draft?.package?.outline && onGoToOutline && (
-          <button
-            type="button"
-            onClick={onGoToOutline}
-            disabled={busy}
-            className="btn btn-gh"
-          >
-            {t("Ver esboço atual", "View current outline")}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-        )}
-        {draft && !planLocked && (
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={busy}
-            aria-busy={busy}
-            className="btn btn-gh"
-          >
-            {busy ? (
-              <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Save size={18} aria-hidden="true" />
+      {!planLocked && (
+        <div>
+          <div className="flex flex-wrap gap-3">
+            {temEsboco && (
+              <button type="button" onClick={onGoToOutline} disabled={busy} className="btn btn-acc w-full sm:w-auto">
+                {t("Ver o esboço", "View the outline")}
+                <ArrowRight size={18} aria-hidden="true" />
+              </button>
             )}
-            {t("Salvar plano", "Save plan")}
-          </button>
-        )}
-        <button
-          type="submit"
-          disabled={busy || subjects.length === 0}
-          aria-busy={busy}
-          className="btn btn-acc"
-        >
-          {busy ? (
-            <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Sparkles size={18} aria-hidden="true" />
-          )}
-          {t("Gerar esboço", "Generate outline")}
+            <Botao type="submit" espera={acao === "gerar"} disabled={busy} icone={<Sparkles size={18} aria-hidden="true" />} className={`w-full sm:w-auto ${temEsboco ? "btn-gh" : "btn-acc"}`}>
+              {acao === "gerar"
+                ? t("Gerando o esboço…", "Generating the outline…")
+                : temEsboco
+                  ? t("Gerar outro esboço", "Generate another outline")
+                  : t("Gerar esboço", "Generate outline")}
+            </Botao>
+            {draft && (
+              <Botao espera={acao === "salvar"} disabled={busy} onClick={handleSave} className="btn-gh w-full sm:w-auto">
+                {t("Salvar plano", "Save plan")}
+              </Botao>
+            )}
+          </div>
+          <p role="status" className="mt-3 text-sm text-muted">
+            {acao === "gerar"
+              ? t("A IA está lendo o plano. Pode levar um minuto.", "The AI is reading your plan. This can take a minute.")
+              : saved
+                ? t("Plano salvo.", "Plan saved.")
+                : draft
+                  ? t("O esboço usa o plano salvo: se mudou algo, salve antes de gerar.", "The outline uses the saved plan: if you changed anything, save before generating.")
+                  : ""}
+          </p>
+        </div>
+      )}
+      {planLocked && temEsboco && (
+        <button type="button" onClick={onGoToOutline} className="btn btn-gh">
+          {t("Ver o esboço", "View the outline")}
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
-      </div>
+      )}
     </form>
   );
 };

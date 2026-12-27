@@ -92,7 +92,7 @@ def test_esboco_mock_em_ingles_respeita_lang(monkeypatch):
     plan = {"title": "Limits", "topics": ["Lateral limits"]}
     out = authoring.generate_outline(plan, None, subject, "en")
     assert out["intro"].startswith("[Example] In this lesson you study: ")
-    assert out["sections"][0]["goal"] == "Understand and apply «Lateral limits»."
+    assert out["sections"][0]["goal"] == "Understand and apply “Lateral limits”."
     assert out["sections"][-1]["heading"] == "Lesson summary"
     pt = authoring.generate_outline(plan, None, subject)
     assert pt["intro"].startswith("[Exemplo] Nesta aula") and pt["sections"][-1]["heading"] == "Resumo da aula"

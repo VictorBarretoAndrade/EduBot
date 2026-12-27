@@ -9,7 +9,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 REPO = pathlib.Path(sys.argv[1])
 RELEVO = REPO / "design" / "relevo"
 OUT = REPO / "Front-End" / "files" / "index.html"
-TOKENS = (RELEVO / "tokens.css").read_text(encoding="utf-8")
+TOKENS = (RELEVO / "fontes-web.css").read_text(encoding="utf-8") + (RELEVO / "tokens.css").read_text(encoding="utf-8")
 FAVICON = (RELEVO / "logo" / "favicon.svg").read_text(encoding="utf-8")
 WORD = json.loads(pathlib.Path(sys.argv[2]).read_text())
 

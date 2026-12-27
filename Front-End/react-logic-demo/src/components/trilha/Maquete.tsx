@@ -1,36 +1,48 @@
 /*
-MAQUETE — "O que você já sabe". Uma montanha de papel por matéria; cada competência é
-uma camada e a ESPESSURA dela é o domínio (0 a 100). Não iniciada = só o contorno
-pontilhado. Revisão vencida = camada deslocada para fora, com contorno laranja.
-Ordem da base ao cume: maior domínio embaixo, não iniciadas no topo.
+MAQUETE: "O que já sei". A mesma montanha da matéria, montada em camadas: cada
+competência é uma camada e a ESPESSURA dela é o domínio (0 a 100). Os riscos na lateral
+valem 20 pontos, para comparar camadas a olho. O que falta = a montanha inteira, clara e
+tracejada por trás, com a bandeira tracejada no cume (a mesma do módulo que falta).
+Revisão vencida = camada fora do lugar. Da base ao cume: maior domínio embaixo.
+
+Peças: PalcoMaquete (o desenho, que gira) e ListaCamadas (o mesmo em texto, com ação).
+A página da matéria usa as duas dentro da cena; "Meu progresso" usa a peça Maquete.
 */
-import { CSSProperties, KeyboardEvent, PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CompetencyState, ReviewItem, getReviews } from "../../services/api";
+import { KeyboardEvent, PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CompetencyState, MasteryTrendItem, ReviewItem, getReviews } from "../../services/api";
 import { useLanguage, useT } from "../../i18n";
-import { kindOf, masteryOf } from "../ui/DomainMountains";
+import { formatDate, plural } from "../../services/format";
+import { Estado, estadoDe, kindOf, masteryOf, nomeEstado } from "../ui/Dominio";
 import { StatusKind } from "../ui/Relevo";
 import { Caminhante } from "./Caminhante";
-import { anima, clamp, lerp, paletaDa, saida } from "./modelo";
+import { anima, clamp, corNaAltura, lerp, linkRevisao, paletaDa, rgbDe, saida } from "./modelo";
 import "./trilha.css";
 import "./maquete.css";
 
-interface Camada {
+export interface Camada {
   id: number;
   nome: string;
   valor: number;
   kind: StatusKind | null;
+  /** Revisão vencida. */
   revisao?: ReviewItem;
+  /** Data da próxima revisão, quando ainda não venceu. */
+  proxima?: string;
+  /** Certas e respostas, para o apoio da lista. */
+  certas: number;
+  respostas: number;
 }
 
-interface Materia {
+export interface MateriaMaquete {
   id: number;
   nome: string;
   camadas: Camada[];
 }
 
-const agrupa = (competencias: CompetencyState[], revisoes: ReviewItem[], semNome: string): Materia[] => {
+export const agrupaCamadas = (competencias: CompetencyState[], revisoes: ReviewItem[], semNome: string): MateriaMaquete[] => {
   const vencidas = new Map(revisoes.filter((r) => r.vencida).map((r) => [r.competency_id, r]));
-  const mapa = new Map<number, Materia>();
+  const futuras = new Map(revisoes.filter((r) => !r.vencida).map((r) => [r.competency_id, r.due_date]));
+  const mapa = new Map<number, MateriaMaquete>();
   for (const c of competencias) {
     const id = c.subject_id ?? 0;
     const materia = mapa.get(id) ?? { id, nome: c.subject_nome || semNome, camadas: [] };
@@ -40,7 +52,10 @@ const agrupa = (competencias: CompetencyState[], revisoes: ReviewItem[], semNome
       nome: c.nome,
       valor: kind ? masteryOf(c) : 0,
       kind,
-      revisao: vencidas.get(c.competency_id)
+      revisao: vencidas.get(c.competency_id),
+      proxima: vencidas.has(c.competency_id) ? undefined : futuras.get(c.competency_id),
+      certas: c.acertos || 0,
+      respostas: (c.acertos || 0) + (c.erros || 0)
     });
     mapa.set(id, materia);
   }
@@ -55,17 +70,9 @@ const agrupa = (competencias: CompetencyState[], revisoes: ReviewItem[], semNome
 
 const ALTURA = 1.12; // montanha completa, em unidades do raio da base
 const FORA = 0.3; // quanto a camada a revisar sai do lugar
+const RISCO = 20; // pontos de domínio entre dois riscos na lateral
 
-const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const rgb = (c: number[], k = 1) => `rgb(${c.map((v) => Math.round(clamp(v * k, 0, 255))).join(" ")})`;
-
-const corDa = (cores: readonly string[], k: number, n: number) => {
-  const p = (n > 1 ? k / (n - 1) : 0) * (cores.length - 1);
-  const i = Math.min(cores.length - 2, Math.floor(p));
-  const a = hex(cores[i]);
-  const b = hex(cores[i + 1]);
-  return a.map((v, j) => lerp(v, b[j], p - i));
-};
+const corDaCamada = (cores: readonly string[], k: number, n: number) => corNaAltura(cores, n > 1 ? k / (n - 1) : 0);
 
 const temaEscuro = () => {
   const tema = document.documentElement.dataset.theme;
@@ -82,17 +89,19 @@ const contorno = (semente: number, h: number): [number, number][] => {
   });
 };
 
-interface Cena {
+export interface CenaMaquete {
   camadas: Camada[];
   semente: number;
-  cores: readonly string[];
+  /** Índice da camada em destaque; -1 = nenhuma. */
   marca: number;
+  /** Só no fim do quiz: valor anterior por competência; a camada engrossa até o valor novo. */
+  antes?: ReadonlyMap<number, number>;
 }
 
 type Ponto = [number, number];
 
 /** Desenha a maquete e devolve, em px, onde o aluno pisa e onde vai o nome da camada em destaque. */
-const desenha = (cv: HTMLCanvasElement, cena: Cena, giro: number, montagem: number) => {
+const desenha = (cv: HTMLCanvasElement, cena: CenaMaquete, giro: number, montagem: number) => {
   const W = cv.clientWidth;
   const H = cv.clientHeight;
   const g = cv.getContext("2d");
@@ -106,25 +115,25 @@ const desenha = (cv: HTMLCanvasElement, cena: Cena, giro: number, montagem: numb
   g.clearRect(0, 0, W, H);
   g.lineJoin = "round";
 
-  const { camadas, semente, cores, marca } = cena;
+  const { camadas, semente, marca, antes } = cena;
+  const { camadas: cores, chao } = paletaDa(semente);
   const estilo = getComputedStyle(cv);
   const token = (nome: string) => estilo.getPropertyValue(nome).trim();
   const ink = token("--ink");
-  const trail = `rgb(${token("--trail")})`;
   const mata = `rgb(${token("--mata")})`;
   const noite = temaEscuro();
   const luz = noite ? 0.72 : 1;
 
   const n = camadas.length;
-  const S = Math.min(W * 0.31, H * 0.36);
+  const S = Math.min(W * 0.31, H * 0.37);
   const cx = W / 2;
   const cy = H * 0.72;
   const vaga = ALTURA / n; // espessura de uma competência com 100
   const cos = Math.cos(giro);
   const sen = Math.sin(giro);
   const pj = (x: number, y: number, z: number): Ponto => [cx + (x * cos - y * sen) * S, cy + (x * sen + y * cos) * S * 0.5 - z * S];
-  const curva = (zRaio: number, zTela: number, dx = 0): Ponto[] =>
-    contorno(semente, zRaio / ALTURA).map(([x, y]) => pj(x + dx, y + dx * 0.25, zTela));
+  const curva = (zRaio: number, zTela: number, dx = 0, k = 1): Ponto[] =>
+    contorno(semente, zRaio / ALTURA).map(([x, y]) => pj(x * k + dx, y * k + dx * 0.25, zTela));
   const poli = (p: Ponto[]) => {
     g.beginPath();
     p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
@@ -132,129 +141,191 @@ const desenha = (cv: HTMLCanvasElement, cena: Cena, giro: number, montagem: numb
   };
   const maisADireita = (p: Ponto[]) => p.reduce((a, b) => (b[0] > a[0] ? b : a));
 
-  /* sombra no chão */
+  /* chão da matéria e sombra da montanha */
+  poli(curva(0, -0.02, 0, 1.34));
+  g.fillStyle = chao;
+  g.globalAlpha = noite ? 0.28 : 0.85;
+  g.fill();
+  g.globalAlpha = 1;
   g.save();
-  g.translate(S * 0.1, S * 0.06);
+  g.translate(S * 0.09, S * 0.06);
   poli(curva(0, 0));
-  g.fillStyle = `rgb(20 22 26 / ${noite ? 0.4 : 0.18})`;
+  g.fillStyle = `rgb(20 22 26 / ${noite ? 0.4 : 0.2})`;
   g.fill();
   g.restore();
 
-  /* fantasma da montanha completa: as duas encostas e o cume */
-  const niveis = Array.from({ length: 13 }, (_, i) => (i / 12) * ALTURA).map((z) => curva(z, z));
-  g.strokeStyle = `rgb(${ink} / 0.2)`;
-  g.lineWidth = 1;
-  [-1, 1].forEach((lado) => {
+  /** Um trecho da montanha inteira, de z0 a z1: laterais, tampa e pé num contorno só. */
+  const trecho = (z0: number, z1: number) => {
+    const niveis = Array.from({ length: 13 }, (_, i) => lerp(z0, z1, i / 12)).map((z) => curva(z, z));
+    const lado = (s: number) => niveis.map((nivel) => nivel.reduce((a, b) => ((b[0] - a[0]) * s > 0 ? b : a)));
+    return { esquerda: lado(-1), direita: lado(1), pe: niveis[0], tampa: niveis[niveis.length - 1] };
+  };
+  // Numa cena baixa (fim do quiz no celular) o mastro encolhe para a bandeira não sair do quadro.
+  const e = clamp(H / 200, 0.66, 1);
+  const bandeira = ([x, y]: Ponto, falta: boolean) => {
+    g.strokeStyle = `rgb(${ink})`;
+    g.lineWidth = 2;
     g.beginPath();
-    niveis.forEach((nivel, i) => {
-      const [x, y] = nivel.reduce((a, b) => ((b[0] - a[0]) * lado > 0 ? b : a));
-      if (i) g.lineTo(x, y);
-      else g.moveTo(x, y);
-    });
+    g.moveTo(x, y);
+    g.lineTo(x, y - 40 * e);
     g.stroke();
-  });
-  poli(niveis[niveis.length - 1]);
-  g.stroke();
+    poli([
+      [x, y - 40 * e],
+      [x + 22 * e, y - 33 * e],
+      [x, y - 26 * e]
+    ]);
+    if (falta) g.setLineDash([3, 3]);
+    else {
+      g.fillStyle = mata;
+      g.fill();
+    }
+    g.stroke();
+    g.setLineDash([]);
+  };
 
-  /* camadas construídas, em folhas finas do mesmo tom */
+  /* o que falta: a montanha inteira por trás, clara e tracejada, com a bandeira no cume */
+  const completa = camadas.every((c) => c.kind === "ok" && !c.revisao);
+  if (!completa) {
+    const { esquerda, direita, pe, tampa } = trecho(0, ALTURA);
+    g.beginPath();
+    [[...esquerda, ...[...direita].reverse()], pe, tampa].forEach((linha) => {
+      linha.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+    });
+    g.fillStyle = `rgb(255 255 255 / ${noite ? 0.07 : 0.34})`;
+    g.fill();
+    g.strokeStyle = `rgb(${ink} / 0.6)`;
+    g.lineWidth = 1.5;
+    g.setLineDash([5, 5]);
+    [esquerda, direita].forEach((linha) => {
+      g.beginPath();
+      linha.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.stroke();
+    });
+    poli(tampa);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
+  /* camadas construídas: um bloco por competência */
   const feitas = camadas.filter((c) => c.kind !== null).length;
-  const folhaMax = ALTURA / 16;
   let z = 0;
   let topo = pj(0, 0, 0);
   let nome: Ponto | null = null;
   for (let k = 0; k < feitas; k++) {
     const camada = camadas[k];
-    const grossura = vaga * Math.max(camada.valor / 100, 0.08); // 0 ainda aparece como uma lâmina
+    // No fim do quiz a montanha já está de pé e só a camada treinada muda.
+    const velho = antes?.get(camada.id);
+    const valor = antes ? lerp(velho ?? camada.valor, camada.valor, saida(clamp((montagem - 0.25) / 0.75, 0, 1))) : camada.valor;
+    const grossura = vaga * Math.max(valor / 100, 0.06); // 0 ainda aparece como uma lâmina
     const solta = Boolean(camada.revisao);
     const dx = solta ? FORA : 0;
-    const chegou = saida(clamp((montagem - (k * 0.6) / feitas) / 0.4, 0, 1));
+    const chegou = antes ? 1 : saida(clamp((montagem - (k * 0.6) / feitas) / 0.4, 0, 1));
     const queda = (1 - chegou) * 0.45;
-    const cor = corDa(cores, k, n);
-    const folhas = Math.max(1, Math.ceil(grossura / folhaMax));
-    const passo = grossura / folhas;
+    const cor = corDaCamada(cores, k, n);
+    const zt = z + grossura * 0.96;
+    // A lateral sobe um pouco inclinada; o degrau para a camada de cima separa as duas.
+    const raioCima = z + grossura * 0.5;
+    const base = curva(z, z + queda, dx);
+    const cima = curva(raioCima, zt + queda, dx);
     g.globalAlpha = chegou;
-    for (let f = 0; f < folhas; f++) {
-      const z0 = z + f * passo;
-      const zr = z0 + passo / 2;
-      const base = curva(zr, z0 + queda, dx);
-      const cima = curva(zr, z0 + passo * 0.92 + queda, dx);
-      base.forEach((a, i) => {
-        const j = (i + 1) % base.length;
-        const b = base[j];
-        g.beginPath();
-        g.moveTo(...a);
-        g.lineTo(...b);
-        g.lineTo(...cima[j]);
-        g.lineTo(...cima[i]);
-        g.closePath();
-        const tom = rgb(cor, (0.72 + 0.12 * clamp(-(b[1] - a[1]) / 9, -1, 1)) * luz);
-        g.fillStyle = tom;
-        g.strokeStyle = tom;
-        g.lineWidth = 0.8;
-        g.fill();
-        g.stroke();
-      });
-      poli(cima);
-      g.fillStyle = rgb(cor, luz);
+    base.forEach((a, i) => {
+      const j = (i + 1) % base.length;
+      const b = base[j];
+      g.beginPath();
+      g.moveTo(...a);
+      g.lineTo(...b);
+      g.lineTo(...cima[j]);
+      g.lineTo(...cima[i]);
+      g.closePath();
+      // Luz do alto-esquerda, como nas montanhas.
+      const tom = rgbDe(cor, (0.74 + 0.14 * clamp(-(b[1] - a[1]) / 9, -1, 1)) * luz);
+      g.fillStyle = tom;
+      g.strokeStyle = tom;
+      g.lineWidth = 0.8;
       g.fill();
-      const ultima = f === folhas - 1;
-      g.lineWidth = ultima && (k === marca || solta) ? 3 : 1;
-      g.strokeStyle =
-        ultima && k === marca ? `rgb(${ink})` : solta ? trail : `rgb(20 22 26 / ${ultima ? 0.34 : 0.12})`;
       g.stroke();
-      if (ultima && k === marca) nome = maisADireita(cima);
+    });
+    /* riscos: a cada 20 pontos de domínio, só onde a lateral aparece */
+    if ((RISCO / 100) * vaga * S > 5) {
+      g.strokeStyle = `rgb(20 22 26 / ${noite ? 0.34 : 0.22})`;
+      g.lineWidth = 1;
+      for (let v = RISCO; v < valor - 4; v += RISCO) {
+        const f = v / valor;
+        const nivel = base.map((p, i): Ponto => [lerp(p[0], cima[i][0], f), lerp(p[1], cima[i][1], f)]);
+        g.beginPath();
+        nivel.forEach((p, i) => {
+          const q = nivel[(i + 1) % nivel.length];
+          if (q[0] > p[0]) return; // de costas para quem olha
+          g.moveTo(...p);
+          g.lineTo(...q);
+        });
+        g.stroke();
+      }
     }
-    g.globalAlpha = 1;
-    z += grossura;
-    if (k === feitas - 1) topo = pj((0.1 * z) / ALTURA + dx, (-0.06 * z) / ALTURA + dx * 0.25, z);
-  }
-
-  /* o que ainda não começou: só o contorno */
-  for (let k = feitas; k < n; k++) {
-    const zk = z + (k - feitas + 1) * vaga;
-    const solta = Boolean(camadas[k].revisao);
-    const p = curva(zk, zk, solta ? FORA : 0);
-    poli(p);
-    g.setLineDash([3, 5]);
-    g.lineWidth = k === marca ? 3 : 1.4;
-    g.strokeStyle = solta ? trail : `rgb(${ink} / ${k === marca ? 0.95 : 0.45})`;
+    poli(cima);
+    g.fillStyle = rgbDe(cor, luz);
+    g.fill();
+    const destaque = k === marca || (antes !== undefined && velho !== undefined && velho !== camada.valor);
+    g.lineWidth = destaque ? 3 : solta ? 2 : 1;
+    g.strokeStyle = destaque || solta ? `rgb(${ink})` : "rgb(20 22 26 / 0.34)";
+    if (solta && !destaque) g.setLineDash([6, 4]);
     g.stroke();
     g.setLineDash([]);
-    if (k === marca) nome = maisADireita(p);
+    if (k === marca) nome = maisADireita(cima);
+    g.globalAlpha = 1;
+    z += grossura;
+    if (k === feitas - 1) topo = pj((0.1 * raioCima) / ALTURA + dx, (-0.06 * raioCima) / ALTURA + dx * 0.25, zt);
   }
 
-  /* bandeira no cume: tudo na meta e nada a revisar */
-  const completa = camadas.every((c) => c.kind === "ok" && !c.revisao);
-  if (completa && montagem >= 1) {
-    const x = topo[0] + 18;
-    const y = topo[1];
+  /* não começou: a faixa dela só aparece quando a linha da lista está em destaque */
+  if (marca >= feitas) {
+    const z0 = z + (marca - feitas) * vaga;
+    const { esquerda, direita, pe, tampa } = trecho(z0, z0 + vaga);
     g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x, y - 40);
-    g.lineWidth = 2;
+    [[...esquerda, ...[...direita].reverse()], pe, tampa].forEach((linha) => {
+      linha.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+    });
+    g.fillStyle = `rgb(255 255 255 / ${noite ? 0.16 : 0.6})`;
+    g.fill();
+    poli(tampa);
+    g.lineWidth = 3;
     g.strokeStyle = `rgb(${ink})`;
     g.stroke();
-    poli([
-      [x, y - 40],
-      [x + 22, y - 33],
-      [x, y - 26]
-    ]);
-    g.fillStyle = mata;
-    g.fill();
-    g.stroke();
+    nome = maisADireita(tampa);
   }
 
-  return { topo, nome, completa };
+  /* bandeira de pé: tudo na meta e nada a revisar. Senão, tracejada no cume que falta, e na
+     beirada dele quando o boneco já está perto. */
+  if (!completa) {
+    const cume = pj(0.1, -0.06, ALTURA);
+    const perto = Math.abs(topo[0] - cume[0]) < 44 && topo[1] - cume[1] < 90;
+    bandeira(perto ? maisADireita(curva(ALTURA, ALTURA)) : cume, true);
+  } else if (montagem >= 1) bandeira([topo[0] + 18, topo[1]], false);
+
+  return { topo, nome };
 };
 
 /* ---------- palco ---------- */
 
-const Palco = ({ cena, chao, descricao }: { cena: Cena; chao: string; descricao: string }) => {
+/* A montanha se monta camada a camada só na primeira vez de cada matéria; depois já aparece pronta. */
+const montadas = new Set<number>();
+
+/** Troque a `key` ao trocar de matéria. */
+export const PalcoMaquete = ({ cena, descricao, boneco: comBoneco = true, gira: podeGirar = true }: {
+  cena: CenaMaquete;
+  descricao: string;
+  boneco?: boolean;
+  /** Falso onde a maquete é só ilustração (fim do quiz, prática). */
+  gira?: boolean;
+}) => {
   const t = useT();
   const palco = useRef<HTMLDivElement>(null);
   const tela = useRef<HTMLCanvasElement>(null);
   const boneco = useRef<HTMLSpanElement>(null);
   const nome = useRef<HTMLSpanElement>(null);
+  const chamada = useRef<HTMLElement>(null);
   const atual = useRef(cena);
   atual.current = cena;
   const giro = useRef(0.5);
@@ -272,16 +343,20 @@ const Palco = ({ cena, chao, descricao }: { cena: Cena; chao: string; descricao:
     setAltura(h);
     if (boneco.current) {
       boneco.current.style.transform = `translate(${r.topo[0] - h / 3}px, ${r.topo[1] - h * 0.95}px)`;
-      boneco.current.style.opacity = String(clamp((montagem.current - 0.8) / 0.2, 0, 1));
+      boneco.current.style.opacity = atual.current.antes ? "1" : String(clamp((montagem.current - 0.8) / 0.2, 0, 1));
     }
     const el = nome.current;
-    if (el) {
-      el.hidden = !r.nome;
-      if (r.nome) {
-        const x = clamp(r.nome[0] + 10, 8, Math.max(8, cv.clientWidth - el.offsetWidth - 8));
-        const y = clamp(r.nome[1] - el.offsetHeight / 2, 8, cv.clientHeight - el.offsetHeight - 8);
-        el.style.transform = `translate(${x}px, ${y}px)`;
-      }
+    const fio = chamada.current;
+    if (!el || !fio) return;
+    el.hidden = fio.hidden = !r.nome;
+    if (r.nome) {
+      const x = Math.min(r.nome[0] + 26, cv.clientWidth - el.offsetWidth - 8);
+      // Sem lugar ao lado, o nome cobriria a montanha: a lista ao lado já diz qual é.
+      el.style.visibility = fio.style.visibility = x < r.nome[0] - 24 ? "hidden" : "";
+      const y = clamp(r.nome[1] - el.offsetHeight / 2, 8, cv.clientHeight - el.offsetHeight - 8);
+      el.style.transform = `translate(${x}px, ${y}px)`;
+      fio.style.transform = `translate(${r.nome[0]}px, ${r.nome[1]}px)`;
+      fio.style.width = `${Math.max(0, x - r.nome[0])}px`;
     }
   };
   const desenhar = useRef(pinta);
@@ -299,8 +374,12 @@ const Palco = ({ cena, chao, descricao }: { cena: Cena; chao: string; descricao:
     tema.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const sistema = window.matchMedia("(prefers-color-scheme: dark)");
     sistema.addEventListener("change", redesenha);
-    montagem.current = 0;
-    para.current = anima(900, (k) => {
+    const { antes, semente } = atual.current;
+    const pronta = !antes && montadas.has(semente);
+    montadas.add(semente);
+    montagem.current = pronta ? 1 : 0;
+    if (pronta) redesenha();
+    else para.current = anima(900, (k) => {
       montagem.current = k;
       redesenha();
     });
@@ -342,43 +421,152 @@ const Palco = ({ cena, chao, descricao }: { cena: Cena; chao: string; descricao:
   };
 
   const completa = cena.camadas.every((c) => c.kind === "ok" && !c.revisao);
+  const gestos = podeGirar
+    ? {
+        tabIndex: 0,
+        role: "group",
+        "aria-label": t("Maquete. Arraste ou use as setas para os lados para girar.", "Model. Drag or use the left and right arrow keys to rotate."),
+        onPointerDown: aperta,
+        onPointerMove: move,
+        onPointerUp: solta,
+        onPointerCancel: solta,
+        onKeyDown: tecla
+      }
+    : {};
 
   return (
-    <div
-      ref={palco}
-      className="maq-palco"
-      style={{ "--maq-chao": chao } as CSSProperties}
-      tabIndex={0}
-      role="group"
-      aria-label={t("Maquete. Arraste ou use as setas para os lados para girar.", "Model. Drag or use the left and right arrow keys to rotate.")}
-      onPointerDown={aperta}
-      onPointerMove={move}
-      onPointerUp={solta}
-      onPointerCancel={solta}
-      onKeyDown={tecla}
-    >
+    <div ref={palco} className={`maq-palco${podeGirar ? " gira" : ""}`} {...gestos}>
       <canvas ref={tela} role="img" aria-label={descricao} />
-      <span ref={boneco} className="tri-boneco">
-        <Caminhante pose={completa ? "festa" : "anda"} altura={altura} />
-      </span>
+      {comBoneco && (
+        <span ref={boneco} className="tri-boneco">
+          <Caminhante pose={completa ? "festa" : "anda"} altura={altura} />
+        </span>
+      )}
+      <i ref={chamada} className="maq-chamada" aria-hidden="true" hidden />
       <span ref={nome} className="tri-rotulo maq-nome" aria-hidden="true" hidden>
         {cena.camadas[cena.marca]?.nome}
       </span>
-      <p className="maq-dica" aria-hidden="true">{t("Arraste para girar", "Drag to rotate")}</p>
+      {podeGirar && <p className="maq-dica" aria-hidden="true">{t("Arraste para girar", "Drag to rotate")}</p>}
     </div>
   );
 };
 
-/* ---------- peça ---------- */
+/* ---------- lista ---------- */
 
-export const Maquete = ({ competencias }: { competencias: CompetencyState[] }) => {
+export const descreveMaquete = (m: MateriaMaquete, t: (pt: string, en: string) => string) => {
+  const camadas = m.camadas.map((c) => `${c.nome}, ${c.kind ? t(`${c.valor} de 100, `, `${c.valor} of 100, `) : ""}${nomeEstado(estadoDe(c.kind, Boolean(c.revisao)), t).toLowerCase()}`).join("; ");
+  return t(`Montanha de ${m.nome} em camadas. Da base ao topo: ${camadas}.`, `${m.nome} mountain in layers. From base to top: ${camadas}.`);
+};
+
+/** "3 de 4 na meta, 1 para revisar": a revisão não tira a competência da meta, só pede retorno. */
+export const resumoMaquete = (m: MateriaMaquete, t: (pt: string, en: string) => string) => {
+  const naMeta = m.camadas.filter((c) => c.kind === "ok").length;
+  const aRevisar = m.camadas.filter((c) => c.revisao).length;
+  return (
+    t(`${naMeta} de ${m.camadas.length} na meta`, `${naMeta} of ${m.camadas.length} at goal`) +
+    (aRevisar ? t(`, ${aRevisar} para revisar`, `, ${aRevisar} to review`) : "")
+  );
+};
+
+/** Camada em destaque: a que está sob o ponteiro ou com foco; sem isso, a escolhida. */
+export const useDestaque = () => {
+  const [fixa, setFixa] = useState<number | null>(null);
+  const [passagem, setPassagem] = useState<number | null>(null);
+  return {
+    destaque: passagem ?? fixa,
+    fixa,
+    escolhe: (id: number) => {
+      setFixa((f) => (f === id ? null : id));
+      setPassagem(null);
+    },
+    passa: setPassagem,
+    limpa: () => {
+      setFixa(null);
+      setPassagem(null);
+    }
+  };
+};
+
+/** As camadas do topo para a base, com a mesma cor do desenho. */
+export const ListaCamadas = ({ materia, ligacao, tendencia }: {
+  materia: MateriaMaquete;
+  ligacao: ReturnType<typeof useDestaque>;
+  tendencia?: MasteryTrendItem[];
+}) => {
+  const t = useT();
+  const { lang } = useLanguage();
+  const cores = paletaDa(materia.id).camadas;
+  const n = materia.camadas.length;
+  const mudou = (c: Camada) => {
+    const x = tendencia?.find((i) => i.competency_id === c.id && i.direcao !== "flat");
+    if (!x) return "";
+    const pts = plural(Math.max(1, Math.round(Math.abs(x.delta) * 100)), lang, ["ponto", "pontos"], ["point", "points"]);
+    return x.direcao === "up" ? t(`Subiu ${pts} em 7 dias`, `Up ${pts} in 7 days`) : t(`Caiu ${pts} em 7 dias`, `Down ${pts} in 7 days`);
+  };
+  return (
+    <ol className={`maq-lista${materia.camadas.some((c) => c.revisao?.ova_id != null) ? " com-acao" : ""}`} aria-label={t("Camadas, do topo para a base", "Layers, from top to base")}>
+      {materia.camadas
+        .map((c, k) => {
+          const respostas = plural(c.respostas, lang, ["resposta", "respostas"], ["answer", "answers"]);
+          const apoio = [c.respostas ? t(`${c.certas} ${c.certas === 1 ? "certa" : "certas"} em ${respostas}`, `${c.certas} correct out of ${respostas}`) : "", mudou(c), c.proxima ? t(`Próxima revisão em ${formatDate(c.proxima, lang)}`, `Next review on ${formatDate(c.proxima, lang)}`) : ""].filter(Boolean).join(". ");
+          return (
+            <li
+              key={c.id}
+              className={`maq-linha${ligacao.destaque === c.id ? " acesa" : ""}`}
+              onPointerEnter={(e) => e.pointerType === "mouse" && ligacao.passa(c.id)}
+              onPointerLeave={() => ligacao.passa(null)}
+            >
+              <button
+                type="button"
+                className="maq-camada"
+                aria-pressed={ligacao.fixa === c.id}
+                onClick={() => ligacao.escolhe(c.id)}
+                onFocus={(e) => e.currentTarget.matches(":focus-visible") && ligacao.passa(c.id)}
+                onBlur={() => ligacao.passa(null)}
+              >
+                <i className={`maq-cor${c.kind ? "" : " falta"}`} style={c.kind ? { background: `linear-gradient(to top, ${rgbDe(corDaCamada(cores, k, n))} ${c.valor}%, transparent ${c.valor}%)` } : undefined} aria-hidden="true" />
+                <span className="maq-rotulo">
+                  {c.nome}
+                  {apoio && <small>{apoio}</small>}
+                </span>
+                <span className="maq-valor">
+                  {c.kind && <b>{c.valor}</b>}
+                  {/* Com o botão "Revisar" ao lado, o estado mostra a nota, e não repete a palavra. */}
+                  <Estado estado={estadoDe(c.kind, Boolean(c.revisao) && c.revisao?.ova_id == null)} />
+                </span>
+              </button>
+              {c.revisao && c.revisao.ova_id != null && (
+                <a className="btn btn-gh btn-sm" href={linkRevisao(c.revisao.ova_id, [c.id])} aria-label={t(`Revisar ${c.nome}`, `Review ${c.nome}`)}>
+                  {t("Revisar", "Review")}
+                </a>
+              )}
+            </li>
+          );
+        })
+        .reverse()}
+    </ol>
+  );
+};
+
+/** Só quando há camada respondida e abaixo da meta: sem isso a prática não tem o que montar. */
+export const PraticarOQueFalta = ({ camadas }: { camadas: Camada[] }) => {
+  const t = useT();
+  if (!camadas.some((c) => c.kind === "mid" || c.kind === "low")) return null;
+  return (
+    <div className="maq-pe">
+      <a href="#/pratica" className="btn btn-acc">{t("Praticar o que falta", "Practice what's missing")}</a>
+    </div>
+  );
+};
+
+/* ---------- peça de "Meu progresso" ---------- */
+
+export const Maquete = ({ competencias, tendencia }: { competencias: CompetencyState[]; tendencia?: MasteryTrendItem[] }) => {
   const t = useT();
   const { lang } = useLanguage();
   const [revisoes, setRevisoes] = useState<ReviewItem[]>([]);
   const [escolhida, setEscolhida] = useState<number | null>(null);
-  const [fixa, setFixa] = useState<number | null>(null);
-  const [foco, setFoco] = useState<number | null>(null);
-  const [sobre, setSobre] = useState<number | null>(null);
+  const ligacao = useDestaque();
 
   useEffect(() => {
     let vivo = true;
@@ -391,121 +579,53 @@ export const Maquete = ({ competencias }: { competencias: CompetencyState[] }) =
   }, [lang]);
 
   const materias = useMemo(
-    () => agrupa(competencias, revisoes, t("Matéria", "Course")),
+    () => agrupaCamadas(competencias, revisoes, t("Matéria", "Course")),
     [competencias, revisoes, t]
   );
 
-  const titulo = <h2 id="maq-titulo" className="h-sec text-ink">{t("O que você já sabe", "What you already know")}</h2>;
-
-  if (!materias.length) {
-    return (
-      <section className="maq" aria-labelledby="maq-titulo">
-        {titulo}
-        <p className="mt-2 text-muted">{t("Ainda não há competências para mostrar.", "There are no learning outcomes to show yet.")}</p>
-      </section>
-    );
-  }
+  if (!materias.length) return <p className="text-muted">{t("Ainda não há competências para mostrar.", "There are no learning outcomes to show yet.")}</p>;
 
   // Abre na matéria em que há mais coisa construída.
-  const total = (m: Materia) => m.camadas.reduce((s, c) => s + c.valor, 0);
+  const total = (m: MateriaMaquete) => m.camadas.reduce((s, c) => s + c.valor, 0);
   const materia = materias.find((m) => m.id === escolhida) ?? materias.reduce((a, b) => (total(b) > total(a) ? b : a));
-  const { camadas } = materia;
-  const paleta = paletaDa(materia.id);
-  const destaque = sobre ?? foco ?? fixa;
-
-  const estado = (c: Camada) => {
-    if (c.revisao) return t("revisar", "review");
-    if (c.kind === "ok") return t("na meta", "on target");
-    if (c.kind === "mid") return t("a caminho", "on the way");
-    if (c.kind === "low") return t("abaixo", "below");
-    return t("não começou", "not started");
-  };
-
-  const naMeta = camadas.filter((c) => c.kind === "ok" && !c.revisao).length;
-  const aRevisar = camadas.filter((c) => c.revisao).length;
-  const resumo =
-    t(`${naMeta} de ${camadas.length} na meta.`, `${naMeta} of ${camadas.length} on target.`) +
-    (aRevisar ? " " + t(`${aRevisar} para revisar.`, `${aRevisar} to review.`) : "");
-  const descricao = t(
-    `Montanha de ${materia.nome}. Da base ao topo: ${camadas.map((c) => `${c.nome}, ${c.kind ? `${c.valor} de 100, ` : ""}${estado(c)}`).join("; ")}.`,
-    `${materia.nome} mountain. From base to top: ${camadas.map((c) => `${c.nome}, ${c.kind ? `${c.valor} of 100, ` : ""}${estado(c)}`).join("; ")}.`
-  );
-
-  const troca = (id: number) => {
-    setEscolhida(id);
-    setFixa(null);
-    setFoco(null);
-    setSobre(null);
-  };
 
   return (
-    <section className="maq" aria-labelledby="maq-titulo">
-      {titulo}
-      <p className="mt-1 text-muted">
-        {t("Cada camada é uma competência. Quanto mais você domina, mais grossa ela fica.", "Each layer is a learning outcome. The more you master it, the thicker it gets.")}
+    <div className="maq">
+      <p className="max-w-[80ch] text-ink">
+        {t("Cada camada é uma competência: quanto mais grossa, mais você sabe. O tracejado é o que falta. A nota sobe quando você acerta e cai quando erra ou fica tempo sem revisar. A meta é 80 de 100.", "Each layer is a learning outcome: the thicker it is, the more you know. The dashed part is what's left. Your score goes up when you answer correctly and down when you miss or go too long without a review. The goal is 80 out of 100.")}
       </p>
 
       {materias.length > 1 && (
         <div className="maq-materias" role="group" aria-label={t("Matéria", "Course")}>
           {materias.map((m) => (
-            <button key={m.id} type="button" className="maq-materia" aria-pressed={m.id === materia.id} onClick={() => troca(m.id)}>
-              {m.nome}
+            <button
+              key={m.id}
+              type="button"
+              className="maq-materia"
+              aria-pressed={m.id === materia.id}
+              onClick={() => {
+                setEscolhida(m.id);
+                ligacao.limpa();
+              }}
+            >
+              <span>{m.nome}</span>
+              <small>{resumoMaquete(m, t)}</small>
             </button>
           ))}
         </div>
       )}
 
-      <p className="maq-resumo" role="status">{resumo}</p>
-
       <div className="maq-mesa">
-        <Palco
+        <PalcoMaquete
           key={materia.id}
-          chao={paleta.chao}
-          descricao={descricao}
-          cena={{ camadas, semente: materia.id, cores: paleta.camadas, marca: camadas.findIndex((c) => c.id === destaque) }}
+          descricao={descreveMaquete(materia, t)}
+          cena={{ camadas: materia.camadas, semente: materia.id, marca: materia.camadas.findIndex((c) => c.id === ligacao.destaque) }}
         />
-        <ol className="maq-lista" aria-label={t("Camadas, do topo para a base", "Layers, from top to base")}>
-          {camadas
-            .map((c, k) => (
-              <li
-                key={c.id}
-                className={`maq-linha${c.revisao ? " maq-solta" : ""}${c.kind ? "" : " maq-falta"}`}
-                style={{ "--maq-cor": rgb(corDa(paleta.camadas, k, camadas.length)) } as CSSProperties}
-                onPointerEnter={(e) => e.pointerType === "mouse" && setSobre(c.id)}
-                onPointerLeave={() => setSobre(null)}
-              >
-                <button
-                  type="button"
-                  className="maq-camada"
-                  aria-pressed={fixa === c.id}
-                  onClick={() => {
-                    setFixa(fixa === c.id ? null : c.id);
-                    setFoco(null);
-                    setSobre(null);
-                  }}
-                  onFocus={(e) => e.currentTarget.matches(":focus-visible") && setFoco(c.id)}
-                  onBlur={() => setFoco(null)}
-                >
-                  <span className="maq-rotulo">{c.nome}</span>
-                  <span className="maq-valor">
-                    {c.kind && <b>{c.valor}</b>}
-                    <span>{estado(c)}</span>
-                  </span>
-                </button>
-                {c.revisao && c.revisao.ova_id != null && (
-                  <a
-                    className="btn btn-gh btn-sm maq-revisar"
-                    href={`#/modulo/${c.revisao.ova_id}/quiz`}
-                    aria-label={t(`Revisar ${c.nome}`, `Review ${c.nome}`)}
-                  >
-                    {t("Revisar", "Review")}
-                  </a>
-                )}
-              </li>
-            ))
-            .reverse()}
-        </ol>
+        <div className="maq-painel">
+          <ListaCamadas materia={materia} ligacao={ligacao} tendencia={tendencia} />
+          <PraticarOQueFalta camadas={materia.camadas} />
+        </div>
       </div>
-    </section>
+    </div>
   );
 };

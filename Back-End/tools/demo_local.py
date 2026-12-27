@@ -1,9 +1,10 @@
 """Servidor de demonstração local, sem Docker nem MySQL.
 
-    python Back-End/tools/demo_local.py [--porta 8090] [--recriar]
+    python Back-End/tools/demo_local.py [--porta 8090] [--recriar] [--pasta DIR]
 
-API Flask sobre um SQLite em Back-End/.demo_local/demo.db, só em 127.0.0.1, com a IA
-em modo mock, três matérias e um aluno no meio do caminho. Sem --recriar o progresso é
+API Flask sobre um SQLite em Back-End/.demo_local/demo.db (ou DIR/demo.db), só em
+127.0.0.1, com a IA em modo mock, três matérias, um aluno no meio do caminho (Bruno),
+duas turmas, a professora e a coordenadora. Sem --recriar o progresso é
 reaproveitado; com ele, começa do zero. Não lê .env (por isso serve com waitress: o
 app.run do Flask carregaria o .env se o python-dotenv estivesse instalado).
 """
@@ -12,6 +13,7 @@ import datetime
 import importlib
 import os
 import pkgutil
+import random
 import secrets
 import socket
 import sys
@@ -26,10 +28,18 @@ ORIGENS = "http://127.0.0.1:5173,http://localhost:5173"
 # ---------------------------------------------------------------------------
 # Ambiente (tudo ANTES de importar o pacote edubot, que lê a config no import)
 # ---------------------------------------------------------------------------
+def usar_pasta(pasta):
+    global PASTA, BANCO
+    PASTA = os.path.abspath(pasta)
+    BANCO = os.path.join(PASTA, "demo.db")
+
+
 def preparar_pasta(recriar):
     os.makedirs(PASTA, exist_ok=True)
-    with open(os.path.join(PASTA, ".gitignore"), "w", encoding="utf-8") as f:
-        f.write("*\n")  # banco e segredo nunca entram no git
+    ignorar = os.path.join(PASTA, ".gitignore")
+    if not os.path.exists(ignorar):  # --pasta pode apontar para uma pasta que já tem o seu
+        with open(ignorar, "w", encoding="utf-8") as f:
+            f.write("*\n")  # banco e segredo nunca entram no git
     if recriar:
         apagar_banco()
 
@@ -509,6 +519,266 @@ def semear():
 
 
 # ---------------------------------------------------------------------------
+# Turma, coordenação e o que os painéis de professor e gestor leem. Nada aqui grava
+# em nome do Bruno (student_id 1): os números dele são os de semear().
+# ---------------------------------------------------------------------------
+# (RA, nome, perfil, turma, dias desde o último acesso, sequência, ranking,
+#  módulos em ordem de estudo como (módulo, % lido, dias atrás))
+TURMA = [
+    (11, "Larissa Monteiro Prado", "topo", 1, 1, 12, True,
+     ((6, 100, 34), (7, 100, 27), (3, 100, 20), (4, 100, 13), (1, 100, 6), (2, 100, 3), (5, 100, 1))),
+    (12, "Rafael Tanaka", "topo", 1, 1, 9, True,
+     ((3, 100, 31), (4, 100, 24), (5, 100, 17), (6, 100, 12), (7, 100, 8), (1, 100, 4), (2, 100, 1))),
+    (13, "Maria Eduarda Albuquerque Cavalcanti de Figueiredo Nascimento", "bom", 1, 1, 5, True,
+     ((6, 100, 30), (7, 100, 22), (3, 100, 15), (1, 100, 5), (4, 80, 1))),
+    (14, "João Pedro Sampaio", "bom", 1, 1, 3, True,
+     ((3, 100, 26), (6, 100, 18), (1, 100, 9), (7, 100, 4), (2, 75, 1))),
+    (15, "Camila Ferreira dos Santos", "bom", 1, 2, 1, False,
+     ((6, 100, 28), (1, 100, 19), (3, 100, 11), (4, 100, 5), (7, 70, 2))),
+    (16, "Ana Sá", "meio", 1, 2, 2, True,
+     ((6, 100, 25), (3, 100, 14), (1, 90, 6), (7, 65, 2))),
+    (17, "Thiago Ribeiro Lima", "meio", 1, 3, 0, False,
+     ((3, 100, 23), (6, 100, 10), (4, 60, 3))),
+    (18, "Juliana Oliveira", "meio", 1, 4, 0, False,
+     ((6, 100, 29), (1, 100, 16), (3, 75, 4))),
+    (19, "Gustavo Henrique Barros", "risco", 1, 9, 0, False,
+     ((6, 65, 15), (3, 10, 9))),
+    (20, "Letícia Moraes", "risco", 1, 13, 0, False,
+     ((3, 62, 21), (6, 12, 13))),
+    (21, "Diego Araújo", "nunca", 1, None, 0, False, ()),
+    # Segunda turma, pequena: só Cálculo e Nuvem.
+    (31, "Beatriz Nunes", "bom", 2, 1, 4, True, ((3, 100, 17), (6, 100, 9), (4, 100, 1))),
+    (32, "Vinícius Cardoso", "meio", 2, 3, 0, False, ((6, 100, 20), (3, 85, 3))),
+    (33, "Fernanda Lopes", "meio", 2, 2, 1, False, ((3, 100, 12), (7, 70, 2))),
+]
+# Quem entrou no ranking aparece com o apelido que escolheu.
+APELIDOS = {11: "Lari", 12: "Tanaka", 13: "Duda", 14: "JP", 16: "Aninha", 31: "Bia"}
+CHANCE_DE_ERRO = {"topo": 0.04, "bom": 0.16, "meio": 0.38, "risco": 0.75}
+SECOES_DIFICEIS = {"medicao", "cnot", "regra-da-cadeia"}
+
+
+def semear_turma():
+    from edubot.api.auth import hash_password
+    from edubot.data.models.access_log import AccessLog
+    from edubot.data.models.agent_decisions import AgentDecisions
+    from edubot.data.models.alerts import Alerts
+    from edubot.data.models.answers import Answers
+    from edubot.data.models.attempts import Attempts
+    from edubot.data.models.classes import Classes, ClassSubjects
+    from edubot.data.models.interventions import Interventions
+    from edubot.data.models.learning_events import LearningEvents
+    from edubot.data.models.ova_progress import OVAProgress
+    from edubot.data.models.ova_section_progress import OVASectionProgress
+    from edubot.data.models.questions import Questions
+    from edubot.data.models.resource_progress import ResourceProgress
+    from edubot.data.models.resources import Resources
+    from edubot.data.models.review_schedule import ReviewSchedule
+    from edubot.data.models.student_mastery_history import StudentMasteryHistory
+    from edubot.data.models.students import Students
+    from edubot.services.consents import set_consent
+    from edubot.services.gamification import award, check_achievements, update_streak
+    from edubot.services.mastery import update_on_attempt
+
+    rng = random.Random(2026)
+    agora = datetime.datetime.now()
+    hoje = agora.date()
+    utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+    def momento(dias, hora=19, minuto=0):
+        return datetime.datetime.combine(hoje - datetime.timedelta(days=dias), datetime.time(hora, minuto))
+
+    def evento(sid, verbo, tipo, objeto, quando, **contexto):
+        LearningEvents.create(student_id=sid, verb=verbo, object_type=tipo, object_id=objeto,
+                              context=contexto or None, occurred_at=quando)
+
+    def acesso(sid, dias):
+        AccessLog.create(student_id=sid, method="senha", email=None,
+                         accessed_at=utc - datetime.timedelta(days=dias, minutes=rng.randrange(600)))
+
+    Classes.create(class_id=2, course_id=1, class_name="Engenharia de Computação (noturno)",
+                   class_name_en="Computer Engineering (evening)", term=f"{hoje.year}.2",
+                   created_at=momento(60))
+    for materia in (2, 3):
+        ClassSubjects.create(class_id=2, subject_id=materia)
+
+    Students.create(student_id=4, ra="4", student_password=hash_password("4"),
+                    student_name="Patrícia Nogueira", course_id=1, class_id=None,
+                    is_admin=True, role="admin")
+
+    conteudo = {m["ova"]: m["secoes"] for m in MODULOS}
+    questoes, atividades = {}, {}
+    for item in Questions.select().order_by(Questions.question_id):
+        questoes.setdefault(item.__data__["ova_id"], []).append(item)
+    for item in Resources.select().order_by(Resources.resource_id):
+        atividades.setdefault(item.__data__["ova_id"], []).append(item.resource_id)
+
+    erros_na_dificil = 0
+    for ra, nome, perfil, turma, ultimo, sequencia, ranking, modulos in TURMA:
+        aluno = Students.create(student_id=ra, ra=str(ra), student_password=hash_password(str(ra)),
+                                student_name=nome, course_id=1, class_id=turma, nickname=APELIDOS.get(ra),
+                                is_admin=False, role="aluno")
+        if perfil == "nunca":
+            # Linha sem data: sem ela o painel do professor não lista quem nunca entrou.
+            OVAProgress.create(student_id=ra, ova_id=6, perc_scrolled=0, completed=False,
+                               read_time=0, last_access=None)
+            continue
+        set_consent(aluno, "tracking_pedagogico", True)
+        set_consent(aluno, "ia_sobre_dados", True)
+        if ranking:
+            set_consent(aluno, "ranking_turma", True)
+
+        for ova, perc, dias in modulos:
+            OVAProgress.create(student_id=ra, ova_id=ova, perc_scrolled=perc, completed=perc == 100,
+                               read_time=int(perc * rng.uniform(7, 10)), last_access=momento(dias, 18))
+            secoes = conteudo[ova]
+            for indice, secao in enumerate(secoes[:max(1, round(len(secoes) * perc / 100))]):
+                dificil = secao["id"] in SECOES_DIFICEIS
+                OVASectionProgress.create(
+                    student_id=ra, ova_id=ova, section_id=secao["id"], section_index=indice,
+                    active_seconds=int(rng.uniform(50, 110) * (2.6 if dificil else 1)),
+                    max_scroll_perc=100, visits=rng.randint(2, 3) if dificil else 1,
+                    last_access=momento(dias, 18, 10))
+            if perc == 100 and perfil != "risco":
+                for recurso in atividades.get(ova, []):
+                    ResourceProgress.create(student_id=ra, resource_id=recurso, perc_consumed=100,
+                                            seconds_consumed=rng.randint(180, 420), completed=True,
+                                            last_access=momento(dias, 18, 40))
+            if perc < 60:  # quiz travado, como no app
+                continue
+            for indice, item in enumerate(questoes[ova]):
+                certa = item.answer
+                erradas = [letra for letra in "abcd" if letra != certa]
+                acertou = rng.random() >= CHANCE_DE_ERRO[perfil]
+                marcada = None
+                # Três questões de comportamento conhecido, para "saúde das questões".
+                if ova == 6 and indice == 0:        # fácil demais
+                    acertou, marcada = True, certa
+                elif ova == 6 and indice == 1:      # dois distratores que ninguém marca
+                    marcada = certa if acertou else erradas[0]
+                elif ova == 1 and indice == 3:      # difícil demais (o Bruno também errou)
+                    acertou, marcada = False, erradas[erros_na_dificil % 3]
+                    erros_na_dificil += 1
+                quando = momento(dias, 19, indice * 3)
+                tentativas = [(acertou, quando, marcada)]
+                if not acertou and perfil in ("topo", "bom") and not (ova == 1 and indice == 3):
+                    tentativas.append((True, momento(dias, 19, indice * 3 + 1),
+                                       certa if marcada else None))
+                for ok, instante, letra in tentativas:
+                    Attempts.create(student_id=ra, question_id=item.question_id, is_correct=ok,
+                                    attempt_time=instante)
+                    if ok:
+                        Answers.create(student_id=ra, question_id=item.question_id)
+                    comp = item.__data__["competency_id"]
+                    dominio = update_on_attempt(ra, comp, ok, now=instante)
+                    StudentMasteryHistory.replace(student_id=ra, competency_id=comp,
+                                                  snapshot_date=instante.date(), p_mastery=dominio).execute()
+                    evento(ra, "answered", "question", item.question_id, instante,
+                           correct=ok, **({"selected": letra} if letra else {}))
+
+        # Dias de estudo: as últimas 4 semanas e as 4 anteriores (antes x depois).
+        recentes, antigos = {"topo": (14, 8), "bom": (10, 7), "meio": (6, 5), "risco": (2, 6)}[perfil]
+        dias_ativos = {ultimo}
+        dias_ativos.update(rng.sample(range(ultimo + 1, 27), min(recentes, 26 - ultimo) - 1))
+        dias_ativos.update(rng.sample(range(29, 55), antigos))
+        for dias in sorted(dias_ativos, reverse=True):
+            evento(ra, "logged_in", "session", None, momento(dias, 17, 30))
+            if dias < 27:
+                acesso(ra, dias)
+        if perfil in ("topo", "bom"):
+            ova = modulos[-1][0]
+            for verbo, tipo, objeto, vezes in (("companion_spoke", "session", None, 2),
+                                               ("played", "ova_section", ova, 3),
+                                               ("companion_listened", "session", None, 2),
+                                               ("companion_explain", "ova", ova, 1)):
+                for i in range(rng.randint(1, vezes)):
+                    evento(ra, verbo, tipo, objeto, momento(ultimo, 18, 20 + i))
+
+        for dias in range(ultimo + sequencia - 1, ultimo - 1, -1) if sequencia else ():
+            dia = hoje - datetime.timedelta(days=dias)
+            update_streak(ra, today=dia)
+            award(ra, "dia_de_estudo", today=dia)
+        for ova, perc, dias in modulos:
+            if perc == 100 and perfil != "risco":
+                dia = hoje - datetime.timedelta(days=dias)
+                award(ra, "modulo_concluido", "ova", ova, today=dia)
+                award(ra, "quiz_do_modulo", "ova", ova, today=dia)
+        check_achievements(ra)
+
+        # Revisões: quem anda em dia só tem agendadas; o resto acumula vencidas.
+        vistas = sorted({q.__data__["competency_id"] for ova, perc, _ in modulos if perc >= 60
+                         for q in questoes[ova]})
+        vencidas = {"topo": 0, "bom": 0, "meio": 2, "risco": 3}[perfil]
+        for i, comp in enumerate(vistas[:4]):
+            atrasada = i < vencidas
+            ReviewSchedule.create(
+                student_id=ra, competency_id=comp, interval_days=7,
+                due_date=hoje + datetime.timedelta(days=-i if atrasada else 3 + i * 3),
+                status="vencida" if atrasada else "agendada", created_by="rule", created_at=momento(10))
+
+    # Coordenação e professora também aparecem no registro de acessos.
+    for sid, dias in ((2, 1), (2, 3), (2, 8), (4, 2), (4, 9)):
+        acesso(sid, dias)
+
+    # Histórico do agente (60 dias): intervenção + decisão com o desfecho.
+    # (RA, tipo, formato, desfecho, dias atrás)
+    for ra, tipo, formato, desfecho, dias in (
+            (13, "reforco_sugerido", "video", "melhorou", 33), (14, "reforco_sugerido", "video", "aceita", 29),
+            (16, "reforco_sugerido", "texto", "melhorou", 24), (17, "reforco_sugerido", "podcast", "dispensada", 19),
+            (18, "reforco_sugerido", "video", "aceita", 12), (32, "reforco_sugerido", "texto", None, 2),
+            (16, "erro_quiz", "texto", "aceita", 21), (17, "erro_quiz", "video", "melhorou", 17),
+            (18, "erro_quiz", "texto", "expirada", 26), (19, "erro_quiz", "video", "dispensada", 14),
+            (32, "erro_quiz", "video", "melhorou", 9), (18, "erro_quiz", "podcast", None, 3),
+            (19, "inatividade", "texto", "expirada", 22), (20, "inatividade", "video", "dispensada", 16),
+            (15, "inatividade", "texto", "aceita", 27), (33, "inatividade", "podcast", "aceita", 18),
+            (20, "inatividade", "texto", None, 4),
+            (11, "ova_personalizada", "video", "aceita", 15), (12, "ova_personalizada", "texto", "melhorou", 11),
+            (14, "ova_personalizada", "video", "melhorou", 7), (31, "ova_personalizada", "podcast", "dispensada", 8)):
+        AgentDecisions.create(student_id=ra, trigger_type="sweep", mock=True, outcome=desfecho,
+                              input_digest={"tipo": tipo, "formato_sugerido": formato},
+                              created_at=momento(dias, 8))
+        Interventions.create(student_id=ra, date=hoje - datetime.timedelta(days=dias), type=tipo,
+                             description="Separei um reforço curto para você retomar o conteúdo.",
+                             description_en="I set aside a short review to help you catch up.",
+                             result=desfecho or "pendente")
+
+    nomes = {linha[0]: linha[1] for linha in TURMA}
+    for ra, tipo, severidade, pt, en, dias, lido in (
+            (19, "inatividade", "alta", "sem acesso há 9 dias e com o quiz abaixo do esperado",
+             "inactive for 9 days, with quiz results below expectations", 2, False),
+            (20, "risco_evasao", "alta", "duas semanas sem estudar, com revisões acumuladas",
+             "two weeks without studying, with overdue reviews piling up", 3, False),
+            (21, "inatividade", "media", "ainda não entrou na plataforma", "has not signed in yet", 5, False),
+            (18, "erro_quiz", "media", "errou várias questões nos últimos quizzes",
+             "missed several questions in recent quizzes", 3, False),
+            (17, "reforco_sugerido", "baixa", "pode se beneficiar de um reforço em Regras de derivação",
+             "could benefit from extra practice on Differentiation rules", 2, False),
+            (33, "erro_quiz", "baixa", "teve dificuldade em Limites", "struggled with Limits", 6, False),
+            (15, "inatividade", "media", "ficou uma semana sem acessar", "was away for a week", 12, True)):
+        Alerts.create(student_id=ra, type=tipo, message=f"{nomes[ra]}: {pt}",
+                      message_en=f"{nomes[ra]}: {en}", severity=severidade,
+                      created_at=momento(dias, 8), read=lido)
+
+    # Fila de aprovação: duas mensagens propostas, ligadas à decisão que as gerou.
+    for ra, mensagem, motivo, dias in (
+            (19, "Gustavo, senti sua falta. Que tal retomar por Limites? São 15 minutos, "
+                 "e eu tiro as dúvidas com você.",
+             "9 dias sem acesso e maioria das respostas do quiz erradas.", 1),
+            (20, "Letícia, suas revisões ficaram paradas. Quer marcar 20 minutos esta semana "
+                 "para recomeçarmos juntas?",
+             "13 dias sem acesso e revisões vencidas.", 1)):
+        decisao = AgentDecisions.create(student_id=ra, trigger_type="sweep", mock=True,
+                                        input_digest={"tipo": "mensagem_proposta"},
+                                        created_at=momento(dias, 8))
+        Alerts.create(student_id=ra, type="mensagem_proposta",
+                      message=f"Mensagem proposta para {nomes[ra]}",
+                      message_en=f"Proposed message for {nomes[ra]}", severity="alta",
+                      created_at=momento(dias, 8), read=False, status="aguardando_aprovacao",
+                      decision_id=decisao.decision_id,
+                      proposed_action={"type": "intervencao_do_tutor", "mensagem_aluno": mensagem,
+                                       "justificativa": motivo})
+
+
+# ---------------------------------------------------------------------------
 # Autoteste
 # ---------------------------------------------------------------------------
 def autoteste(app, novo):
@@ -553,6 +823,38 @@ def autoteste(app, novo):
            f"domínio pouco variado: {situacao}")
     exigir(sorted(x["competency_id"] for x in revisoes) == [10, 11] and all(x["vencida"] for x in revisoes),
            f"esperadas 2 revisões vencidas de Nuvem, veio {revisoes}")
+    autoteste_equipe(cliente, exigir)
+
+
+def autoteste_equipe(cliente, exigir):
+    """Professora (RA 2) e coordenadora (RA 4): todo painel precisa ter conteúdo."""
+    for ra in ("2", "4"):
+        r = cliente.post("/login", json={"ra": ra, "password": ra})
+        exigir(r.status_code == 200, f"/login do RA {ra} respondeu {r.status_code}")
+        cab = {"Authorization": "Bearer " + r.get_json(force=True)["token"]}
+
+        def pegar(rota):
+            resposta = cliente.get(rota, headers=cab)
+            exigir(resposta.status_code == 200, f"RA {ra}: {rota} respondeu {resposta.status_code}")
+            return resposta.get_json(force=True)
+
+        turmas = {(c["class_id"], c["subject_id"]): c for c in pegar("/tutor/classes")["turmas"]}
+        exigir(sorted(turmas) == [(1, 1), (1, 2), (1, 3), (2, 2), (2, 3)], f"turmas: {sorted(turmas)}")
+        alunos = {a["ra"]: a for a in pegar("/tutor/turma?class_id=1")["alunos"]}
+        exigir(sorted(alunos, key=int) == ["1"] + [str(n) for n in range(11, 22)],
+               f"alunos da turma 1: {sorted(alunos)}")
+        risco = sorted(a for a, v in alunos.items() if v["risco"]["em_risco"])
+        exigir(risco == ["19", "20"], f"em risco deveriam ser os RAs 19 e 20, veio {risco}")
+        exigir(alunos["21"]["dias_sem_acesso"] is None, "o RA 21 nunca deveria ter entrado")
+        for rota, chave in (("/tutor/alerts", "alertas"), ("/tutor/queue", "fila"),
+                            ("/tutor/mastery", "competencias"), ("/tutor/mastery", "matriz"),
+                            ("/tutor/question-health", "questoes"), ("/tutor/agent-kpi", "kpis"),
+                            ("/tutor/agent-kpi", "kpis_por_formato"), ("/tutor/engagement", "em_risco"),
+                            ("/tutor/overview", "por_assunto"), ("/tutor/overview", "secoes_dificeis"),
+                            ("/tutor/overview", "lacunas_conteudo")):
+            exigir(pegar(rota)[chave], f"RA {ra}: {rota} veio com '{chave}' vazio")
+        exigir(len(pegar("/tutor/queue")["fila"]) == 2, "esperados 2 itens na fila")
+        exigir(pegar("/tutor/student/13")["estudante"]["ra"] == "13", "detalhe do RA 13")
 
 
 def porta_ocupada(porta):
@@ -567,7 +869,9 @@ def main():
     args = argparse.ArgumentParser(description="API de demonstração local (SQLite, IA mock).")
     args.add_argument("--porta", type=int, default=8090)
     args.add_argument("--recriar", action="store_true", help="apaga o banco e começa do zero")
+    args.add_argument("--pasta", default=PASTA, help="pasta do banco (padrão: Back-End/.demo_local)")
     args = args.parse_args()
+    usar_pasta(args.pasta)
     if porta_ocupada(args.porta):
         sys.exit(f"A porta {args.porta} já está em uso. Feche o outro servidor ou use --porta.")
 
@@ -594,6 +898,7 @@ def main():
         novo = not Students.select().exists()
         if novo:
             semear()
+            semear_turma()
     try:
         autoteste(app, novo)
     except (AssertionError, KeyError) as erro:
@@ -601,7 +906,13 @@ def main():
         if novo:
             apagar_banco()
         sys.exit(f"AUTOTESTE FALHOU: {erro}" + ("" if novo else "  (tente --recriar)"))
+    # WAL: leitura e escrita ao mesmo tempo (duas abas abertas davam "database is locked").
+    db.execute_sql("PRAGMA journal_mode=WAL")
     db.close()
+    # A transação já nasce de escrita e espera a vez. A que lê primeiro e grava depois falha
+    # na hora se outra aba gravou nesse meio-tempo, por mais longa que seja a espera.
+    abrir = db.begin
+    db.begin = lambda lock_type=None: abrir(lock_type or "IMMEDIATE")
 
     url = f"http://127.0.0.1:{args.porta}"
     print(f"""
@@ -614,10 +925,13 @@ Autoteste: OK.
 2. Abra http://127.0.0.1:5173 e entre com:
      Aluno:      RA 1, senha 1  (Bruno Costa)
      Professora: RA 2, senha 2  (Marina Alves)
+     Coordenação: RA 4, senha 4 (Patrícia Nogueira) -> #/gestor
+     Colegas:    RA 11 a 21 e 31 a 33, senha = RA (19 e 20 em risco; 21 nunca entrou)
+     (#/acessos exige login Google do dono; não funciona nesta demonstração.)
 
 Ctrl+C encerra. Para voltar ao começo: --recriar.
 """, flush=True)
-    serve(app, host="127.0.0.1", port=args.porta, ident=None, threads=4)
+    serve(app, host="127.0.0.1", port=args.porta, ident=None, threads=8, connection_limit=400)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,12 @@
 /*
-Página da MATÉRIA (#/materia/:id): a montanha grande com o boneco onde o aluno parou e
-um painel que diz o que falta, com link para cada passo; embaixo, os módulos em ordem
-(ModuleCard) e o atalho para a prática personalizada. O que o aluno já sabe (domínio por
-resultado de aprendizagem) mora em "Meu progresso", na maquete.
+Página da MATÉRIA (#/materia/:id): a montanha grande, que o aluno vê de dois jeitos (o
+caminho ou o que já sabe), e embaixo os módulos em ordem, com os passos de cada um.
 
 Quem volta de uma leitura ou de um quiz vê a caminhada até o ponto novo (trilha/Montanha).
-Professor em prévia vê o cabeçalho simples, sem andamento de aluno.
+Professor em prévia vê só o cabeçalho e os módulos, sem andamento de aluno.
 */
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
+import { useState } from "react";
 import { OvaState, StudentProfile } from "../services/api";
 import { NEW_OVA_SUBJECT_KEY } from "../services/authoring";
 import { safeSet } from "../services/storage";
@@ -16,20 +15,19 @@ import { plural } from "../services/format";
 import { groupBySubject } from "../services/subjects";
 import { ModuleCard } from "./ModuleCard";
 import { classLabel } from "./SubjectBlock";
-import { Explorador } from "./brand/Explorador";
-import { Subida } from "./trilha/Subida";
+import { Subida, TrocaVista, type Vista } from "./trilha/Subida";
+import { passoDeAgora, situacao } from "./trilha/textos";
 import { useTrilhas } from "./trilha/useTrilhas";
-import { kindOf } from "./ui/DomainMountains";
+import { Voltar } from "./ui/Voltar";
 
 interface SubjectPageProps {
   profile: StudentProfile;
   subjectId: number;
   onBack: () => void;
   onOpenModule: (ova: OvaState) => void;
-  onOpenPractice: () => void;
 }
 
-export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPractice }: SubjectPageProps) => {
+export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule }: SubjectPageProps) => {
   const t = useT();
   const { lang } = useLanguage();
   const group = groupBySubject(profile, profile.estudante.curso ?? "").find((g) => g.subject_id === subjectId);
@@ -37,14 +35,13 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
   // Professor/coordenador: atalho para gerar um módulo desta matéria a partir do plano de aula.
   const isStaff = profile.estudante.role === "tutor" || profile.estudante.role === "admin";
   const { trilhas } = useTrilhas(profile, !isStaff);
-  const needsPractice = outcomes.some((c) => c.status !== "desenvolvida" && (c.tentativas ?? 0) > 0);
-  const atGoal = outcomes.filter((c) => kindOf(c) === "ok").length;
+  const [vista, setVista] = useState<Vista>("caminho");
 
   if (!group) {
     return (
-      <div className="card p-6 text-muted">
-        {t("Matéria não encontrada.", "Course not found.")}{" "}
-        <button onClick={onBack} className="font-semibold text-trail-text underline underline-offset-[3px]">{t("Voltar", "Back")}</button>
+      <div className="space-y-4">
+        <h1 className="h-display text-ink">{t("Matéria não encontrada", "Course not found")}</h1>
+        <button type="button" onClick={onBack} className="btn btn-pri">{t("Ver todas as matérias", "See all courses")}</button>
       </div>
     );
   }
@@ -52,19 +49,18 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
   const turma = profile.estudante.turma;
   const contagem = plural(group.ovas.length, lang, ["módulo", "módulos"], ["module", "modules"]);
   const trilha = trilhas.find((x) => x.id === subjectId);
+  const passo = !isStaff && trilha ? passoDeAgora(trilha) : null;
 
   return (
-    <section className="space-y-8">
-      {isStaff || !trilha ? (
-        <div className="card flex flex-wrap items-end justify-between gap-4 p-6">
-          <div>
-            <button type="button" onClick={onBack} className="mb-1 min-h-[44px] text-muted underline underline-offset-4 hover:text-ink">
-              {t("Todas as matérias", "All courses")}
-            </button>
+    <section className="space-y-10">
+      <div>
+        <Voltar onClick={onBack}>{t("Todas as matérias", "All courses")}</Voltar>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div className="min-w-0">
             <h1 className="h-display text-ink">{group.nome}</h1>
-            <p className="mt-2 text-muted">{turma ? `${classLabel(turma.nome, turma.periodo)}, ${contagem}` : contagem}</p>
+            <p className="mt-1 text-muted">{isStaff && turma ? `${classLabel(turma.nome, turma.periodo)}, ${contagem}` : trilha ? situacao(trilha, lang, t) : contagem}</p>
           </div>
-          {isStaff && (
+          {isStaff ? (
             <button
               type="button"
               onClick={() => {
@@ -74,53 +70,26 @@ export const SubjectPage = ({ profile, subjectId, onBack, onOpenModule, onOpenPr
               className="btn btn-acc"
             >
               <Sparkles size={18} aria-hidden="true" />
-              {t("Criar OVA com IA", "Create module with AI")}
+              {t("Criar módulo com IA", "Create module with AI")}
             </button>
+          ) : (
+            outcomes.length > 0 && <TrocaVista vista={vista} onTroca={setVista} />
           )}
         </div>
-      ) : (
-        <Subida trilha={trilha} alunoId={profile.estudante.student_id} onBack={onBack} />
-      )}
-
-      <div>
-        <h2 className="h-sec mb-4 text-ink">{t("Módulos", "Modules")}</h2>
-        <ol className="grid items-start gap-4 lg:grid-cols-2">
-          {group.ovas.map((ova, index) => (
-            <li key={ova.ova_id}>
-              <ModuleCard ova={ova} index={index} onOpen={() => onOpenModule(ova)} />
-            </li>
-          ))}
-        </ol>
+        {!isStaff && trilha && <Subida trilha={trilha} alunoId={profile.estudante.student_id} vista={outcomes.length ? vista : "caminho"} competencias={outcomes} />}
       </div>
 
-      {!isStaff && (outcomes.length > 0 || needsPractice) && (
-        <div className="card flex flex-wrap items-center gap-x-8 gap-y-5 p-6">
-          <Explorador estado={needsPractice ? "encorajando" : "meta"} size={72} />
-          <div className="min-w-[240px] flex-1">
-            {outcomes.length > 0 && (
-              <p className="text-[17px] font-semibold text-ink">
-                {t(`${atGoal} de ${outcomes.length} assuntos na meta`, `${atGoal} of ${outcomes.length} topics at goal`)}
-              </p>
-            )}
-            {needsPractice && (
-              <p className="mt-1 text-ink">
-                {t("A Learnia monta uma trilha curta com o que você mais errou nesta matéria.",
-                   "Learnia builds a short path around what you missed most in this course.")}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-3">
-            {needsPractice && (
-              <button type="button" onClick={onOpenPractice} className="btn btn-pri">
-                {t("Ver trilha de reforço", "See practice path")}
-                <ArrowRight size={16} className="arw" aria-hidden="true" />
-              </button>
-            )}
-            {outcomes.length > 0 && (
-              <a href="#/progresso" className="btn btn-gh">{t("Ver o que você já sabe", "See what you already know")}</a>
-            )}
-          </div>
-        </div>
+      {trilha && (
+        <section aria-labelledby="modulos">
+          <h2 id="modulos" className="h-sec mb-4 text-ink">{t("Módulos", "Modules")}</h2>
+          <ol className="grid items-start gap-4 lg:grid-cols-2">
+            {trilha.modulos.map((m, index) => (
+              <li key={m.ova.ova_id}>
+                <ModuleCard modulo={m} index={index} agora={passo?.mod === index ? passo.etapa : undefined} neutro={isStaff} onOpen={() => onOpenModule(m.ova)} />
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
     </section>
   );

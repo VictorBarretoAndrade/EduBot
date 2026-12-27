@@ -1,205 +1,158 @@
 /*
-"Minhas matérias": a home do aluno. Cada matéria é uma montanha dentro do próprio
-quadrado; o boneco "Você" está onde o aluno parou e o botão grande leva direto ao
-próximo passo. Acima dos quadros, a Rota ("Quanto tempo você tem agora?") monta uma
-sequência curta. "Para fazer" segue sendo o único lugar onde o aluno age sobre o que
-o tutor sugeriu (C.2). As regras do desenho estão em trilha/modelo.ts.
+"Minhas matérias": a tela inicial do aluno, em três perguntas. Onde estou (cada matéria é
+uma montanha no próprio quadro), o que faço agora (o botão grande e a Rota: "Quanto tempo
+você tem agora?") e o que ficou para fazer. "Para fazer" é o único lugar onde o aluno age
+sobre o que o tutor sugeriu (C.2). As regras do desenho estão em trilha/modelo.ts.
 */
 import { useInterventions } from "../hooks/useInterventions";
-import { ArrowRight, CalendarClock, Square, Volume2, X } from "lucide-react";
-import { ReactNode, useEffect, useState } from "react";
-import {
-  GamificationMe,
-  ReviewItem,
-  StudentProfile,
-  UnreadIntervention,
-  getEdubotRecommendation,
-  getGamificationMe,
-  getReviews
-} from "../services/api";
+import { useMedia } from "../hooks/useMedia";
+import { ArrowRight, CalendarClock, MessageCircle, Square, Volume2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ReviewItem, StudentProfile, UnreadIntervention, getEdubotRecommendation } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { useSpeech } from "../hooks/useSpeech";
-import { CompanionAvatar } from "./brand/CompanionAvatar";
-import { Explorador } from "./brand/Explorador";
-import { Lab } from "./ui/Relevo";
+import { BandeiraMini } from "./ui/Relevo";
 import { REFORCO_COMP_KEY, competencyFromDescription, stripCompetencyMarker } from "../services/reinforcementTarget";
-import { WeeklyGoalsCard } from "./Gamification";
+import { Placar, WeeklyGoals } from "./Gamification";
 import { safeSet } from "../services/storage";
 import { noticeTypeLabel } from "../services/labels";
 import { plural } from "../services/format";
 import { classLabel } from "./SubjectBlock";
 import { MontanhaQuadro } from "./trilha/Montanha";
-import { RotaDoDia } from "./trilha/Rota";
-import { trilhaAtual } from "./trilha/modelo";
-import { useRota } from "./trilha/rotaDados";
+import { RotaDoDia, paradasPorMateria } from "./trilha/Rota";
+import { linkRevisao, trilhaAtual } from "./trilha/modelo";
+import { useRota, visiveis } from "./trilha/rotaDados";
 import { acaoDa, oQueFalta, situacao } from "./trilha/textos";
 import { abreCrescendo, useTrilhas } from "./trilha/useTrilhas";
 
-// Sequência, nível e XP da semana (some quando a gamificação está desligada).
-const StreakChip = () => {
-  const t = useT();
-  const { lang } = useLanguage();
-  const [me, setMe] = useState<GamificationMe | null>(null);
-  useEffect(() => {
-    getGamificationMe().then(setMe).catch(() => setMe(null));
-  }, []);
-  if (!me || !me.enabled) return null;
-  // Relevo (voz): o histórico de estudo é o "rastro". Dados em mono, um por célula.
-  const cell = (label: string, value: ReactNode) => (
-    <div className="px-4 py-2.5">
-      <div className="k k-muted text-[10.5px]">{label}</div>
-      <div className="num mt-0.5 text-[17px] font-semibold text-ink">{value}</div>
-    </div>
-  );
-  return (
-    <div className="card flex divide-x divide-line">
-      {cell(t("Rastro", "Trail"), plural(me.streak.current_days, lang, ["dia", "dias"], ["day", "days"]))}
-      {cell(t("Nível", "Level"), me.level)}
-      {cell(t("XP · semana", "XP · week"), me.xp_week)}
-    </div>
-  );
-};
+/* Uma lista só: revisões que vencem hoje (as que não estão na rota aberta) e o que o tutor
+   sugeriu. Cada linha tem uma ação. */
+const PEDE_PRATICA = new Set(["reforco", "reforco_sugerido", "revisao_alternativa", "erro_quiz", "ova_personalizada", "personalized_ova"]);
 
-// C.2 — "Próximos passos": sugestões do Engage-Agent que o aluno ainda não tratou.
-const NextSteps = ({ persona, onOpenPractice }: { persona: string; onOpenPractice: () => void }) => {
+const ParaFazer = ({ persona, revisoes, naRota, continuar, onOpenPractice }: {
+  persona: string;
+  /** Para onde vai o recado que não é de prática: o próximo passo do aluno. */
+  continuar?: string;
+  /** null enquanto /reviews não responde. */
+  revisoes: (ReviewItem & { materia: string })[] | null;
+  naRota: number;
+  onOpenPractice: () => void;
+}) => {
   const t = useT();
   const { lang } = useLanguage();
   const { speak, stop, speaking, supported } = useSpeech();
   // U19: mesma fonte do sino (store compartilhado): dispensar aqui apaga o badge.
-  const { items: shared, loaded, dismiss, reload: load } = useInterventions();
-  const items: UnreadIntervention[] | null = loaded ? shared : null;
-  const [speakingId, setSpeakingId] = useState<number | null>(null);
-  const [asking, setAsking] = useState(false);
+  const { items, loaded, dismiss, reload } = useInterventions();
+  const [falando, setFalando] = useState<number | null>(null);
+  const [pedindo, setPedindo] = useState(false);
 
   useEffect(() => {
-    if (!speaking) setSpeakingId(null);
+    if (!speaking) setFalando(null);
   }, [speaking]);
 
-  const listen = (item: UnreadIntervention) => {
-    if (speakingId === item.intervention_id) {
+  const ouvir = (item: UnreadIntervention) => {
+    if (falando === item.intervention_id) {
       stop();
-      setSpeakingId(null);
+      setFalando(null);
       return;
     }
-    setSpeakingId(item.intervention_id);
+    setFalando(item.intervention_id);
     void speak(stripCompetencyMarker(item.descricao) || noticeTypeLabel(item.tipo, lang), lang, persona);
   };
-
-  // Ação secundária do estado vazio: pede uma sugestão sob demanda (o antigo
-  // botão do "Professor Mediador"). A sugestão vira um item desta lista.
-  const askNow = () => {
-    setAsking(true);
+  const praticar = (item: UnreadIntervention) => {
+    const alvo = competencyFromDescription(item.descricao);
+    if (alvo != null) safeSet("session", REFORCO_COMP_KEY, String(alvo));
+    dismiss(item.intervention_id);
+    onOpenPractice();
+  };
+  // Lista vazia: o aluno pode pedir uma sugestão na hora; ela entra nesta mesma lista.
+  const pedir = () => {
+    setPedindo(true);
     getEdubotRecommendation()
-      .then(load)
+      .then(reload)
       .catch(() => undefined)
-      .finally(() => setAsking(false));
+      .finally(() => setPedindo(false));
   };
 
+  const pronto = loaded && revisoes !== null;
+  const vazio = pronto && items.length === 0 && revisoes.length === 0;
   return (
-    <section aria-labelledby="next-steps-title" className="card p-5">
-      <Lab as="h2" id="next-steps-title">
-        <span>{t("Próximos passos", "Next steps")}</span>
-        <span>{t("tutor Learnia", "Learnia tutor")}</span>
-      </Lab>
-
-      {items === null ? null : items.length === 0 ? (
-        <div className="flex items-start gap-3">
-          <Explorador estado="meta" size={56} still decorative />
-          <div className="text-sm text-muted">
-            <p>{t("Você está em dia. Quando houver algo novo, aparece aqui.", "You're all caught up. New suggestions will show up here.")}</p>
-            <button
-              onClick={askNow}
-              disabled={asking}
-              className="mt-2 font-semibold text-trail-text underline decoration-1 underline-offset-[3px] hover:decoration-2 disabled:text-muted disabled:no-underline"
-            >
-              {asking ? t("Pensando…", "Thinking…") : t("Pedir uma sugestão agora", "Get a suggestion now")}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <ul className="-mx-5 divide-y divide-line border-t border-line">
-          {items.map((item) => (
-            <li key={item.intervention_id} className="px-5 py-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="shrink-0">
-                    <CompanionAvatar personaId={persona} size={36} estado="encorajando" speaking={speakingId === item.intervention_id} />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="k">{noticeTypeLabel(item.tipo, lang)}</span>
-                    {item.descricao && <p className="mt-1 text-sm leading-relaxed text-ink">{stripCompetencyMarker(item.descricao)}</p>}
-                  </div>
-                </div>
-                <button
-                  onClick={() => dismiss(item.intervention_id)}
-                  className="shrink-0 rounded p-1.5 text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
-                  aria-label={t("Dispensar", "Dismiss")}
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
+    <section aria-labelledby="para-fazer" className="min-w-0">
+      <h2 id="para-fazer" className="h-sec mb-3 text-ink">{t("Para fazer", "To do")}</h2>
+      {!pronto && <div className="h-[74px] border-y border-line" aria-hidden="true" />}
+      {pronto && !vazio && (
+        <ul className="divide-y divide-line border-y border-line">
+          {revisoes.map((r) => (
+            <li key={`r${r.review_id}`} className="fazer-item">
+              <CalendarClock size={20} className="mt-0.5 text-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">{t(`Revisar ${r.competencia ?? ""}`, `Review ${r.competencia ?? ""}`)}</p>
+                <p className="text-sm text-muted">{t(`Vence hoje, em ${r.materia}`, `Due today, in ${r.materia}`)}</p>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2 pl-[48px]">
-                <button
-                  onClick={() => {
-                    const alvo = competencyFromDescription(item.descricao);
-                    if (alvo != null) safeSet("session", REFORCO_COMP_KEY, String(alvo));
-                    dismiss(item.intervention_id);
-                    onOpenPractice();
-                  }}
-                  className="btn btn-acc btn-sm"
-                >
-                  {t("Praticar agora", "Practice now")}
-                  <ArrowRight size={16} className="arw" aria-hidden="true" />
-                </button>
+              <div className="fazer-acoes">
+                <a href={linkRevisao(r.ova_id!, [r.competency_id])} className="btn btn-gh btn-sm">{t("Revisar", "Review")}</a>
+              </div>
+            </li>
+          ))}
+          {items.map((item) => (
+            <li key={item.intervention_id} className="fazer-item">
+              <MessageCircle size={20} className="mt-0.5 text-muted" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">{noticeTypeLabel(item.tipo, lang)}</p>
+                {item.descricao && <p className="max-w-[64ch] text-ink">{stripCompetencyMarker(item.descricao)}</p>}
+              </div>
+              <div className="fazer-acoes">
+                {PEDE_PRATICA.has(item.tipo) || competencyFromDescription(item.descricao) != null ? (
+                  <button type="button" onClick={() => praticar(item)} className="btn btn-gh btn-sm">{t("Praticar", "Practice")}</button>
+                ) : (
+                  continuar && <a href={continuar} onClick={() => dismiss(item.intervention_id)} className="btn btn-gh btn-sm">{t("Continuar", "Continue")}</a>
+                )}
                 {supported && (
-                  <button
-                    onClick={() => listen(item)}
-                    className="btn btn-gh btn-sm"
-                  >
-                    {speakingId === item.intervention_id ? <Square size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}
-                    {speakingId === item.intervention_id ? t("Parar", "Stop") : t("Ouvir", "Listen")}
+                  <button type="button" onClick={() => ouvir(item)} className="btn-icone" aria-label={falando === item.intervention_id ? t("Parar de ouvir", "Stop listening") : t("Ouvir", "Listen")} title={falando === item.intervention_id ? t("Parar", "Stop") : t("Ouvir", "Listen")}>
+                    {falando === item.intervention_id ? <Square size={18} aria-hidden="true" /> : <Volume2 size={18} aria-hidden="true" />}
                   </button>
                 )}
+                <button type="button" onClick={() => dismiss(item.intervention_id)} className="btn-icone" aria-label={t("Dispensar", "Dismiss")} title={t("Dispensar", "Dismiss")}>
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
             </li>
           ))}
         </ul>
       )}
+      {vazio && (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-line py-4">
+          <p className="min-w-0 flex-1 basis-[260px] text-ink">
+            {naRota > 0
+              ? t("As revisões de hoje já estão na sua rota. Nada além delas.", "Today's reviews are already on your route. Nothing else.")
+              : t("Nada pendente. Se o tutor tiver uma sugestão, ela aparece aqui.", "Nothing pending. If your tutor has a suggestion, it shows up here.")}
+          </p>
+          <button type="button" onClick={pedir} disabled={pedindo} className="btn btn-gh btn-sm">
+            {pedindo ? t("Pensando…", "Thinking…") : t("Pedir uma sugestão", "Ask for a suggestion")}
+          </button>
+        </div>
+      )}
     </section>
   );
 };
 
-// Revisões vencidas (revisão espaçada) — só as que pedem ação agora.
-const DueReviews = () => {
+/** O que cada bandeira quer dizer, com o mesmo desenho das montanhas. */
+const Legenda = () => {
   const t = useT();
-  const [reviews, setReviews] = useState<ReviewItem[]>([]);
-  useEffect(() => {
-    getReviews().then((r) => setReviews(r.reviews.filter((x) => x.vencida))).catch(() => setReviews([]));
-  }, []);
-  if (reviews.length === 0) return null;
+  const itens = [
+    ["feita", t("módulo completo", "module complete")],
+    ["caida", t("hora de revisar", "time to review")],
+    ["falta", t("ainda falta", "not done yet")]
+  ] as const;
   return (
-    <section aria-labelledby="due-reviews-title" className="card p-5">
-      {/* Relevo (voz): revisão agendada = "marco"; o Explorador no estado "revisar". */}
-      <Lab as="h2" id="due-reviews-title">
-        <span>{t("Marcos de revisão", "Review checkpoints")}</span>
-        <span>{t(`${reviews.length} para hoje`, `${reviews.length} due today`)}</span>
-      </Lab>
-      <ul className="-mx-5 divide-y divide-line border-t border-line">
-        {reviews.map((r) => (
-          <li key={r.review_id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-            <span className="flex min-w-0 items-center gap-2 text-ink">
-              <CalendarClock size={16} className="shrink-0 text-muted" aria-hidden="true" />
-              {r.competencia}
-            </span>
-            {r.ova_id != null && (
-              <a href={`#/modulo/${r.ova_id}/quiz`} className="btn btn-gh btn-sm shrink-0">
-                {t("Revisar", "Review")}
-              </a>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
+      {itens.map(([estado, nome]) => (
+        <li key={estado} className="flex items-center gap-1.5">
+          <BandeiraMini estado={estado} className="h-5 w-5" />
+          {nome}
+        </li>
+      ))}
+    </ul>
   );
 };
 
@@ -217,7 +170,13 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
   const { trilhas, revisoes } = useTrilhas(profile, !preview);
   const alunoId = profile.estudante.student_id;
   // Com a rota aberta, o destaque passa para "Começar a rota": um botão laranja por vez.
-  const rotaAberta = useRota(alunoId).tempo !== null;
+  const rota = useRota(alunoId);
+  const paradas = useMemo(() => (preview || rota.tempo === null ? [] : visiveis(rota, trilhas)), [preview, rota, trilhas]);
+  const rotaAberta = paradas.length > 0;
+  const numeros = useMemo(() => paradasPorMateria(paradas, rota.feitas, trilhas), [paradas, rota.feitas, trilhas]);
+  // Revisão que já está na rota não se repete em "Para fazer".
+  const naRota = new Set(paradas.filter((p) => p.tipo === "revisar").map((p) => p.ovaId));
+  const vencidas = trilhas.flatMap((x) => x.modulos.flatMap((m) => m.revisoes.map((r) => ({ ...r, materia: x.nome }))));
   const turma = profile.estudante.turma;
   const firstName = profile.estudante.nome.split(" ")[0];
   const isFresh = !preview && trilhas.every((x) => !x.comecou);
@@ -251,22 +210,33 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
       return { href: alvo.href, texto: isFresh ? t("Começar o primeiro módulo", "Start the first module") : acaoDa(alvo, t) };
     }
     const caido = convite.modulos.find((m) => m.revisoes.length);
-    return caido ? { href: `#/modulo/${caido.ova.ova_id}/quiz`, texto: t("Revisar agora", "Review now") } : null;
+    return caido ? { href: linkRevisao(caido.ova.ova_id, caido.revisoes.map((r) => r.competency_id)), texto: t("Revisar agora", "Review now") } : null;
   };
   const botao = acao();
+  // No celular os quadros ocupam quase três telas: o que vence hoje vem antes deles.
+  const celular = useMedia("(max-width: 639px)");
+  const paraFazer = !preview && (
+    <ParaFazer
+      persona={profile.estudante.persona}
+      revisoes={revisoes === "carregando" ? null : vencidas.filter((r) => r.ova_id == null || !naRota.has(r.ova_id))}
+      naRota={naRota.size}
+      continuar={botao?.href}
+      onOpenPractice={onOpenPractice}
+    />
+  );
   const abre = (href: string) => {
     window.location.hash = href;
   };
 
   return (
-    <section className="space-y-9">
-      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+    <section className="space-y-10">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
         <div className="max-w-[720px]">
-          <h1 className="h-display text-balance text-ink">{titulo()}</h1>
+          <h1 className="h-display text-ink">{titulo()}</h1>
           {preview ? (
             <p className="mt-3 text-muted">{t("Pré-visualize o material como o aluno vê.", "Preview the material the way students see it.")}</p>
           ) : (
-            <p className="mt-3 max-w-[56ch] text-[17px] text-ink">{texto()}</p>
+            <p className="mt-3 max-w-[56ch] text-lg text-ink">{texto()}</p>
           )}
           {botao && (
             <a href={botao.href} className={`btn btn-lg mt-5 ${rotaAberta && !isFresh ? "btn-gh" : "btn-acc"}`}>
@@ -275,18 +245,24 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
             </a>
           )}
         </div>
-        {!preview && !isFresh && <StreakChip />}
+        {!preview && !isFresh && <Placar />}
       </div>
 
-      {!preview && !isFresh && revisoes !== "carregando" && (
-        <RotaDoDia trilhas={trilhas} alunoId={alunoId} onAbrir={abre} revisoesOk={revisoes === "ok"} />
-      )}
+      {/* Fica no lugar enquanto as revisões carregam, para a tela não pular. */}
+      {!preview && !isFresh && (revisoes === "carregando"
+        ? <div className="min-h-[60px]" aria-hidden="true" />
+        : <RotaDoDia trilhas={trilhas} alunoId={alunoId} onAbrir={abre} revisoesOk={revisoes === "ok"} />)}
 
-      <div>
+      {celular && paraFazer}
+
+      <section aria-labelledby="materias">
         {!preview && (
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="h-sec text-ink">{t("Minhas matérias", "My courses")}</h2>
-            {turma && <span className="text-sm text-muted">{classLabel(turma.nome, turma.periodo)}</span>}
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+            <div>
+              <h2 id="materias" className="h-sec text-ink">{t("Minhas matérias", "My courses")}</h2>
+              {turma && <p className="text-sm text-muted">{classLabel(turma.nome, turma.periodo)}</p>}
+            </div>
+            <Legenda />
           </div>
         )}
         <ul className="mon-grade">
@@ -297,7 +273,7 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
                 className="mon-materia"
                 onClick={(e) => abreCrescendo(e.currentTarget.querySelector<HTMLElement>("[data-quadro]"), () => onOpenSubject(x.id))}
               >
-                <MontanhaQuadro trilha={x} lugar={i} alunoId={alunoId} aqui={x === atual} neutra={preview} />
+                <MontanhaQuadro trilha={x} lugar={i} alunoId={alunoId} aqui={x === atual} neutra={preview} paradas={numeros.get(x.id)} />
                 <span>
                   <strong>{x.nome}</strong>
                   <small>{preview ? plural(x.modulos.length, lang, ["módulo", "módulos"], ["module", "modules"]) : situacao(x, lang, t)}</small>
@@ -306,17 +282,13 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
             </li>
           ))}
         </ul>
-      </div>
+      </section>
 
       {!preview && (
-        <section aria-labelledby="para-fazer">
-          <h2 id="para-fazer" className="h-sec mb-4 text-ink">{t("Para fazer", "To do")}</h2>
-          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <NextSteps persona={profile.estudante.persona} onOpenPractice={onOpenPractice} />
-            <DueReviews />
-            <WeeklyGoalsCard />
-          </div>
-        </section>
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12">
+          {!celular && paraFazer}
+          <WeeklyGoals />
+        </div>
       )}
     </section>
   );

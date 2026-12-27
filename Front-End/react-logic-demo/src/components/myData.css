@@ -1,0 +1,7 @@
+/* Chave liga/desliga: o estado aparece pela posição do botão, pelo preenchimento e pela palavra ao lado. */
+.chave { position: relative; display: block; width: 46px; height: 26px; border: 2px solid rgb(var(--line-strong)); border-radius: 13px; background: rgb(var(--surface)); transition: background-color var(--dur-rapido), border-color var(--dur-rapido); }
+.chave::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: rgb(var(--line-strong)); transition: transform var(--dur-rapido) var(--ease-subida), background-color var(--dur-rapido); }
+.peer:checked + .chave { border-color: rgb(var(--ink)); background: rgb(var(--ink)); }
+.peer:checked + .chave::after { background: rgb(var(--on-ink)); transform: translateX(20px); }
+.peer:disabled + .chave { opacity: 0.6; }
+.peer:focus-visible + .chave { outline: 2px solid rgb(var(--trail)); outline-offset: 2px; }

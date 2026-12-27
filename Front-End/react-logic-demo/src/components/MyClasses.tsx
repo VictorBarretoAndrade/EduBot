@@ -1,10 +1,19 @@
-import { AlertTriangle, ArrowRight, Sparkles, Target, Users } from "lucide-react";
+/*
+"Minhas turmas" (#/tutor): qual turma precisa de mim? Um cartão por turma e matéria, com a
+montanha da matéria (a mesma do aluno) e a situação em primeiro lugar. As turmas com mais
+gente precisando de atenção vêm primeiro.
+*/
+import { Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLanguage, useT } from "../i18n";
 import { TutorClassCard, getTutorClasses } from "../services/api";
 import { plural } from "../services/format";
 import { RelevoLoader } from "./brand/RelevoLoader";
-import { SubjectBand, classLabel } from "./SubjectBlock";
+import { classLabel } from "./SubjectBlock";
+import { ErroDeCarga } from "./professor/comum";
+import { MarcaMateria } from "./professor/Relevo";
+import { IconeEstado, estadoDoValor } from "./ui/Dominio";
+import { StatusIcon } from "./ui/Relevo";
 
 export const MyClasses = () => {
   const t = useT();
@@ -21,7 +30,7 @@ export const MyClasses = () => {
     getTutorClasses()
       .then((res) => {
         if (!active) return;
-        setTurmas(res.turmas);
+        setTurmas([...res.turmas].sort((a, b) => b.em_risco - a.em_risco || (a.dominio_medio ?? 9) - (b.dominio_medio ?? 9)));
       })
       .catch(() => {
         if (!active) return;
@@ -36,116 +45,58 @@ export const MyClasses = () => {
   }, [lang, reloadTick]);
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="k k-muted">{t("Painel do professor", "Teacher dashboard")}</p>
-          <h1 className="h-display mt-2 text-ink">{t("Minhas turmas", "My classes")}</h1>
-          <p className="mt-2 text-muted">
-            {t(
-              "Escolha uma turma para acompanhar os alunos, o domínio e os alertas da matéria.",
-              "Select a class to monitor students, mastery, and alerts for that course."
-            )}
-          </p>
-        </div>
-        <a
-          href="#/criar-ova"
-          className="btn btn-gh focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
+    <section>
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <h1 className="h-display text-ink">{t("Minhas turmas", "My classes")}</h1>
+        <a href="#/criar-ova" className="btn btn-gh">
           <Sparkles size={18} aria-hidden="true" />
-          {t("Criar OVA com IA", "Create module with AI")}
+          {t("Criar módulo com IA", "Create module with AI")}
         </a>
       </div>
 
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center">
-          <RelevoLoader size={44} />
-          <span className="sr-only" role="status">
-            {t("Carregando turmas", "Loading classes")}
-          </span>
+          <RelevoLoader size={44} hint={t("Carregando turmas", "Loading classes")} />
         </div>
       ) : error ? (
-        <div role="alert" className="card border-l-2 border-l-trail p-6">
-          <p className="font-semibold text-trail-text">
-            {t("Não foi possível carregar suas turmas.", "Couldn't load your classes.")}
-          </p>
-          <button
-            type="button"
-            onClick={() => setReloadTick((n) => n + 1)}
-            className="btn btn-pri mt-4"
-          >
-            {t("Tentar novamente", "Try again")}
-          </button>
-        </div>
+        <ErroDeCarga tentar={() => setReloadTick((n) => n + 1)}>{t("Não foi possível carregar suas turmas.", "Couldn't load your classes.")}</ErroDeCarga>
       ) : turmas.length === 0 ? (
-        <div className="card p-6 text-muted">
-          {t("Nenhuma turma por aqui ainda.", "No classes here yet.")}
-        </div>
+        <p className="text-muted">{t("Você ainda não tem turmas. A coordenação faz a ligação entre você e a turma.", "You don't have any classes yet. Your program coordinator assigns them to you.")}</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {turmas.map((item, i) => {
-            const subtitulo = classLabel(item.turma, item.periodo);
-            const dominio =
-              item.dominio_medio != null ? `${Math.round(item.dominio_medio * 100)}%` : "—";
-
+        <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {turmas.map((item) => {
+            const dominio = item.dominio_medio != null ? Math.round(item.dominio_medio * 100) : null;
             return (
-              <a
-                key={`${item.class_id}-${item.subject_id}`}
-                href={`#/turma/${item.class_id}/${item.subject_id}`}
-                style={{ animationDelay: `${i * 60}ms` }}
-                className="card sobe group flex flex-col overflow-hidden text-left transition-colors duration-rapido hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-              >
-                <SubjectBand
-                  subjectId={item.subject_id}
-                  materia={item.materia}
-                  label={plural(item.modulos, lang, ["módulo", "módulos"], ["module", "modules"])}
-                />
-
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div>
-                    <h2 className="text-xl font-bold leading-tight tracking-[-0.02em] text-ink">
-                      {item.materia}
-                    </h2>
-                    <p className="mt-1 text-sm text-muted">{subtitulo}</p>
-                  </div>
-
-                  <div className="mt-5 space-y-3 border-t border-line pt-3.5">
-                    <div className="num flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+              <li key={`${item.class_id}-${item.subject_id}`}>
+                <a href={`#/turma/${item.class_id}/${item.subject_id}`} className="prof-turma card">
+                  <MarcaMateria subjectId={item.subject_id} tamanho="faixa" modulos={item.modulos} />
+                  <span className="block px-5 pt-4">
+                    <strong className="block text-xl font-bold text-ink">{item.materia}</strong>
+                    <span className="mt-0.5 block text-sm text-muted">{classLabel(item.turma, item.periodo)}</span>
+                  </span>
+                  <span className="mt-auto block px-5 pb-5 pt-5">
+                    <span className="flex items-center gap-2 font-semibold text-ink">
+                      <span className={`inline-flex h-[18px] w-[18px] shrink-0 [&>svg]:h-full [&>svg]:w-full ${item.em_risco > 0 ? "" : "text-mata"}`}>
+                        <StatusIcon kind={item.em_risco > 0 ? "low" : "ok"} />
+                      </span>
+                      {item.em_risco > 0
+                        ? plural(item.em_risco, lang, ["aluno precisa de atenção", "alunos precisam de atenção"], ["student needs attention", "students need attention"])
+                        : t("Ninguém precisa de atenção", "No one needs attention")}
+                    </span>
+                    <span className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-3 text-sm text-muted">
+                      <span>{plural(item.alunos, lang, ["aluno", "alunos"], ["student", "students"])}</span>
                       <span className="inline-flex items-center gap-1.5">
-                        <Users size={14} aria-hidden="true" />
-                        {plural(item.alunos, lang, ["aluno", "alunos"], ["student", "students"])}
+                        {t("Domínio médio", "Avg. mastery")}
+                        <IconeEstado estado={estadoDoValor(dominio)} />
+                        <span className="font-semibold text-ink">{dominio ?? t("sem respostas", "no answers")}</span>
                       </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Target size={14} aria-hidden="true" />
-                        {t("Domínio", "Mastery")}{" "}
-                        <strong className="font-semibold text-ink">{dominio}</strong>
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      {item.em_risco > 0 ? (
-                        <span className="tag tag-low">
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          {t(`${item.em_risco} em risco`, `${item.em_risco} at risk`)}
-                        </span>
-                      ) : (
-                        <span />
-                      )}
-                      <span className="flex items-center gap-1.5 font-semibold text-ink">
-                        {t("Abrir", "Open")}
-                        <ArrowRight
-                          size={16}
-                          className="transition-transform duration-medio ease-subida group-hover:translate-x-1"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </a>
+                    </span>
+                  </span>
+                </a>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </section>
   );

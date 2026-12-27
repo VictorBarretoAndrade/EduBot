@@ -44,6 +44,8 @@ export interface OvaContent {
   heroLabel: string | null;
   intro: string | null;
   sections: OvaSection[];
+  /** Idioma em que o texto está (pode não ser o da interface). */
+  lang?: Lang;
   // Opcionais: presentes só em OVA publicado pela autoria (gerado com IA e revisado).
   generated_with_ai?: boolean;
   reviewed_by?: string | null;
@@ -157,14 +159,14 @@ export async function fetchOvaContent(link: string, fallbackTitle: string, lang:
     const enLink = link.replace(/\.html$/i, ".en.html");
     try {
       const enResp = await fetch(`${base}${enLink}`);
-      if (enResp.ok) return parseDocument(await enResp.text(), fallbackTitle);
+      if (enResp.ok) return { ...parseDocument(await enResp.text(), fallbackTitle), lang: "en" };
     } catch {
       /* rede/404 — usa o original abaixo */
     }
   }
   const response = await fetch(`${base}${link}`);
   if (!response.ok) throw new Error(`Não foi possível carregar o conteúdo do OVA (${response.status}).`);
-  return parseDocument(await response.text(), fallbackTitle);
+  return { ...parseDocument(await response.text(), fallbackTitle), lang: "pt" };
 }
 
 // Busca o conteúdo estruturado de um OVA armazenado no banco (`content_source === "db"`).

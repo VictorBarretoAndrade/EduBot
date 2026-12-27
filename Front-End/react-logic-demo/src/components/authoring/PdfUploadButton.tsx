@@ -2,10 +2,12 @@
 Botão acessível de envio de PDF para extração local de texto no navegador (pdf.js).
 Exibe progresso de leitura por página, avisos de truncamento e erros por código.
 */
-import { AlertTriangle, FileUp, LoaderCircle } from "lucide-react";
+import { FileUp, LoaderCircle } from "lucide-react";
 import { ChangeEvent, useId, useState } from "react";
-import { useT } from "../../i18n";
+import { useLanguage, useT } from "../../i18n";
+import { formatNumber, plural } from "../../services/format";
 import { PdfTextError, extractPdfText } from "../../services/pdfText";
+import { Aviso } from "../entrada/Aviso";
 
 export const MAX_SOURCE_TEXT_CHARS = 200_000;
 
@@ -128,14 +130,14 @@ export const PdfUploadButton = ({ onText, disabled = false }: PdfUploadButtonPro
         <label
           htmlFor={inputId}
           aria-disabled={isDisabled || undefined}
-          className={`btn btn-gh btn-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink ${
-            isDisabled ? "pointer-events-none cursor-not-allowed opacity-60" : "cursor-pointer"
+          className={`btn btn-gh btn-sm peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-trail ${
+            isDisabled ? "pointer-events-none cursor-not-allowed border-line bg-surface-2 text-muted" : "cursor-pointer"
           }`}
         >
           {reading ? (
-            <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+            <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
           ) : (
-            <FileUp size={15} aria-hidden="true" />
+            <FileUp size={16} aria-hidden="true" />
           )}
           <span>{t("Enviar PDF", "Upload PDF")}</span>
         </label>
@@ -146,33 +148,45 @@ export const PdfUploadButton = ({ onText, disabled = false }: PdfUploadButtonPro
         aria-live="polite"
         className={
           reading
-            ? "flex items-center gap-1.5 text-xs text-muted"
+            ? "text-sm text-muted"
             : warning
-              ? "flex items-start gap-1.5 text-xs text-trail-text"
+              ? ""
               : "sr-only"
         }
       >
         {reading ? (
           <span>{progressText}</span>
         ) : warning ? (
-          <>
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{warning}</span>
-          </>
+          <Aviso alerta={false}>{warning}</Aviso>
         ) : (
           ""
         )}
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-1.5 text-xs font-semibold text-trail-text"
-        >
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <Aviso>{error}</Aviso>}
+    </div>
+  );
+};
+
+/** Embaixo do texto do material: de onde ele veio, se foi cortado e quanto do limite já usou. */
+export const RodapeMaterial = ({ id, texto, pdf, cortado }: { id: string; texto: string; pdf: PdfExtractedMeta | null; cortado: boolean }) => {
+  const { t, lang } = useLanguage();
+  return (
+    <div id={id} className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-muted">
+      <span className="min-w-0">
+        {pdf &&
+          t(
+            `Texto de ${pdf.fileName} (${plural(pdf.pagesRead, "pt", ["página", "páginas"], ["page", "pages"])}).`,
+            `Text from ${pdf.fileName} (${plural(pdf.pagesRead, "en", ["página", "páginas"], ["page", "pages"])}).`
+          )}
+        {cortado && ` ${t("Passou do limite: o final foi cortado.", "Over the limit: the end was cut off.")}`}
+      </span>
+      <span>
+        {t(
+          `${formatNumber(texto.length, lang)} de ${formatNumber(MAX_SOURCE_TEXT_CHARS, lang)} caracteres`,
+          `${formatNumber(texto.length, lang)} of ${formatNumber(MAX_SOURCE_TEXT_CHARS, lang)} characters`
+        )}
+      </span>
     </div>
   );
 };

@@ -1,15 +1,16 @@
 /*
-D.5 — "Meus dados" (LGPD). Consolida os direitos do titular numa só caixa, no
-tema do app: consentimentos com toggle (tracking pedagógico é informado/execução
-de contrato, então fica travado como concedido), exportação do perfil em JSON e
-solicitação de exclusão (que vira um alerta para o admin — exclusão efetiva é
-manual na v1).
+D.5 — "Meus dados" (LGPD). Os direitos do titular numa só página: consentimentos
+com chave liga/desliga (o acompanhamento pedagógico é execução de contrato, então
+aparece sem chave, como sempre ligado), cópia do perfil em JSON e pedido de
+exclusão (que vira um alerta para o admin; a exclusão efetiva é manual na v1).
 */
-import { FileDown, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { FileDown, LoaderCircle, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Consent, StudentProfile, getConsents, requestDataDeletion, setConsent } from "../services/api";
 import { useT } from "../i18n";
 import { RelevoLoader } from "./brand/RelevoLoader";
+import { Aviso } from "./entrada/Aviso";
+import "./myData.css";
 
 interface MyDataPanelProps {
   profile: StudentProfile;
@@ -19,26 +20,26 @@ const PURPOSE_LABEL: Record<Consent["purpose"], { pt: string; en: string; desc_p
   tracking_pedagogico: {
     pt: "Acompanhamento pedagógico",
     en: "Learning progress tracking",
-    desc_pt: "Registrar seu consumo de recursos e desempenho para orientar seus estudos. Base do serviço — informado, não opcional.",
-    desc_en: "Tracks your progress and performance to guide your studies. Essential for the service — required, not optional."
+    desc_pt: "Registra os recursos que você usa e o seu desempenho para orientar seus estudos. É a base do serviço: informado, não opcional.",
+    desc_en: "Tracks the resources you use and your performance to guide your studies. Essential for the service: required, not optional."
   },
   ia_sobre_dados: {
     pt: "IA sobre os seus dados",
     en: "AI-powered personalization",
-    desc_pt: "Permitir que a Learnia use IA sobre o seu histórico e guarde o texto das perguntas ao tutor. Opcional e revogável.",
-    desc_en: "Allow Learnia to use AI on your study history and save the questions you ask in chat. Optional and revocable."
+    desc_pt: "Permite que a Learnia use IA sobre o seu histórico e guarde o texto das perguntas ao tutor.",
+    desc_en: "Allows Learnia to use AI on your study history and save the questions you ask in chat."
   },
   imagem_voz: {
     pt: "Imagem e voz",
     en: "Image and voice",
-    desc_pt: "Permitir a virtualização de personagem com a sua imagem/voz. Opcional e revogável.",
-    desc_en: "Allow creating a custom avatar with your image and voice. Optional and revocable."
+    desc_pt: "Permite criar um personagem com a sua imagem e a sua voz.",
+    desc_en: "Allows creating a custom avatar with your image and voice."
   },
   ranking_turma: {
     pt: "Ranking da turma",
     en: "Class leaderboard",
-    desc_pt: "Aparecer no ranking da turma com o seu apelido. Opcional e revogável.",
-    desc_en: "Appear on the class leaderboard with your nickname. Optional and revocable."
+    desc_pt: "Mostra você no ranking da turma com o seu apelido.",
+    desc_en: "Shows you on the class leaderboard with your nickname."
   }
 };
 
@@ -51,9 +52,13 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
   const t = useT();
   const [consents, setConsents] = useState<Consent[] | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  const [consentError, setConsentError] = useState<"load" | "toggle" | null>(null);
+  const [consentError, setConsentError] = useState<"load" | Consent["purpose"] | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteStatus, setDeleteStatus] = useState<string | null>(null);
+  // O pedido chega à coordenação e não tem "desfazer": confirma antes de enviar.
+  const [confirmando, setConfirmando] = useState(false);
+  const confirmarRef = useRef<HTMLButtonElement>(null);
+  const pedirRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     getConsents()
@@ -67,6 +72,10 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
       });
   }, []);
 
+  useEffect(() => {
+    if (confirmando) confirmarRef.current?.focus();
+  }, [confirmando]);
+
   const toggle = async (purpose: Consent["purpose"], granted: boolean) => {
     setSaving(purpose);
     setConsentError(null);
@@ -74,7 +83,7 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
       const r = await setConsent(purpose, granted);
       setConsents(r.consents);
     } catch {
-      setConsentError("toggle");
+      setConsentError(purpose);
     } finally {
       setSaving(null);
     }
@@ -98,86 +107,109 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
       setDeleteStatus("erro");
     } finally {
       setDeleting(false);
+      setConfirmando(false);
+      requestAnimationFrame(() => pedirRef.current?.focus());
     }
   };
 
   return (
-    <div className="card p-6">
-      <h2 className="lab">
-        <span>{t("Meus dados", "My data")}</span>
-      </h2>
-      <p className="mt-2 text-sm text-muted">
-        {t("Controle como seus dados são usados (LGPD).", "Control how your data is used (GDPR/LGPD).")}
-      </p>
+    <div className="mt-10 space-y-10">
+      <section aria-labelledby="permissoes-titulo">
+        <h2 id="permissoes-titulo" className="h-sec text-ink">{t("O que você permite", "What you allow")}</h2>
+        {consentError === "load" && (
+          <Aviso className="mt-3">
+            {t("Não foi possível carregar suas preferências. Recarregue a página.", "Couldn't load your preferences. Reload the page.")}
+          </Aviso>
+        )}
+        {consents === null && <RelevoLoader className="py-6" />}
+        <ul className="mt-2 divide-y divide-line">
+          {(consents ?? []).map((c) => {
+            const label = labelFor(c.purpose);
+            const titleId = `consent-title-${c.purpose}`;
+            const texto = (
+              <span className="min-w-0 flex-1">
+                <span id={titleId} className="block font-semibold text-ink">{t(label.pt, label.en)}</span>
+                <span className="mt-1 block text-sm text-muted">{t(label.desc_pt, label.desc_en)}</span>
+              </span>
+            );
+            return (
+              <li key={c.purpose}>
+                {c.opt_in ? (
+                  <label className="flex min-h-[44px] cursor-pointer items-start justify-between gap-4 py-4">
+                    {texto}
+                    <span className="relative flex shrink-0 items-center gap-2.5">
+                      <span className="hidden text-sm text-muted sm:inline" aria-hidden="true">{c.granted ? t("Ligado", "On") : t("Desligado", "Off")}</span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={c.granted}
+                        aria-labelledby={titleId}
+                        className="peer sr-only"
+                        checked={c.granted}
+                        disabled={saving === c.purpose}
+                        onChange={(e) => toggle(c.purpose, e.target.checked)}
+                      />
+                      <span className="chave" aria-hidden="true" />
+                    </span>
+                  </label>
+                ) : (
+                  <div className="flex items-start justify-between gap-4 py-4">
+                    {texto}
+                    <span className="shrink-0 text-sm text-muted">{t("Sempre ligado", "Always on")}</span>
+                  </div>
+                )}
+                {consentError === c.purpose && (
+                  <Aviso className="pb-4">{t("Não foi possível mudar agora. Tente de novo.", "Couldn't change it right now. Please try again.")}</Aviso>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
-      {consentError && (
-        <p role="alert" className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text">
-          {consentError === "load"
-            ? t("Não foi possível carregar suas preferências de consentimento.", "Couldn't load your consent preferences.")
-            : t("Não foi possível atualizar sua preferência de consentimento.", "Couldn't update your consent preference.")}
-        </p>
-      )}
-
-      <div className="mt-4 space-y-3">
-        {(consents ?? []).map((c) => {
-          const label = labelFor(c.purpose);
-          const titleId = `consent-title-${c.purpose}`;
-          return (
-            <div key={c.purpose} className="rounded border border-line p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div id={titleId} className="font-semibold text-ink">{t(label.pt, label.en)}</div>
-                  <p className="mt-1 text-xs text-muted">{t(label.desc_pt, label.desc_en)}</p>
-                </div>
-                <label className="relative inline-flex shrink-0 cursor-pointer items-center">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    aria-checked={c.granted}
-                    aria-labelledby={titleId}
-                    className="peer sr-only"
-                    checked={c.granted}
-                    disabled={!c.opt_in || saving === c.purpose}
-                    onChange={(e) => toggle(c.purpose, e.target.checked)}
-                  />
-                  <div className="h-6 w-11 rounded-full bg-surface-2 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-surface after:transition-all peer-checked:bg-ink peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-trail peer-disabled:opacity-60" />
-                </label>
-              </div>
-              {!c.opt_in && (
-                <p className="k mt-2 text-muted">
-                  {t("Necessário para o serviço", "Required for the service")}
-                </p>
-              )}
+      <section aria-labelledby="copia-titulo">
+        <h2 id="copia-titulo" className="h-sec text-ink">{t("Seus dados", "Your data")}</h2>
+        <ul className="mt-2 divide-y divide-line">
+          <li className="flex flex-col items-start justify-between gap-3 py-4 sm:flex-row sm:items-center">
+            <p className="text-ink">{t("Baixe um arquivo JSON com o seu perfil de estudo.", "Download a JSON file with your study profile.")}</p>
+            <button type="button" onClick={exportProfile} className="btn btn-gh w-full shrink-0 sm:w-auto">
+              <FileDown size={18} aria-hidden="true" />
+              {t("Baixar meus dados", "Download my data")}
+            </button>
+          </li>
+          <li className="py-4">
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <p className="text-ink" role="status">
+                {deleteStatus === "pendente"
+                  ? t("Pedido de exclusão enviado. A coordenação vai tratar dele.", "Deletion request sent. Your coordinators will handle it.")
+                  : confirmando
+                    ? t("Pedir a exclusão de todos os seus dados de estudo?", "Request deletion of all your study data?")
+                    : t("Peça a exclusão dos seus dados. A coordenação recebe o pedido.", "Request deletion of your data. Your coordinators get the request.")}
+              </p>
+              {deleteStatus !== "pendente" &&
+                (confirmando ? (
+                  <span className="flex w-full shrink-0 gap-2 sm:w-auto">
+                    <button type="button" onClick={() => { setConfirmando(false); requestAnimationFrame(() => pedirRef.current?.focus()); }} disabled={deleting} className="btn btn-gh flex-1 sm:flex-none">
+                      {t("Cancelar", "Cancel")}
+                    </button>
+                    <button ref={confirmarRef} type="button" onClick={askDeletion} disabled={deleting} aria-busy={deleting} className="btn btn-pri flex-1 sm:flex-none">
+                      {deleting && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+                      {t("Enviar pedido", "Send request")}
+                    </button>
+                  </span>
+                ) : (
+                  <button ref={pedirRef} type="button" onClick={() => { setDeleteStatus(null); setConfirmando(true); }} className="btn btn-gh w-full shrink-0 sm:w-auto">
+                    <Trash2 size={18} aria-hidden="true" />
+                    {t("Pedir exclusão", "Request deletion")}
+                  </button>
+                ))}
             </div>
-          );
-        })}
-        {consents === null && (
-          <div className="flex justify-center py-4"><RelevoLoader size={32} /></div>
-        )}
-      </div>
-
-      <div className="mt-5 grid gap-3">
-        <button
-          onClick={exportProfile}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded bg-ink font-semibold text-on-ink"
-        >
-          <FileDown size={18} />
-          {t("Exportar meus dados (JSON)", "Export my data (JSON)")}
-        </button>
-        <button
-          onClick={askDeletion}
-          disabled={deleting || deleteStatus === "pendente"}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded border border-trail/40 font-semibold text-trail-text disabled:opacity-60"
-        >
-          <Trash2 size={18} />
-          {deleteStatus === "pendente"
-            ? t("Solicitação de exclusão enviada", "Deletion request sent")
-            : t("Solicitar exclusão dos dados", "Request data deletion")}
-        </button>
-        {deleteStatus === "erro" && (
-          <p className="text-sm font-semibold text-trail-text">{t("Não foi possível enviar agora.", "Couldn't send right now.")}</p>
-        )}
-      </div>
+            {deleteStatus === "erro" && (
+              <Aviso className="mt-3">{t("Não foi possível enviar agora. Tente de novo.", "Couldn't send it right now. Please try again.")}</Aviso>
+            )}
+          </li>
+        </ul>
+      </section>
     </div>
   );
 };

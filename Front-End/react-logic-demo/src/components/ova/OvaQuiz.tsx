@@ -12,19 +12,24 @@ Forma: parede de escalada, uma questão por vez (trilha/ParedeQuiz desenha; as
 regras ficam aqui). Errou na 1ª vez, a questão volta uma vez no fim da fila.
 */
 import { ArrowRight, Lock, Trophy } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQuestions, getOVAQuestions, isChallengeLockedError, quizLockFromError, registerInteraction } from "../../services/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CompetencyState, GamificationAward, OvaQuestion, QuizLock, answerQuestion, getChallengeQuestions, getOVAQuestions, isChallengeLockedError, quizLockFromError, registerInteraction } from "../../services/api";
+import { juntaConta } from "../../services/format";
 import { useToast } from "../ui/Toast";
 import { useT } from "../../i18n";
-import { Explorador } from "../brand/Explorador";
 import { RelevoLoader } from "../brand/RelevoLoader";
 import { StatusIcon } from "../ui/Relevo";
+import { Estado, estadoDe, kindOf, masteryOf } from "../ui/Dominio";
+import { PalcoMaquete, agrupaCamadas, descreveMaquete } from "../trilha/Maquete";
 import { ParedeQuiz } from "../trilha/ParedeQuiz";
+import { corDoModulo } from "../trilha/modelo";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
 interface OvaQuizProps {
   ovaId: number;
+  /** Questões já escolhidas (prática personalizada): sem desafio, sem trava de leitura. */
+  questoes?: OvaQuestion[];
   studentId: number;
   onTracked: () => void;
   // Depois de um erro: abre o tutor com o pedido de explicação.
@@ -34,8 +39,13 @@ interface OvaQuizProps {
   // Plano 6: atalhos do resultado (voltar ao conteúdo / praticar o que errou).
   onGoToContent?: () => void;
   onOpenPractice?: () => void;
-  // Paleta da parede (padrão: ovaId).
+  /** Revisão: só as questões destas competências (ids separados por vírgula). */
+  revisao?: string;
+  /** Recorte da parede (padrão: ovaId) e cor dela, a do módulo na montanha. */
   materiaId?: number;
+  cor?: string;
+  /** Domínio da matéria: no fim, mostra qual camada engrossou. */
+  competencias?: CompetencyState[];
 }
 
 interface Jogo {
@@ -83,10 +93,12 @@ const sessaoNova = (ovaId: number): Sessao => ({
   fechada: false
 });
 
-export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain, onGoToContent, onOpenPractice, materiaId }: OvaQuizProps) => {
+export const OvaQuiz = ({ ovaId, questoes, studentId, onTracked, onAskTutor, onSeeMountain, onGoToContent, onOpenPractice, materiaId, cor, competencias = [], revisao }: OvaQuizProps) => {
   const t = useT();
   const [questions, setQuestions] = useState<OvaQuestion[]>([]);
   const [choice, setChoice] = useState<number>();
+  // Clicou em "Responder" sem escolher: só aí a tela pede a escolha.
+  const [semEscolha, setSemEscolha] = useState(false);
   const [game, setGame] = useState<Jogo>(() => jogoNovo(0));
   const [submitting, setSubmitting] = useState(false);
   // QF.1 (Plano 4): resumo da correção anunciado por leitor de tela.
@@ -115,12 +127,24 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
   const retakeRef = useRef(false);
   const toast = useToast();
 
+  // Domínio no começo desta tentativa: o perfil é relido no fim e a diferença é o que mudou.
+  const competenciasRef = useRef(competencias);
+  competenciasRef.current = competencias;
+  const antesRef = useRef(new Map<number, number>());
+  const mudou = useMemo(() => {
+    if (!game.fim) return [];
+    return competencias
+      .map((c) => ({ c, de: antesRef.current.get(c.competency_id) ?? 0, para: kindOf(c) ? masteryOf(c) : 0 }))
+      .filter((x) => x.de !== x.para);
+  }, [competencias, game.fim]);
+  const montanha = useMemo(() => agrupaCamadas(competencias, [], "")[0], [competencias]);
+
   // Avisa o resto do app UMA vez: no fim, ao parar ou ao sair com respostas já
   // enviadas. "quiz_submitted" só quando todas as questões foram respondidas.
   const settle = (session: Sessao) => {
     if (!session.pendente) return;
     session.pendente = false;
-    if (!session.registrada && session.respondidas.size === session.total) {
+    if (!questoes && !revisao && !session.registrada && session.respondidas.size === session.total) {
       session.registrada = true;
       registerInteraction(session.ovaId, "quiz_submitted").catch(() => undefined);
     }
@@ -131,7 +155,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
     let active = true;
     const session = sessaoNova(ovaId);
     sessionRef.current = session;
-    // "Escalar de novo" leva o foco ao enunciado; a 1ª carga não rouba o foco.
+    // "Refazer o quiz" leva o foco ao enunciado; a 1ª carga não rouba o foco.
     focusStatementRef.current = retakeRef.current;
     retakeRef.current = false;
     setChoice(undefined);
@@ -143,15 +167,19 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
     setSummary("");
     setLoadingQuestions(true);
     setLoadFailed(false);
-    (challenge ? getChallengeQuestions(ovaId) : getOVAQuestions(ovaId))
-      .then((data) => {
+    (questoes ? Promise.resolve(questoes) : challenge ? getChallengeQuestions(ovaId) : getOVAQuestions(ovaId))
+      .then((todas) => {
         if (!active) return;
+        const ids = revisao?.split(",").map(Number);
+        const daRevisao = ids && !challenge ? todas.filter((q) => ids.includes(q.competency_id)) : [];
+        const data = daRevisao.length ? daRevisao : todas;
         session.total = data.length;
         setQuestions(data);
         setGame(jogoNovo(data.length));
         setLock(null);
         setLoadingQuestions(false);
         shownAtRef.current = Date.now();
+        antesRef.current = new Map(competenciasRef.current.map((c) => [c.competency_id, kindOf(c) ? masteryOf(c) : 0]));
       })
       .catch((err) => {
         if (!active) return;
@@ -169,7 +197,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
       session.fechada = true;
       settle(session);
     };
-  }, [ovaId, challenge, reloadKey]);
+  }, [ovaId, questoes, challenge, reloadKey, revisao]);
 
   const current: OvaQuestion | undefined = questions[game.fila[game.pos]];
 
@@ -179,7 +207,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
     if (!focusStatementRef.current || !statementRef.current) return;
     focusStatementRef.current = false;
     statementRef.current.focus({ preventScroll: true });
-  }, [game.pos, loadingQuestions]);
+  }, [game.pos, game.fim, loadingQuestions]);
   useEffect(() => {
     if (game.resposta !== null) nextRef.current?.focus({ preventScroll: true });
   }, [game.resposta]);
@@ -201,7 +229,7 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
       if (session.fechada) return;
       setSubmitting(false);
       // Falha de rede: a seleção fica e o aluno tenta de novo; nada conta como erro.
-      toast.error(t("Algumas respostas não puderam ser corrigidas. Verifique a conexão e tente de novo.", "Some answers couldn't be graded. Check your connection and try again."));
+      toast.error(t("Não deu para corrigir agora. Sua escolha continua marcada: tente de novo.", "Couldn't check your answer. Your choice is still selected: try again."));
       return;
     }
     session.enviando = false;
@@ -247,21 +275,28 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
     setGame({ ...game, pos: game.pos + 1, resposta: null });
   };
 
+  /** Volta de "Parar por aqui" para onde estava. */
+  const continua = () => {
+    focusStatementRef.current = true;
+    shownAtRef.current = Date.now();
+    if (game.resposta === null) {
+      setGame({ ...game, fim: null });
+      return;
+    }
+    setChoice(undefined);
+    setGame({ ...game, pos: game.pos + 1, resposta: null, fim: null });
+  };
+
   if (lock) {
     return (
-      <div role="status" className="flex items-start gap-4 rounded border border-dashed border-line-strong bg-bg p-5 text-ink">
-        <Lock size={20} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+      <div role="status" className="flex items-start gap-4 rounded border border-line bg-surface p-6 text-ink">
+        <Lock size={22} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
         <div>
-          <p className="k k-muted">{t("Quiz bloqueado", "Quiz locked")}</p>
-          <p className="mt-1.5 text-sm">
-            {t(
-              `Leia pelo menos ${lock.gate}% do conteúdo para liberar o quiz — você está em ${lock.perc}%.`,
-              `Read at least ${lock.gate}% of the content to unlock the quiz — you're at ${lock.perc}%.`
-            )}
-          </p>
+          <p className="text-lg font-semibold">{t(`O quiz abre com ${lock.gate}% da leitura`, `The quiz opens at ${lock.gate}% of the reading`)}</p>
+          <p className="mt-1">{lock.perc > 0 ? t(`Você já leu ${lock.perc}%.`, `You've read ${lock.perc}% so far.`) : t("Você ainda não começou a ler este módulo.", "You haven't started reading this module yet.")}</p>
           {onGoToContent && (
-            <button onClick={onGoToContent} className="btn btn-pri btn-sm mt-3">
-              {t("Continuar a leitura", "Keep reading")}
+            <button type="button" onClick={onGoToContent} className="btn btn-acc mt-4">
+              {lock.perc > 0 ? t("Continuar a leitura", "Keep reading") : t("Começar a leitura", "Start reading")}
             </button>
           )}
         </div>
@@ -269,57 +304,57 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
     );
   }
 
-  const challengeToggle = (
-    <button
-      onClick={() => setChallenge((c) => !c)}
-      aria-pressed={challenge}
-      className={`btn btn-sm ${challenge ? "btn-pri" : "btn-gh"}`}
-    >
-      <Trophy size={16} aria-hidden="true" /> {challenge ? t("Modo desafio ativado", "Challenge mode on") : t("Modo desafio", "Challenge mode")}
-    </button>
+  // Fica no fim da página e no mesmo lugar em todos os estados: trocar não joga o foco no <body>.
+  const desafio = questoes || revisao ? null : (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <button type="button" onClick={() => setChallenge((c) => !c)} className="btn btn-gh btn-sm">
+        <Trophy size={16} aria-hidden="true" />
+        {challenge ? t("Voltar ao quiz normal", "Back to the regular quiz") : t("Modo desafio", "Challenge mode")}
+      </button>
+      <span className="text-sm text-muted">
+        {challenge ? t("Você está no modo desafio.", "You're in challenge mode.") : t("Só as questões difíceis do que você já domina.", "Only the hard questions on what you've already mastered.")}
+      </span>
+    </div>
   );
 
   if (challengeLocked) {
     return (
       <div className="space-y-4">
-        {challengeToggle}
-        <div role="status" className="rounded border border-dashed border-line-strong bg-bg p-5 text-ink">
-          <p className="k k-muted flex items-center gap-2"><Lock size={14} aria-hidden="true" /> {t("Desafio bloqueado", "Challenge locked")}</p>
-          <p className="mt-1 text-sm">
-            {t("Domine um resultado de aprendizagem deste módulo (chegue a 80%) para liberar as questões-desafio.",
-               "Master a learning outcome in this module (reach 80%) to unlock the challenge questions.")}
-          </p>
-          <p className="mt-1 text-sm text-muted">
-            {t("Enquanto isso, desative o modo desafio e responda o quiz normal do módulo.",
-               "Meanwhile, turn off challenge mode and take the module's regular quiz.")}
-          </p>
+        <div role="status" className="flex items-start gap-4 rounded border border-line bg-surface p-6 text-ink">
+          <Lock size={22} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+          <div>
+            <p className="text-lg font-semibold">{t("O desafio ainda não abriu", "The challenge isn't open yet")}</p>
+            <p className="mt-1 max-w-[60ch]">
+              {t("Ele abre quando você chega a 80 em uma competência deste módulo.", "It opens when you reach 80 in one of this module's learning outcomes.")}
+            </p>
+          </div>
         </div>
+        {desafio}
       </div>
     );
   }
 
   if (loadingQuestions) {
     return (
-      // O toggle continua no mesmo lugar: trocar o "Modo desafio" não joga o foco no <body>.
-      <div className="space-y-5">
-        {challengeToggle}
-        <div className="flex min-h-[20vh] items-center justify-center">
+      <div className="space-y-4">
+        <div className="flex min-h-[620px] items-center justify-center rounded border border-line bg-surface">
           <RelevoLoader size={36} hint={t("Carregando questões", "Loading questions")} />
         </div>
+        {desafio}
       </div>
     );
   }
 
   if (loadFailed) {
     return (
-      <div className="space-y-5">
-        {challengeToggle}
-        <div role="alert" className="space-y-3 border-l-2 border-trail py-2 pl-4 text-trail-text">
-          <p>{t("Não foi possível carregar as questões. Verifique a conexão.", "Couldn't load the questions. Check your connection.")}</p>
-          <button onClick={() => setReloadKey((k) => k + 1)} className="btn btn-gh btn-sm">
+      <div className="space-y-4">
+        <div role="alert" className="flex flex-wrap items-center gap-4 rounded border border-line bg-surface p-6 text-ink">
+          <p>{t("Não deu para carregar as questões. Verifique a conexão.", "Couldn't load the questions. Check your connection.")}</p>
+          <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="btn btn-gh btn-sm">
             {t("Tentar de novo", "Try again")}
           </button>
         </div>
+        {desafio}
       </div>
     );
   }
@@ -342,39 +377,47 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
   const willReturn = game.resposta === false && !retrying;
   const last = game.pos + 1 >= game.fila.length;
   const labelId = `quiz-q-${ovaId}`;
-  const hintId = `quiz-hint-${ovaId}`;
+  const parou = game.fim === "parou";
+  const emRevisao = revisao ? competencias.filter((c) => revisao.split(",").includes(String(c.competency_id))).map((c) => c.nome).join(", ") : "";
 
   return (
     <div className="space-y-4">
-      {challengeToggle}
       <div className="parede-caixa">
         <div className="parede-grade">
           <div className="parede-painel">
             {!game.fim && current && (
               <>
-                <p className="text-[15px] text-muted">
-                  {retrying
-                    ? t(`Questão ${index + 1} de ${total}, de novo`, `Question ${index + 1} of ${total}, again`)
-                    : t(`Questão ${index + 1} de ${total}`, `Question ${index + 1} of ${total}`)}
-                  {". "}
-                  {lost
-                    ? t(`${correct} de ${total} acertos.`, `${correct} of ${total} correct.`)
-                    : reachedTop
-                      ? t("Você chegou ao topo!", "You reached the top!")
-                      : total - correct === 1
-                        ? t("Falta 1 acerto para o topo.", "1 more correct answer to the top.")
-                        : t(`Faltam ${total - correct} acertos para o topo.`, `${total - correct} more correct answers to the top.`)}
-                </p>
+                <div>
+                  {emRevisao && <h2 className="mb-1 text-lg font-semibold text-ink">{t(`Revisão: ${emRevisao}`, `Review: ${emRevisao}`)}</h2>}
+                  <p className="text-base text-muted">
+                    {retrying
+                      ? t(`Questão ${index + 1} de ${total}, de novo`, `Question ${index + 1} of ${total}, again`)
+                      : t(`Questão ${index + 1} de ${total}`, `Question ${index + 1} of ${total}`)}
+                    {". "}
+                    {lost
+                      ? t(`${correct} de ${total} acertos.`, `${correct} of ${total} correct.`)
+                      : reachedTop
+                        ? t("Você chegou ao topo.", "You reached the top.")
+                        : total - correct === 1
+                          ? t("Falta 1 acerto para o topo.", "1 more correct answer to the top.")
+                          : t(`Faltam ${total - correct} acertos para o topo.`, `${total - correct} more correct answers to the top.`)}
+                  </p>
+                </div>
                 <form
                   key={game.pos}
                   className="grid gap-3"
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (choice === undefined) {
+                      setSemEscolha(true);
+                      e.currentTarget.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus();
+                      return;
+                    }
                     void submit();
                   }}
                 >
-                  <h3 ref={statementRef} id={labelId} tabIndex={-1} className="text-[18px] font-semibold leading-snug text-ink">
-                    {current.statement}
+                  <h3 ref={statementRef} id={labelId} tabIndex={-1} className="text-lg font-semibold text-ink outline-none">
+                    {juntaConta(current.statement)}
                   </h3>
                   <div role="radiogroup" aria-labelledby={labelId} className="grid gap-2">
                     {current.alternatives.map((option, optionIndex) => {
@@ -386,36 +429,39 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
                         : tried ? "parede-errada" : chosen ? "parede-marcada" : "";
                       return (
                         <label key={optionIndex} className={`parede-alternativa ${state} ${disabled ? "parede-parada" : ""}`}>
-                          <input type="radio" name={labelId} checked={chosen} disabled={disabled} onChange={() => setChoice(optionIndex)} />
-                          <span className="num text-[12px] font-semibold text-muted">{LETTERS[optionIndex]}</span>
-                          <span className="min-w-0 break-words">
-                            {option}
-                            {tried && <span className="parede-nota">{t("Já tentada. Não era essa.", "Already tried. Not this one.")}</span>}
-                            {chosen && game.resposta !== null && (
-                              <span className="parede-nota">
-                                {game.resposta ? t("Sua resposta: certa", "Your answer: correct") : t("Sua resposta: errada", "Your answer: incorrect")}
-                              </span>
-                            )}
-                          </span>
+                          <input type="radio" name={labelId} checked={chosen} disabled={disabled} onChange={() => { setChoice(optionIndex); setSemEscolha(false); }} />
+                          <span className="text-muted">{LETTERS[optionIndex]})</span>
+                          <span className="min-w-0 flex-1 break-words">{juntaConta(option)}</span>
+                          {tried && <span className="parede-nota">{t("Já tentada", "Already tried")}</span>}
+                          {chosen && game.resposta !== null && (
+                            <span className="parede-nota">
+                              <StatusIcon kind={game.resposta ? "ok" : "low"} />
+                              {game.resposta ? t("Certa", "Correct") : t("Errada", "Incorrect")}
+                            </span>
+                          )}
                         </label>
                       );
                     })}
                   </div>
-                  {game.resposta === null && (
-                    <>
-                      <button
-                        type="submit"
-                        disabled={submitting || choice === undefined}
-                        aria-describedby={choice === undefined ? hintId : undefined}
-                        className="btn btn-pri parede-acao"
-                      >
+                  {/* O botão principal fica sempre no mesmo lugar: o que a correção diz vem embaixo. */}
+                  <div className="parede-botoes">
+                    {game.resposta === null ? (
+                      <button type="submit" disabled={submitting} className="btn btn-pri">
                         {submitting ? t("Corrigindo…", "Checking your answer…") : t("Responder", "Answer")}
                       </button>
-                      {choice === undefined && (
-                        <p id={hintId} className="text-[13px] text-muted">{t("Escolha uma alternativa.", "Pick an option.")}</p>
-                      )}
-                    </>
-                  )}
+                    ) : (
+                      <button key="proxima" ref={nextRef} type="button" onClick={advance} className="btn btn-acc">
+                        {last ? t("Ver resultado", "See result") : t("Próxima", "Next")}
+                        <ArrowRight size={16} className="arw" aria-hidden="true" />
+                      </button>
+                    )}
+                    {answered > 0 && !(last && game.resposta !== null) && (
+                      <button type="button" onClick={() => finish("parou")} disabled={submitting} className="parede-discreto">
+                        {t("Parar por aqui", "Stop here")}
+                      </button>
+                    )}
+                  </div>
+                  {semEscolha && <p role="alert" className="text-ink">{t("Escolha uma alternativa.", "Pick an option.")}</p>}
                 </form>
               </>
             )}
@@ -424,102 +470,116 @@ export const OvaQuiz = ({ ovaId, studentId, onTracked, onAskTutor, onSeeMountain
             <div role="status">
               {!game.fim && game.resposta !== null && (
                 <p className="flex items-start gap-2 text-ink">
-                  <span className={`mt-1 h-4 w-4 shrink-0 [&>svg]:h-4 [&>svg]:w-4 ${game.resposta ? "text-mata" : "text-trail-text"}`}>
-                    <StatusIcon kind={game.resposta ? "ok" : "low"} />
-                  </span>
                   <span>
                     {game.resposta
-                      ? t("Certo. Você subiu uma agarra.", "Correct. You climbed one hold.")
-                      : t("Ainda não. A corda segurou: você continua na mesma altura.", "Not yet. The rope held: you stay at the same height.")}
-                    {willReturn && ` ${t("Essa questão volta no fim.", "This question comes back at the end.")}`}
+                      ? t("Certo. Você subiu.", "Correct. You moved up.")
+                      : willReturn
+                        ? t("Ainda não. Esta questão volta no fim.", "Not yet. This question comes back at the end.")
+                        : t("Ainda não. Esta fica para praticar depois.", "Not yet. Save this one for practice later.")}
                     {game.resposta && (ganho?.xp_awarded ?? 0) > 0 && ` +${ganho?.xp_awarded} XP.`}
-                    {(ganho?.achievements ?? []).length > 0 && ` ${t("Você desbloqueou uma conquista!", "You unlocked an achievement!")}`}
+                    {(ganho?.achievements ?? []).length > 0 && ` ${t("Você ganhou uma conquista.", "You earned an achievement.")}`}
                   </span>
                 </p>
               )}
             </div>
 
-            {!game.fim && game.resposta !== null && (
-              <button ref={nextRef} type="button" onClick={advance} className="btn btn-acc parede-acao">
-                {last ? t("Ver resultado", "See result") : t("Próxima", "Next")}
-                <ArrowRight size={16} className="arw" aria-hidden="true" />
-              </button>
-            )}
             {!game.fim && game.resposta === false && onAskTutor && (
               <button type="button" onClick={onAskTutor} className="parede-discreto">
                 {t("Pedir uma explicação ao tutor", "Ask the tutor to explain")}
               </button>
             )}
-            {!game.fim && !(last && game.resposta !== null) && (
-              <button type="button" onClick={() => finish("parou")} disabled={submitting} className="parede-discreto">
-                {t("Parar por aqui", "Stop here")}
-              </button>
-            )}
-
             {/* Plano 6 (C3.6): o resultado traz o próximo passo ali mesmo. */}
             {game.fim && (
-              <div ref={resultRef} tabIndex={-1} className="card flex flex-wrap items-start gap-4 p-5">
-                <Explorador estado={reachedTop ? "meta" : "encorajando"} size={72} />
-                <div className="min-w-0 flex-1 basis-[180px]">
-                  <p className="h-sec text-ink">
-                    {reachedTop ? t("Você chegou ao topo!", "You reached the top!") : t("Resultado", "Result")}
-                  </p>
+              <div ref={resultRef} tabIndex={-1} className="grid gap-4 outline-none">
+                <div>
+                  <h3 className="h-sec text-ink">
+                    {parou
+                      ? t(`Você respondeu ${answered} de ${total}`, `You answered ${answered} of ${total}`)
+                      : reachedTop
+                        ? emRevisao ? t("Revisão feita", "Review done") : t("Você chegou ao topo", "You reached the top")
+                        : t(`Você acertou ${correct} de ${answered}`, `You got ${correct} out of ${answered} right`)}
+                  </h3>
                   <p className="mt-1 text-ink">
-                    {answered === 0
-                      ? t("Você parou antes de responder.", "You stopped before answering.")
-                      : deSegunda > 0
-                        ? t(`Você acertou ${correct} de ${answered}, ${deSegunda} na segunda tentativa.`, `You got ${correct} out of ${answered} right, ${deSegunda} on the second try.`)
-                        : t(`Você acertou ${correct} de ${answered}.`, `You got ${correct} out of ${answered} right.`)}
+                    {[
+                      (reachedTop || parou) && (correct === 0 ? t("Nenhuma certa ainda.", "None correct yet.") : correct === 1 ? t("1 certa.", "1 correct.") : t(`${correct} certas.`, `${correct} correct.`)),
+                      deSegunda > 0 && (deSegunda === 1 ? t("Uma na segunda tentativa.", "One on the second try.") : t(`${deSegunda} na segunda tentativa.`, `${deSegunda} on the second try.`)),
+                      answered < total && t("O que ficou sem resposta não conta como erro.", "Unanswered questions don't count as mistakes.")
+                    ].filter(Boolean).join(" ")}
                   </p>
-                  {answered < total && (
-                    <p className="mt-1 text-sm text-muted">
-                      {t("O que ficou sem resposta não conta como erro.", "Unanswered questions don't count as mistakes.")}
-                    </p>
-                  )}
-                  {correct < answered ? (
-                    <>
-                      <p className="mt-1 text-sm text-ink">
-                        {t("A Learnia pode montar uma prática curta com o que você errou.",
-                           "Learnia can build a short practice set around what you missed.")}
-                      </p>
-                      {onOpenPractice && (
-                        <button onClick={onOpenPractice} className="btn btn-acc btn-sm mt-3">
-                          {t("Ver trilha de reforço", "See practice path")}
-                          <ArrowRight size={16} className="arw" aria-hidden="true" />
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    reachedTop && <p className="mt-1 text-sm text-ink">{t("Excelente! Você dominou este módulo.", "Excellent! You've nailed this module.")}</p>
-                  )}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {onSeeMountain && answered > 0 && (
-                      <button onClick={onSeeMountain} className="btn btn-pri btn-sm">
-                        {t("Ver na montanha", "See it on the mountain")}
-                      </button>
+                </div>
+
+                {mudou.length > 0 && (
+                  <div>
+                    <h4 className="mb-2 text-sm text-muted">{t("O que mudou na sua montanha", "What changed on your mountain")}</h4>
+                    <ul className="parede-mudou">
+                      {mudou.map(({ c, de, para }) => (
+                        <li key={c.competency_id}>
+                          <span className="font-medium text-ink">{c.nome}</span>
+                          <Estado estado={estadoDe(kindOf(c))} />
+                          <span className="col-span-2 text-sm text-muted">
+                            {de === 0 ? t(`Primeira medida: ${para} de 100`, `First measurement: ${para} out of 100`) : t(`De ${de} para ${para}`, `From ${de} to ${para}`)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {mudou.some(({ de, para }) => para < de) && (
+                      <p className="mt-2 text-sm text-muted">{t("Errar também conta na nota. Uma prática curta recupera.", "Misses count toward your score too. A short practice brings it back.")}</p>
                     )}
-                    {onGoToContent && (
-                      <button onClick={onGoToContent} className="btn btn-gh btn-sm">
-                        {t("Voltar ao conteúdo", "Back to the content")}
-                      </button>
-                    )}
+                  </div>
+                )}
+
+                {!parou && correct < answered && !mudou.some(({ de, para }) => para < de) && (
+                  <p className="text-ink">{t("O tutor pode montar uma prática curta com o que você errou.", "Your tutor can build a short practice around what you missed.")}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {parou && (
+                    <button type="button" onClick={continua} className="btn btn-acc">
+                      {t("Continuar o quiz", "Keep going")}
+                    </button>
+                  )}
+                  {!parou && correct < answered && onOpenPractice && (
+                    <button type="button" onClick={onOpenPractice} className="btn btn-acc">
+                      {t("Praticar o que errei", "Practice what I missed")}
+                    </button>
+                  )}
+                  {onSeeMountain && (
+                    <button type="button" onClick={onSeeMountain} className={`btn ${parou || (correct < answered && onOpenPractice) ? "btn-gh" : "btn-acc"}`}>
+                      {t("Voltar para a matéria", "Back to the course")}
+                    </button>
+                  )}
+                  {!parou && !emRevisao && (
                     <button
+                      type="button"
                       onClick={() => {
                         retakeRef.current = true;
                         setReloadKey((k) => k + 1);
                       }}
-                      className="btn btn-gh btn-sm"
+                      className="btn btn-gh"
                     >
-                      {t("Escalar de novo", "Climb again")}
+                      {questoes ? t("Responder de novo", "Try again") : t("Refazer o quiz", "Retake the quiz")}
                     </button>
-                  </div>
+                  )}
                 </div>
               </div>
             )}
           </div>
-          <ParedeQuiz total={total} altura={correct} escorregoes={game.escorregoes} materiaId={materiaId ?? ovaId} />
+          {/* No fim, se o domínio mudou, a parede dá lugar à montanha inteira: a camada
+              treinada cresce do valor antigo ao novo. */}
+          {game.fim && mudou.length > 0 && montanha ? (
+            <div className="parede-cena">
+              <PalcoMaquete
+                gira={false}
+                descricao={descreveMaquete(montanha, t)}
+                cena={{ camadas: montanha.camadas, semente: montanha.id, marca: montanha.camadas.findIndex((c) => c.id === mudou[0].c.competency_id), antes: antesRef.current }}
+              />
+            </div>
+          ) : (
+            <ParedeQuiz total={total} altura={correct} escorregoes={game.escorregoes} materiaId={materiaId ?? ovaId} cor={cor ?? corDoModulo(materiaId ?? ovaId, 0, 1)} />
+          )}
         </div>
       </div>
+      {/* No meio de uma tentativa ele sairia do quiz sem avisar: só aparece antes, depois ou dentro do desafio. */}
+      {(challenge || answered === 0 || game.fim) && desafio}
 
       {/* QF.1: resumo da correção só para leitor de tela. */}
       <p role="status" className="sr-only">{summary}</p>

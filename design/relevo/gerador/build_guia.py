@@ -6,7 +6,7 @@ import explorador as EX
 
 ROOT = pathlib.Path(sys.argv[1])            # .../design/relevo
 OUT = ROOT / "guia.html"
-TOKENS = (ROOT / "tokens.css").read_text(encoding="utf-8")
+TOKENS = (ROOT / "fontes-web.css").read_text(encoding="utf-8") + (ROOT / "tokens.css").read_text(encoding="utf-8")
 LOGO = ROOT / "logo"
 
 def topo(w, h, peaks, n=14, seed=5, res=(240, 120)):

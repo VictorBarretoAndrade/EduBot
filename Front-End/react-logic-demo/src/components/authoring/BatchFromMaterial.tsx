@@ -5,17 +5,7 @@ material (PDF ou texto colado):
 2) Revisar a proposta -> professor edita/desmarca aulas;
 3) Criando -> cria cada rascunho e gera seu esboço em sequência.
 */
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  FileText,
-  Layers,
-  LoaderCircle,
-  Sparkles
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Sparkles, TriangleAlert } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
 import {
@@ -29,8 +19,13 @@ import {
   parseAuthoringError,
   planModulesFromMaterial
 } from "../../services/authoring";
-import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton } from "./PdfUploadButton";
+import { plural } from "../../services/format";
+import { Aviso } from "../entrada/Aviso";
+import { Marca } from "../ui/Relevo";
+import { MAX_SOURCE_TEXT_CHARS, PdfExtractedMeta, PdfUploadButton, RodapeMaterial } from "./PdfUploadButton";
 import { ReceivingClasses } from "./ReceivingClasses";
+import { Botao, Caixa, ErroBloco, Etapas, campo, rotulo, useTopoAoMudar } from "./pecas";
+import "./autoria.css";
 
 type BatchStep = 1 | 2 | 3;
 
@@ -99,6 +94,7 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
   const [rightsAck, setRightsAck] = useState<boolean>(false);
   const [planning, setPlanning] = useState<boolean>(false);
   const [planError, setPlanError] = useState<ParsedAuthoringError | null>(null);
+  const [falta, setFalta] = useState<{ campo: string; msg: string } | null>(null);
 
   // Passo 2 — Revisão
   const [proposals, setProposals] = useState<EditableModuleProposal[]>([]);
@@ -111,6 +107,7 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
   const [quotaStopped, setQuotaStopped] = useState<boolean>(false);
   const [createdDraftIds, setCreatedDraftIds] = useState<number[]>([]);
 
+  const etapaRef = useTopoAoMudar(step);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -139,50 +136,36 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
     setPdfMeta(meta);
   };
 
+  // O erro de preenchimento aparece embaixo do campo, que recebe o foco.
+  const falha = (campoId: string, pt: string, en: string) => {
+    setFalta({ campo: campoId, msg: t(pt, en) });
+    document.getElementById(campoId)?.focus();
+  };
+
   const handlePropose = async (e: FormEvent) => {
     e.preventDefault();
     setPlanError(null);
+    setFalta(null);
 
     if (!subjectId) {
-      setPlanError({
-        message: t("Selecione uma matéria.", "Please select a course."),
-        details: []
-      });
+      falha("batch-subject", "Escolha uma matéria.", "Choose a course.");
       return;
     }
 
     const cleanMaterial = sourceText.trim();
     if (!cleanMaterial) {
-      setPlanError({
-        message: t(
-          "Envie um PDF ou cole o conteúdo da matéria.",
-          "Upload a PDF or paste the course content."
-        ),
-        details: []
-      });
+      falha("batch-source-text", "Envie um PDF ou cole o conteúdo da matéria.", "Upload a PDF or paste the course content.");
       return;
     }
 
     const parsedMax = Number(maxModules);
     if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > MAX_PLAN_MODULES) {
-      setPlanError({
-        message: t(
-          `Informe uma quantidade máxima entre 1 e ${MAX_PLAN_MODULES} módulos.`,
-          `Enter a maximum number between 1 and ${MAX_PLAN_MODULES} modules.`
-        ),
-        details: []
-      });
+      falha("batch-max-modules", `Escolha um número de 1 a ${MAX_PLAN_MODULES}.`, `Choose a number from 1 to ${MAX_PLAN_MODULES}.`);
       return;
     }
 
     if (!rightsAck) {
-      setPlanError({
-        message: t(
-          "Confirme que você tem direito de usar este material.",
-          "Confirm that you have the right to use this material."
-        ),
-        details: []
-      });
+      falha("batch-rights-ack", "Confirme que você tem direito de usar este material.", "Confirm that you have the right to use this material.");
       return;
     }
 
@@ -204,8 +187,8 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
       if (!res.modules || res.modules.length === 0) {
         setPlanError({
           message: t(
-            "Nenhum módulo foi proposto a partir deste material. Revise o texto enviado.",
-            "No modules were proposed from this material. Please check the provided text."
+            "A IA não achou aulas neste material. Confira o texto enviado.",
+            "The AI found no lessons in this material. Check the text you provided."
           ),
           details: []
         });
@@ -357,223 +340,81 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
     }
   };
 
-  const batchSteps: { num: BatchStep; pt: string; en: string }[] = [
-    { num: 1, pt: "Material", en: "Material" },
-    { num: 2, pt: "Revisar a proposta", en: "Review proposal" },
-    { num: 3, pt: "Criando", en: "Creating" }
-  ];
+  const passos = [t("Material", "Material"), t("Proposta", "Proposal"), t("Criação", "Creation")].map((nome, i) => ({
+    num: i + 1,
+    nome,
+    aberto: i + 1 <= step,
+    feito: i + 1 < step || (i === 2 && batchFinished)
+  }));
 
-  const renderStageBadge = (item: BatchCreationStatus) => {
+  const estado = (item: BatchCreationStatus): string => {
     switch (item.stage) {
       case "aguardando":
-        return (
-          <span className="text-xs font-medium text-muted">
-            {t("Aguardando", "Waiting")}
-          </span>
-        );
+        return t("Na fila", "Waiting");
       case "criando_rascunho":
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-            <LoaderCircle size={14} className="animate-spin text-trail-text" aria-hidden="true" />
-            {t("Criando rascunho…", "Creating draft…")}
-          </span>
-        );
+        return t("Criando o rascunho…", "Creating the draft…");
       case "gerando_esboco":
-        return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
-            <LoaderCircle size={14} className="animate-spin text-trail-text" aria-hidden="true" />
-            {t("Gerando esboço…", "Generating outline…")}
-          </span>
-        );
+        return t("Escrevendo o esboço…", "Writing the outline…");
       case "pronto":
-        return (
-          <span className="tag tag-ok">
-            <CheckCircle2 size={13} aria-hidden="true" />
-            {t("Pronto", "Ready")}
-          </span>
-        );
+        return t("Pronto", "Ready");
       case "rascunho_sem_esboco":
-        return (
-          <span className="tag tag-mid">
-            <FileText size={13} aria-hidden="true" />
-            {t(
-              "Rascunho criado (esboço pendente por limite de cota)",
-              "Draft created (outline pending due to quota limit)"
-            )}
-          </span>
-        );
+        return t("Rascunho salvo, falta o esboço", "Draft saved, outline still missing");
       case "falhou":
-        return (
-          <span className="inline-flex items-start gap-1.5 text-xs font-semibold text-trail-text">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>
-              {item.draftId != null
-                ? t(
-                    `Falhou: ${item.errorMessage ?? ""} (rascunho #${item.draftId} salvo)`,
-                    `Failed: ${item.errorMessage ?? ""} (draft #${item.draftId} saved)`
-                  )
-                : t(
-                    `Falhou: ${item.errorMessage ?? ""}`,
-                    `Failed: ${item.errorMessage ?? ""}`
-                  )}
-            </span>
-          </span>
-        );
+        return [item.errorMessage, item.draftId != null && t("O rascunho ficou salvo.", "The draft was saved.")].filter(Boolean).join(" ");
     }
   };
 
+  const aviso = (id: string) => falta?.campo === id && <Aviso id={`${id}-erro`} className="mt-2">{falta.msg}</Aviso>;
+  const comErro = (id: string) => ({
+    "aria-invalid": falta?.campo === id,
+    "aria-describedby": falta?.campo === id ? `${id}-erro` : undefined
+  });
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={isCreating}
-          className="btn btn-gh btn-sm disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {t("Todos os rascunhos", "All drafts")}
-        </button>
+    <div className="max-w-[860px]">
+      <button type="button" onClick={onCancel} disabled={isCreating} className="btn btn-gh btn-sm">
+        <ArrowLeft size={16} aria-hidden="true" />
+        {t("Seus módulos", "Your modules")}
+      </button>
+      <h1 className="h-display mt-5 text-ink">{t("Vários módulos de um material", "Several modules from one document")}</h1>
+      <p className="mt-2 max-w-[65ch] text-ink">
+        {t(
+          "A IA divide o material em aulas e cria um rascunho com esboço para cada uma. Depois você abre, revisa e publica um por um.",
+          "The AI splits the material into lessons and creates a draft with an outline for each one. Then you open, review and publish them one by one."
+        )}
+      </p>
+
+      <div className="mt-6">
+        <Etapas titulo={t("Etapas da criação", "Creation steps")} passos={passos} atual={step} />
       </div>
 
-      <div className="card p-6">
-        <div className="k flex items-center gap-2">
-          <Layers size={16} aria-hidden="true" />
-          <span>{t("Autoria em lote · Learnia", "Batch authoring · Learnia")}</span>
-        </div>
-        <h1 className="h-display mt-1.5 text-ink">
-          {t("Vários módulos a partir de um material", "Multiple modules from material")}
-        </h1>
-        <p className="mt-2 max-w-[72ch] text-sm text-muted">
-          {t(
-            "Envie o descritivo da matéria (PDF) ou cole o conteúdo. A IA divide o material em aulas e cria um rascunho por aula, já com o esboço. Depois, abra cada rascunho para revisar e gerar o conteúdo.",
-            "Upload the course syllabus (PDF) or paste the content. The AI splits the material into lessons and creates one draft per lesson, complete with an outline. Afterward, open each draft to review and generate the content."
-          )}
-        </p>
-      </div>
-
-      <nav
-        aria-label={t("Etapas da criação em lote", "Batch creation steps")}
-        className="card p-3"
-      >
-        <ol className="grid gap-2 sm:grid-cols-3">
-          {batchSteps.map((item) => {
-            const isActive = step === item.num;
-            const isCompleted = item.num < step;
-            return (
-              <li
-                key={item.num}
-                aria-current={isActive ? "step" : undefined}
-                className={`flex items-center gap-3 rounded border px-3.5 py-2.5 text-sm font-semibold ${
-                  isActive
-                    ? "border-ink bg-surface-2 text-ink"
-                    : isCompleted
-                      ? "border-line bg-surface text-ink"
-                      : "border-line bg-surface-2 text-muted opacity-60"
-                }`}
-              >
-                <span
-                  className={`num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
-                    isActive
-                      ? "border-ink bg-ink text-on-ink"
-                      : isCompleted
-                        ? "border-mata text-mata"
-                        : "border-line-strong text-muted"
-                  }`}
-                >
-                  {isCompleted ? <Check size={13} aria-hidden="true" /> : item.num}
-                </span>
-                <span className="truncate">{t(item.pt, item.en)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
+      <div ref={etapaRef} tabIndex={-1} className="mt-8 outline-none">
       {step === 1 && (
-        <form onSubmit={handlePropose} className="card space-y-6 p-6">
+        <form onSubmit={handlePropose} onChange={() => setFalta(null)} noValidate className="space-y-6">
           <div>
-            <h2 className="h-sec text-ink">
-              {t("1. Material", "1. Material")}
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              {t(
-                "Escolha a matéria e forneça o texto completo que será dividido em aulas.",
-                "Select the course and provide the full text to be split into lessons."
-              )}
-            </p>
-          </div>
-
-          {planError && (
-            <div
-              role="alert"
-              className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
+            <label htmlFor="batch-subject" className={rotulo}>{t("Matéria", "Course")}</label>
+            <select
+              id="batch-subject"
+              value={subjectId}
+              disabled={planning || subjects.length === 0}
+              onChange={(e) => setSubjectId(Number(e.target.value))}
+              className={campo}
+              {...comErro("batch-subject")}
             >
-              <div className="flex items-start gap-2 font-bold">
-                <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>{planError.message}</span>
-              </div>
-              {planError.details.length > 0 && (
-                <ul className="mt-2 list-disc space-y-1 pl-6">
-                  {planError.details.map((detail, idx) => (
-                    <li key={idx}>{detail}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          <div className="grid gap-5 md:grid-cols-2">
-            <div>
-              <label htmlFor="batch-subject" className="block text-sm font-bold text-ink">
-                {t("Matéria *", "Course *")}
-              </label>
-              <select
-                id="batch-subject"
-                value={subjectId}
-                disabled={planning || subjects.length === 0}
-                onChange={(e) => setSubjectId(Number(e.target.value))}
-                required
-                className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {subjects.length === 0 && (
-                  <option value={0}>
-                    {t("Nenhuma matéria disponível", "No courses available")}
-                  </option>
-                )}
-                {subjects.map((subj) => (
-                  <option key={subj.subject_id} value={subj.subject_id}>
-                    {lang === "en" && subj.name_en ? subj.name_en : subj.name}
-                  </option>
-                ))}
-              </select>
-              <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
-            </div>
-
-            <div>
-              <label htmlFor="batch-max-modules" className="block text-sm font-bold text-ink">
-                {t("Quantos módulos no máximo?", "How many modules at most?")}
-              </label>
-              <input
-                id="batch-max-modules"
-                type="number"
-                min={1}
-                max={MAX_PLAN_MODULES}
-                step={1}
-                value={maxModules}
-                disabled={planning}
-                onChange={(e) => setMaxModules(e.target.value)}
-                required
-                className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-              />
-            </div>
+              {subjects.length === 0 && <option value={0}>{t("Nenhuma matéria disponível", "No courses available")}</option>}
+              {subjects.map((subj) => (
+                <option key={subj.subject_id} value={subj.subject_id}>
+                  {lang === "en" && subj.name_en ? subj.name_en : subj.name}
+                </option>
+              ))}
+            </select>
+            {aviso("batch-subject")}
+            <ReceivingClasses subject={subjects.find((s) => s.subject_id === subjectId)} />
           </div>
 
           <div>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <label htmlFor="batch-source-text" className="block text-sm font-bold text-ink">
-                {t("Material da matéria *", "Course material *")}
-              </label>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <label htmlFor="batch-source-text" className={rotulo}>{t("Material da matéria", "Course material")}</label>
               <PdfUploadButton disabled={planning} onText={handlePdfExtracted} />
             </div>
             <textarea
@@ -582,8 +423,6 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
               maxLength={MAX_SOURCE_TEXT_CHARS}
               value={sourceText}
               disabled={planning}
-              required
-              aria-describedby="batch-source-text-footer"
               onChange={(e) => {
                 setSourceText(e.target.value);
                 if (appendTruncated && e.target.value.length < MAX_SOURCE_TEXT_CHARS) {
@@ -591,44 +430,42 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
                 }
               }}
               placeholder={t(
-                "Envie um PDF acima ou cole aqui o plano de ensino, ementa, apostila ou notas completas da matéria...",
-                "Upload a PDF above or paste the syllabus, course plan, handout, or complete lecture notes here..."
+                "Envie um PDF ou cole aqui o plano de ensino, a ementa, a apostila ou as notas da matéria.",
+                "Upload a PDF or paste the syllabus, course plan, handout or lecture notes."
               )}
-              className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+              className={campo}
+              aria-invalid={falta?.campo === "batch-source-text"}
+              aria-describedby="batch-source-text-erro batch-source-text-footer"
             />
-            <div
-              id="batch-source-text-footer"
-              className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted"
-            >
-              <span>
-                {pdfMeta
-                  ? t(
-                      `Texto extraído de ${pdfMeta.fileName} (${
-                        pdfMeta.pagesRead === 1 ? "1 página" : `${pdfMeta.pagesRead} páginas`
-                      }).`,
-                      `Text extracted from ${pdfMeta.fileName} (${
-                        pdfMeta.pagesRead === 1 ? "1 page" : `${pdfMeta.pagesRead} pages`
-                      }).`
-                    )
-                  : ""}
-                {appendTruncated
-                  ? ` ${t(
-                      "Limite de 200.000 caracteres atingido; o restante foi cortado.",
-                      "200,000-character limit reached; excess text was truncated."
-                    )}`
-                  : ""}
-              </span>
-              <span className="num">
-                {lang === "en"
-                  ? `${sourceText.length.toLocaleString("en-US")} / 200,000`
-                  : `${sourceText.length.toLocaleString("pt-BR")} / 200.000`}
-              </span>
-            </div>
+            {aviso("batch-source-text")}
+            <RodapeMaterial texto={sourceText} pdf={pdfMeta} cortado={appendTruncated} id="batch-source-text-footer" />
+            <Caixa id="batch-rights-ack" checked={rightsAck} disabled={planning} onChange={setRightsAck} className="mt-1">
+              {t("O material é meu ou posso usá-lo para ensinar.", "The material is mine, or I'm allowed to use it for teaching.")}
+            </Caixa>
+            {aviso("batch-rights-ack")}
           </div>
 
           <div>
-            <label htmlFor="batch-instructions" className="block text-sm font-bold text-ink">
-              {t("Orientações para a IA (opcional)", "Instructions for the AI (optional)")}
+            <label htmlFor="batch-max-modules" className={rotulo}>{t("Quantos módulos, no máximo?", "How many modules at most?")}</label>
+            <input
+              id="batch-max-modules"
+              type="number"
+              min={1}
+              max={MAX_PLAN_MODULES}
+              step={1}
+              value={maxModules}
+              disabled={planning}
+              onChange={(e) => setMaxModules(e.target.value)}
+              className={`${campo} max-w-[140px]`}
+              {...comErro("batch-max-modules")}
+            />
+            {aviso("batch-max-modules")}
+          </div>
+
+          <div>
+            <label htmlFor="batch-instructions" className={rotulo}>
+              {t("Pedidos para a IA", "Requests for the AI")}
+              <span className="font-normal text-muted"> {t("(opcional)", "(optional)")}</span>
             </label>
             <textarea
               id="batch-instructions"
@@ -636,363 +473,161 @@ export const BatchFromMaterial = ({ subjects, onCancel, onDone }: BatchFromMater
               value={instructions}
               disabled={planning}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder={t(
-                "Ex.: Divida por semana letiva e priorize estudos de caso práticos",
-                "E.g., Split by teaching week and prioritize practical case studies"
-              )}
-              className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+              placeholder={t("Ex.: divida por semana e use estudos de caso", "E.g., split by week and use case studies")}
+              className={campo}
             />
           </div>
 
-          <div className="rounded border border-line bg-surface-2 p-4">
-            <label
-              htmlFor="batch-rights-ack"
-              className="flex cursor-pointer items-start gap-3 text-sm text-ink"
-            >
-              <input
-                id="batch-rights-ack"
-                type="checkbox"
-                checked={rightsAck}
-                disabled={planning}
-                required
-                onChange={(e) => setRightsAck(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-line-strong bg-surface accent-ink"
-              />
-              <span>
-                <strong className="font-bold">
-                  {t(
-                    "Tenho direito de usar este material *",
-                    "I have the right to use this material *"
-                  )}
-                </strong>
-                <span className="block text-xs text-muted">
-                  {t(
-                    "Confirmo que o conteúdo enviado é de minha autoria ou possui permissão de uso pedagógico.",
-                    "I confirm that the submitted content is my own or is authorized for educational use."
-                  )}
-                </span>
-              </span>
-            </label>
-          </div>
-
-          <div
-            role="status"
-            aria-live="polite"
-            className={planning ? "flex items-center gap-2 text-xs text-muted" : "sr-only"}
-          >
-            {planning && (
-              <>
-                <LoaderCircle size={15} className="animate-spin text-trail-text" aria-hidden="true" />
-                <span>
-                  {t(
-                    "Analisando o material e propondo a divisão em módulos…",
-                    "Analyzing the material and proposing modules…"
-                  )}
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={planning}
-              className="btn btn-gh"
-            >
-              {t("Cancelar", "Cancel")}
-            </button>
-            <button
-              type="submit"
-              disabled={planning || subjects.length === 0}
-              aria-busy={planning}
-              className="btn btn-pri"
-            >
-              {planning ? (
-                <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles size={18} aria-hidden="true" />
-              )}
-              {t("Propor módulos", "Propose modules")}
-            </button>
+          <ErroBloco erro={planError} />
+          <div>
+            <Botao type="submit" espera={planning} disabled={planning || subjects.length === 0} icone={<Sparkles size={18} aria-hidden="true" />} className="btn-acc w-full sm:w-auto">
+              {planning ? t("Dividindo em aulas…", "Splitting into lessons…") : t("Dividir em aulas", "Split into lessons")}
+            </Botao>
+            <p role="status" className={planning ? "mt-3 text-sm text-muted" : "sr-only"}>
+              {planning && t("A IA está lendo o material. Pode levar um minuto.", "The AI is reading the material. This can take a minute.")}
+            </p>
           </div>
         </form>
       )}
 
       {step === 2 && (
-        <section aria-labelledby="batch-review-heading" className="space-y-5">
-          <div className="card space-y-3 p-6">
-            <h2 id="batch-review-heading" className="h-sec text-ink">
-              {t("2. Revisar a proposta", "2. Review proposal")}
-            </h2>
-            <p className="text-sm text-muted">
-              {t(
-                "Desmarque aulas que não quiser criar agora e ajuste títulos, objetivos ou tópicos antes de gerar os rascunhos.",
-                "Uncheck any lessons you do not want to create right now and adjust titles, objectives, or topics before creating drafts."
-              )}
-            </p>
-            {isMockProposal && (
-              <div
-                role="status"
-                className="rounded border border-line bg-surface-2 px-3.5 py-2.5 text-xs text-muted"
-              >
-                {t(
-                  "Modo de demonstração: divisão automática do material, sem IA real",
-                  "Demo mode: automatic split of the material, without live AI"
-                )}
-              </div>
-            )}
-          </div>
+        <section aria-labelledby="batch-review-heading">
+          <h2 id="batch-review-heading" className="h-sec text-ink">
+            {plural(proposals.length, lang, ["aula encontrada", "aulas encontradas"], ["lesson found", "lessons found"])}
+          </h2>
+          <p className="mt-1 max-w-[65ch] text-muted">
+            {t("Desmarque o que não quer criar agora e ajuste títulos e tópicos.", "Uncheck what you don't want to create now, and adjust titles and topics.")}
+            {isMockProposal && ` ${t("Demonstração: o material foi dividido sem IA.", "Demo: the material was split without AI.")}`}
+          </p>
 
-          <div className="space-y-4">
+          <ul className="mt-2 divide-y divide-line">
             {proposals.map((item, idx) => {
               const topics = splitLines(item.topicsText);
-              const missingTitle = item.included && !item.title.trim();
-              const invalidTopics = item.included && (topics.length < 1 || topics.length > 10);
+              const semTitulo = item.included && !item.title.trim();
+              const topicosRuins = item.included && (topics.length < 1 || topics.length > 10);
               const excerptPreview =
                 item.sourceExcerpt.length > 600
                   ? `${item.sourceExcerpt.slice(0, 600)}…`
                   : item.sourceExcerpt;
 
               return (
-                <div
-                  key={item.key}
-                  className={`card space-y-4 p-5 ${!item.included ? "opacity-70" : ""}`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label
-                      htmlFor={`batch-include-${idx}`}
-                      className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-bold text-ink"
-                    >
-                      <input
-                        id={`batch-include-${idx}`}
-                        type="checkbox"
-                        checked={item.included}
-                        onChange={(e) =>
-                          updateProposal(item.key, { included: e.target.checked })
-                        }
-                        className="h-4 w-4 rounded border-line-strong bg-surface accent-ink"
-                      />
-                      <span>{t("Incluir", "Include")}</span>
-                    </label>
-                    <span className="tag tag-mid num">
-                      {t(`Módulo ${idx + 1}`, `Module ${idx + 1}`)}
+                <li key={item.key} className="py-4">
+                  <Caixa id={`batch-include-${idx}`} checked={item.included} onChange={(included) => updateProposal(item.key, { included })}>
+                    <span className={`font-semibold ${item.included ? "" : "text-muted"}`}>
+                      {idx + 1}. {item.included ? t("Criar este módulo", "Create this module") : item.title || t("Sem título", "Untitled")}
                     </span>
-                  </div>
+                  </Caixa>
 
-                  {(missingTitle || invalidTopics) && (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2 border-l-2 border-trail py-1.5 pl-3 text-xs font-semibold text-trail-text"
-                    >
-                      <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {missingTitle
-                          ? t(
-                              "Informe o título deste módulo ou desmarque “Incluir”.",
-                              "Enter a title for this module or uncheck “Include”."
-                            )
-                          : t(
-                              "Informe entre 1 e 10 tópicos (um por linha).",
-                              "Enter between 1 and 10 topics (one per line)."
-                            )}
-                      </span>
+                  {item.included && (
+                    <div className="mt-2 space-y-4 sm:pl-8">
+                      <div>
+                        <label htmlFor={`batch-title-${idx}`} className={rotulo}>{t("Título da aula", "Lesson title")}</label>
+                        <input id={`batch-title-${idx}`} type="text" value={item.title} onChange={(e) => updateProposal(item.key, { title: e.target.value })} className={campo} aria-invalid={semTitulo} />
+                        {semTitulo && <Aviso className="mt-2">{t("Escreva um título ou desmarque o módulo.", "Enter a title or uncheck the module.")}</Aviso>}
+                      </div>
+                      <div>
+                        <label htmlFor={`batch-topics-${idx}`} className={rotulo}>
+                          {t("Tópicos", "Topics")}
+                          <span className="font-normal text-muted"> {t("(um por linha, até 10)", "(one per line, up to 10)")}</span>
+                        </label>
+                        <textarea id={`batch-topics-${idx}`} rows={3} value={item.topicsText} onChange={(e) => updateProposal(item.key, { topicsText: e.target.value })} className={campo} aria-invalid={topicosRuins} />
+                        {topicosRuins && <Aviso className="mt-2">{t("Escreva de 1 a 10 tópicos, um por linha.", "Enter 1 to 10 topics, one per line.")}</Aviso>}
+                      </div>
+                      <div>
+                        <label htmlFor={`batch-objective-${idx}`} className={rotulo}>
+                          {t("Objetivo", "Objective")}
+                          <span className="font-normal text-muted"> {t("(opcional)", "(optional)")}</span>
+                        </label>
+                        <textarea id={`batch-objective-${idx}`} rows={2} value={item.objective} onChange={(e) => updateProposal(item.key, { objective: e.target.value })} className={campo} />
+                      </div>
+                      {excerptPreview && (
+                        <details>
+                          <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 text-ink [&::-webkit-details-marker]:hidden">
+                            <ChevronDown size={18} className="abre shrink-0" aria-hidden="true" />
+                            {t("Trecho do material usado nesta aula", "Material used for this lesson")}
+                          </summary>
+                          <p className="max-w-[72ch] whitespace-pre-wrap pb-2 text-sm text-muted">{excerptPreview}</p>
+                        </details>
+                      )}
                     </div>
                   )}
-
-                  <div>
-                    <label
-                      htmlFor={`batch-title-${idx}`}
-                      className="block text-sm font-bold text-ink"
-                    >
-                      {t("Título da aula *", "Lesson title *")}
-                    </label>
-                    <input
-                      id={`batch-title-${idx}`}
-                      type="text"
-                      value={item.title}
-                      disabled={!item.included}
-                      onChange={(e) => updateProposal(item.key, { title: e.target.value })}
-                      className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor={`batch-objective-${idx}`}
-                      className="block text-sm font-bold text-ink"
-                    >
-                      {t("Objetivo da aula", "Lesson objective")}
-                    </label>
-                    <textarea
-                      id={`batch-objective-${idx}`}
-                      rows={2}
-                      value={item.objective}
-                      disabled={!item.included}
-                      onChange={(e) => updateProposal(item.key, { objective: e.target.value })}
-                      className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor={`batch-topics-${idx}`}
-                      className="block text-sm font-bold text-ink"
-                    >
-                      {t("Tópicos (um por linha, 1 a 10) *", "Topics (one per line, 1 to 10) *")}
-                    </label>
-                    <textarea
-                      id={`batch-topics-${idx}`}
-                      rows={3}
-                      value={item.topicsText}
-                      disabled={!item.included}
-                      onChange={(e) => updateProposal(item.key, { topicsText: e.target.value })}
-                      className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                    />
-                  </div>
-
-                  <details className="rounded border border-line bg-surface-2 px-3.5 py-2.5 text-xs text-muted">
-                    <summary className="cursor-pointer font-semibold text-ink">
-                      {lang === "en"
-                        ? `Material excerpt: ${item.sourceExcerpt.length.toLocaleString("en-US")} characters`
-                        : `Trecho do material: ${item.sourceExcerpt.length.toLocaleString("pt-BR")} caracteres`}
-                    </summary>
-                    <p className="mt-2 whitespace-pre-wrap text-xs text-muted">
-                      {excerptPreview ||
-                        t(
-                          "Nenhum trecho específico vinculado.",
-                          "No specific excerpt attached."
-                        )}
-                    </p>
-                  </details>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
 
-          <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="btn btn-gh"
-            >
-              <ArrowLeft size={16} aria-hidden="true" />
-              {t("Voltar", "Back")}
+          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
+            <Botao onClick={handleStartCreation} disabled={!canCreateBatch} className="btn-acc w-full sm:w-auto">
+              {t("Criar", "Create")} {plural(includedProposals.length, lang, ["rascunho", "rascunhos"], ["draft", "drafts"])}
+              <ArrowRight size={18} aria-hidden="true" />
+            </Botao>
+            <button type="button" onClick={() => setStep(1)} className="btn btn-gh w-full sm:w-auto">
+              {t("Voltar ao material", "Back to the material")}
             </button>
-
-            <button
-              type="button"
-              onClick={handleStartCreation}
-              disabled={!canCreateBatch}
-              className="btn btn-pri disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {includedProposals.length === 1
-                ? t("Criar 1 rascunho", "Create 1 draft")
-                : t(
-                    `Criar ${includedProposals.length} rascunhos`,
-                    `Create ${includedProposals.length} drafts`
-                  )}
-              <ArrowRight size={16} aria-hidden="true" />
-            </button>
+            {!canCreateBatch && (
+              <p className="text-sm text-muted">
+                {includedProposals.length === 0
+                  ? t("Marque pelo menos um módulo.", "Check at least one module.")
+                  : t("Corrija antes os módulos com aviso.", "Fix the flagged modules first.")}
+              </p>
+            )}
           </div>
         </section>
       )}
 
       {step === 3 && (
-        <section aria-labelledby="batch-creating-heading" className="card space-y-5 p-6">
-          <div>
-            <h2 id="batch-creating-heading" className="h-sec text-ink">
-              {t("3. Criando", "3. Creating")}
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              {isCreating
-                ? t(
-                    "Criando um rascunho por aula e gerando o esboço de cada um em sequência…",
-                    "Creating one draft per lesson and generating each outline in sequence…"
-                  )
-                : t(
-                    "Processamento concluído. Confira o resultado de cada módulo abaixo.",
-                    "Processing complete. Review the status of each module below."
-                  )}
-            </p>
-          </div>
-
-          {quotaStopped && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
-            >
-              <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                {t(
-                  "O limite de geração da IA foi atingido. A geração automática de esboços foi interrompida para os módulos seguintes, mas os rascunhos continuaram sendo criados para que você possa gerar cada esboço depois.",
-                  "The AI generation limit was reached. Automatic outline generation stopped for the remaining modules, while their drafts were still created so you can generate each outline later."
-                )}
-              </span>
-            </div>
+        <section aria-labelledby="batch-creating-heading">
+          <h2 id="batch-creating-heading" className="h-sec text-ink" role="status">
+            {isCreating
+              ? t("Criando os rascunhos", "Creating the drafts")
+              : plural(createdDraftIds.length, lang, ["rascunho criado", "rascunhos criados"], ["draft created", "drafts created"])}
+          </h2>
+          {isCreating && (
+            <p className="mt-1 text-muted">{t("Fique nesta página até terminar.", "Stay on this page until it's done.")}</p>
           )}
 
-          <div
-            role="status"
-            aria-live="polite"
-            aria-atomic="false"
-            aria-busy={isCreating}
-          >
-            <ul className="divide-y divide-line rounded border border-line bg-surface-2 px-4">
-              {creationItems.map((item, idx) => (
-                <li
-                  key={item.key}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <span className="font-semibold text-ink">
-                      {idx + 1}. {item.title}
-                    </span>
-                    {item.draftId != null && (
-                      <span className="num ml-2 text-xs text-muted">#{item.draftId}</span>
-                    )}
+          {quotaStopped && (
+            <Aviso className="mt-3">
+              {t(
+                "O limite de uso da IA acabou no meio. Os rascunhos restantes foram salvos sem esboço: você gera cada um depois.",
+                "The AI usage limit was reached partway through. The remaining drafts were saved without an outline: you can generate each one later."
+              )}
+            </Aviso>
+          )}
+
+          <ul role="status" aria-live="polite" aria-atomic="false" aria-busy={isCreating} className="mt-3 divide-y divide-line">
+            {creationItems.map((item) => {
+              const andando = item.stage === "criando_rascunho" || item.stage === "gerando_esboco";
+              return (
+                <li key={item.key} className="flex items-start gap-3 py-3.5">
+                  {item.stage === "falhou"
+                    ? <TriangleAlert size={18} className="mt-[3px] shrink-0 text-ink" aria-hidden="true" />
+                    : <Marca estado={item.stage === "pronto" ? "feita" : andando ? "agora" : "falta"} className="mt-[3px] h-[18px] w-[18px]" />}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{item.title}</p>
+                    <p className="text-sm text-muted">{estado(item)}</p>
                   </div>
-                  <div>{renderStageBadge(item)}</div>
                 </li>
-              ))}
-            </ul>
-          </div>
+              );
+            })}
+          </ul>
 
           {batchFinished && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-              <p className="text-sm font-bold text-ink" role="status">
-                {createdDraftIds.length === 1
-                  ? t("1 módulo criado", "1 module created")
-                  : t(
-                      `${createdDraftIds.length} módulos criados`,
-                      `${createdDraftIds.length} modules created`
-                    )}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {createdDraftIds.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="btn btn-gh"
-                  >
-                    <ArrowLeft size={16} aria-hidden="true" />
-                    {t("Voltar à proposta", "Back to proposal")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onDone(createdDraftIds)}
-                  className="btn btn-pri"
-                >
-                  {t("Ver rascunhos", "View drafts")}
-                  <ArrowRight size={16} aria-hidden="true" />
+            <div className="flex flex-wrap gap-3 border-t border-line pt-6">
+              <button type="button" onClick={() => onDone(createdDraftIds)} className="btn btn-acc w-full sm:w-auto">
+                {t("Ver seus módulos", "View your modules")}
+                <ArrowRight size={18} aria-hidden="true" />
+              </button>
+              {createdDraftIds.length === 0 && (
+                <button type="button" onClick={() => setStep(2)} className="btn btn-gh w-full sm:w-auto">
+                  {t("Voltar à proposta", "Back to the proposal")}
                 </button>
-              </div>
+              )}
             </div>
           )}
         </section>
       )}
+      </div>
     </div>
   );
 };

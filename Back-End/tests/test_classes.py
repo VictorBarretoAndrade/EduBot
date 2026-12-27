@@ -198,3 +198,17 @@ def test_cota_padrao_da_demo_permite_varios_ovas(monkeypatch):
     monkeypatch.delenv("EDUBOT_AUTHORING_DEMO_CALLS_PER_DAY", raising=False)
     por_conta, por_dia = _demo_limits()
     assert por_conta >= 25 * 8 and por_dia >= por_conta * 4
+
+
+def test_consumo_conta_os_modulos_que_o_aluno_nao_abriu(client, turmas):
+    """Quem leu um de dois módulos leu metade da matéria, não ela toda."""
+    from edubot.data.models.ova_progress import OVAProgress
+    from edubot.data.models.ovas import OVAs
+    base = OVAs.get(OVAs.subject_id == 1)
+    OVAs.delete().where((OVAs.subject_id == 1) & (OVAs.ova_id != base.ova_id)).execute()
+    OVAs.create(ova_id=901, ova_name="Segundo", subject_id=1, num_interactions=0, link="")
+    OVAs.create(ova_id=902, ova_name="De outro curso", subject_id=1, num_interactions=0, link="", course_id=999)
+    OVAProgress.delete().where(OVAProgress.student_id == 1).execute()
+    OVAProgress.create(student_id=1, ova_id=base.ova_id, perc_scrolled=100)
+    aluno = client.get("/tutor/turma?class_id=1&subject_id=1", headers=_h(9)).get_json(force=True)["alunos"][0]
+    assert aluno["consumo_percentual"] == 50

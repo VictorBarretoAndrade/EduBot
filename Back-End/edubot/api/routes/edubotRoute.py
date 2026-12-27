@@ -322,7 +322,10 @@ def edubot_interventions():
         rows = (Interventions
                 .select()
                 .where((Interventions.student_id == g.student) &
-                       (Interventions.result == "pendente"))
+                       (Interventions.result == "pendente") &
+                       # Prática que o próprio aluno pediu: já está na lista de práticas,
+                       # não é recado (registros antigos ainda estão como pendentes).
+                       (Interventions.type != "ova_personalizada"))
                 .order_by(Interventions.date.desc())
                 .limit(10))
         out = [{

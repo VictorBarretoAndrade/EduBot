@@ -1,4 +1,4 @@
-import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Sparkles, Target, Users, X } from "lucide-react";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StudentProfile } from "../services/api";
@@ -8,7 +8,6 @@ import { stripCompetencyMarker } from "../services/reinforcementTarget";
 import { useInterventions } from "../hooks/useInterventions";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { LearniaLogo } from "./brand/LearniaLogo";
-import { ExploradorAvatar } from "./brand/Explorador";
 import { LangSwitch, ThemeToggle } from "./ui/ShellControls";
 
 interface NavItem {
@@ -20,10 +19,7 @@ interface NavItem {
 
 interface SidebarProps {
   activeView: string;
-  onChangeView: (view: string) => void;
-  studentName: string;
   role: string;
-  onLogout: () => void;
   // Migration 029: item "Acessos" (só o dono da aplicação).
   showAccesses?: boolean;
 }
@@ -35,7 +31,7 @@ interface SidebarProps {
 const coursesItem: NavItem = { id: "materias", pt: "Minhas matérias", en: "My courses", icon: BookOpen };
 const navItems: NavItem[] = [
   coursesItem,
-  { id: "pratica", pt: "Prática personalizada", en: "Personalized practice", icon: Stars },
+  { id: "pratica", pt: "Prática personalizada", en: "Personalized practice", icon: Target },
   { id: "progresso", pt: "Meu progresso", en: "My progress", icon: BarChart3 }
 ];
 
@@ -43,10 +39,10 @@ const navItems: NavItem[] = [
 const tutorItem: NavItem = { id: "tutor", pt: "Minhas turmas", en: "My classes", icon: Users };
 // Plano 5 (20.2): visão do curso — "tudo que o sistema rastreia" da turma.
 const gestorItem: NavItem = { id: "gestor", pt: "Visão do programa", en: "Program overview", icon: LayoutDashboard };
-const criarOvaItem: NavItem = { id: "criar-ova", pt: "Criar OVA com IA", en: "Create module with AI", icon: Sparkles };
+const criarOvaItem: NavItem = { id: "criar-ova", pt: "Criar módulo com IA", en: "Create module with AI", icon: Sparkles };
 const staffCoursesItem: NavItem = { ...coursesItem, pt: "Matérias", en: "Courses", icon: Grid2X2 };
 
-// O menu do STAFF foca em gestão: Minha turma (home) + Visão do curso + Criar OVA com IA + Matérias
+// O menu do STAFF foca em gestão: Minhas turmas (home) + Visão do programa + Criar módulo com IA + Matérias
 // (pré-visualizar o material do aluno). Matéria e módulo são subpáginas.
 export const STAFF_VIEWS = ["tutor", "gestor", "criar-ova", "materias", "privacidade", "acessos"];
 
@@ -64,69 +60,37 @@ export const Wordmark = ({ small = false }: { small?: boolean }) => <LearniaLogo
 // NA.1 (Plano 4): lista de navegação compartilhada entre a sidebar (desktop) e o
 // drawer (mobile) — uma única fonte dos itens e do estilo. `aria-current="page"`
 // marca a aba ativa para leitores de tela (NA.3 / A7).
-const NavList = ({
-  items,
-  activeView,
-  onNavigate
-}: {
-  items: NavItem[];
-  activeView: string;
-  onNavigate: (view: string) => void;
-}) => {
+const NavList = ({ items, activeView, onNavigate }: { items: NavItem[]; activeView: string; onNavigate?: () => void }) => {
   const t = useT();
   return (
-    <>
+    <ul className="space-y-1">
       {items.map((item) => {
         const Icon = item.icon;
         const active = item.id === activeView;
         return (
-          <button
-            key={item.id}
-            onClick={() => onNavigate(item.id)}
-            aria-current={active ? "page" : undefined}
-            className={`relative flex h-11 w-full items-center gap-3 rounded px-4 text-left text-[15px] transition-colors duration-rapido ${
-              active
-                ? "bg-surface font-semibold text-ink ring-1 ring-inset ring-line"
-                : "text-muted hover:bg-surface-2 hover:text-ink"
-            }`}
-          >
-            {/* Aba ativa: marca em Trilha à esquerda ("você está aqui"). */}
-            {active && <span className="absolute inset-y-2 left-0 w-[2px] bg-trail" aria-hidden="true" />}
-            <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
-            {t(item.pt, item.en)}
-          </button>
+          <li key={item.id}>
+            {/* Link de verdade: abre em outra aba, copia o endereço, funciona com o meio do mouse. */}
+            <a href={`#/${item.id}`} onClick={onNavigate} aria-current={active ? "page" : undefined} className="nav-item">
+              <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+              {t(item.pt, item.en)}
+            </a>
+          </li>
         );
       })}
-    </>
+    </ul>
   );
 };
 
-export const Sidebar = ({ activeView, onChangeView, studentName, role, onLogout, showAccesses }: SidebarProps) => {
+export const Sidebar = ({ activeView, role, showAccesses }: SidebarProps) => {
   const t = useT();
-  const items = itemsFor(role, showAccesses);
   return (
-    <aside className="sticky top-0 hidden h-screen w-[264px] shrink-0 flex-col border-r border-line bg-surface/50 lg:flex">
-      <div className="flex h-16 items-center border-b border-line px-5">
+    <aside className="sticky top-0 hidden h-screen w-[256px] shrink-0 flex-col border-r border-line bg-surface/50 lg:flex">
+      <a href="#/" className="flex h-16 items-center border-b border-line px-6" aria-label={t("Learnia, ir para o início", "Learnia, go to home")}>
         <Wordmark />
-      </div>
-
-      <nav aria-label={t("Navegação principal", "Main navigation")} className="flex-1 space-y-1 px-3 py-6">
-        <div className="k k-muted mb-3 px-4">{t("Navegação", "Navigation")}</div>
-        <NavList items={items} activeView={activeView} onNavigate={onChangeView} />
+      </a>
+      <nav aria-label={t("Navegação principal", "Main navigation")} className="flex-1 overflow-y-auto px-3 py-5">
+        <NavList items={itemsFor(role, showAccesses)} activeView={activeView} />
       </nav>
-
-      {/* INTEGRAÇÃO (4.2): aluno logado real + logout */}
-      <div className="mx-3 border-t border-line px-1 py-5">
-        <div className="k k-muted px-3">{t("Conectado como", "Signed in as")}</div>
-        <div className="mt-1 px-3 font-semibold text-ink">{studentName}</div>
-        <button
-          onClick={onLogout}
-          className="mt-3 flex h-10 w-full items-center gap-3 rounded px-3 text-left text-[15px] text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
-        >
-          <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
-          {t("Sair", "Sign out")}
-        </button>
-      </div>
     </aside>
   );
 };
@@ -134,18 +98,13 @@ export const Sidebar = ({ activeView, onChangeView, studentName, role, onLogout,
 // NA.1 (Plano 4) — Navegação no celular. Hambúrguer (só < lg) que abre um drawer
 // modal: role="dialog" + foco preso (useFocusTrap) + Esc/overlay fecham; escolher
 // um item fecha o drawer e navega. Reaproveita o NavList (mesmos itens da sidebar).
-export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogout, showAccesses }: SidebarProps) => {
+export const MobileNav = ({ activeView, role, showAccesses }: SidebarProps) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const items = itemsFor(role, showAccesses);
 
   useFocusTrap(panelRef, { active: open, onEscape: () => setOpen(false) });
-
-  const navigate = (view: string) => {
-    setOpen(false);
-    onChangeView(view);
-  };
 
   return (
     <>
@@ -154,9 +113,9 @@ export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogou
         aria-label={t("Abrir menu", "Open menu")}
         aria-expanded={open}
         aria-controls={open ? "mobile-nav" : undefined}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2 lg:hidden"
+        className="btn-icone -ml-2 shrink-0 text-ink lg:hidden"
       >
-        <Menu size={20} aria-hidden="true" />
+        <Menu size={22} aria-hidden="true" />
       </button>
 
       {/* Portal para o body: o header tem `backdrop-blur` (backdrop-filter), que
@@ -178,32 +137,20 @@ export const MobileNav = ({ activeView, onChangeView, studentName, role, onLogou
             aria-label={t("Menu", "Menu")}
             className="eb-drawer-in absolute inset-y-0 left-0 flex w-[300px] max-w-[85vw] flex-col border-r border-line bg-surface shadow-soft"
           >
-            <div className="flex h-16 items-center justify-between gap-3 border-b border-line px-5">
+            <div className="flex h-16 items-center justify-between gap-3 border-b border-line pl-6 pr-3">
               <Wordmark small />
               <button
                 onClick={() => setOpen(false)}
                 aria-label={t("Fechar menu", "Close menu")}
-                className="flex h-9 w-9 items-center justify-center rounded text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
+                className="btn-icone"
               >
                 <X size={20} aria-hidden="true" />
               </button>
             </div>
 
-            <nav aria-label={t("Navegação principal", "Main navigation")} className="flex-1 space-y-1 overflow-y-auto px-3 py-6">
-              <NavList items={items} activeView={activeView} onNavigate={navigate} />
+            <nav aria-label={t("Navegação principal", "Main navigation")} className="flex-1 overflow-y-auto px-3 py-5">
+              <NavList items={items} activeView={activeView} onNavigate={() => setOpen(false)} />
             </nav>
-
-            <div className="border-t border-line px-5 py-5">
-              <div className="k k-muted">{t("Conectado como", "Signed in as")}</div>
-              <div className="mt-1 font-semibold text-ink">{studentName}</div>
-              <button
-                onClick={onLogout}
-                className="mt-3 flex h-10 w-full items-center gap-3 rounded px-3 text-left text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
-              >
-                <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
-                {t("Sair", "Sign out")}
-              </button>
-            </div>
           </div>
         </div>,
         document.body
@@ -242,6 +189,10 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   const [activeIdx, setActiveIdx] = useState(-1);
   const [showNotif, setShowNotif] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  // No celular a busca é um ícone; aberta, ocupa a barra inteira.
+  const [buscando, setBuscando] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lupaRef = useRef<HTMLButtonElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountBtnRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -252,13 +203,35 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (searchRef.current && !searchRef.current.contains(target)) setQuery("");
+      if (searchRef.current && !searchRef.current.contains(target)) {
+        setQuery("");
+        setBuscando(false);
+      }
       if (notifRef.current && !notifRef.current.contains(target)) setShowNotif(false);
       if (accountRef.current && !accountRef.current.contains(target)) setShowAccount(false);
     };
+    // Mudou de tela (menu, voltar do navegador): nenhum popover fica aberto por cima.
+    const onRoute = () => {
+      setQuery("");
+      setShowNotif(false);
+      setShowAccount(false);
+      setBuscando(false);
+    };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    window.addEventListener("hashchange", onRoute);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("hashchange", onRoute);
+    };
   }, []);
+  useEffect(() => {
+    if (buscando) inputRef.current?.focus();
+  }, [buscando]);
+  const fecharBusca = () => {
+    setQuery("");
+    setBuscando(false);
+    lupaRef.current?.focus();
+  };
 
   const q = query.trim().toLowerCase();
   const staff = role === "tutor" || role === "admin";
@@ -281,13 +254,13 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
     });
     profile.ovas.forEach((ova) => {
       if (ova.ova_name.toLowerCase().includes(q))
-        out.push({ label: ova.ova_name, sub: t(`Módulo · ${ova.subject_nome ?? ""}`, `Module · ${ova.subject_nome ?? ""}`), hash: `#/modulo/${ova.ova_id}` });
+        out.push({ label: ova.ova_name, sub: ova.subject_nome ? t(`Módulo de ${ova.subject_nome}`, `Module in ${ova.subject_nome}`) : t("Módulo", "Module"), hash: `#/modulo/${ova.ova_id}` });
     });
-    // Resultado de aprendizagem → "Meu progresso" só faz sentido para o aluno.
+    // Competência → "Meu progresso" só faz sentido para o aluno.
     if (!staff) {
       profile.competencias.forEach((comp) => {
         if (comp.nome.toLowerCase().includes(q))
-          out.push({ label: comp.nome, sub: t("Resultado de aprendizagem · Meu progresso", "Learning outcome · My progress"), hash: "#/progresso" });
+          out.push({ label: comp.nome, sub: t("Competência, em Meu progresso", "Learning outcome, in My progress"), hash: "#/progresso" });
       });
     }
     return out.slice(0, 8);
@@ -303,7 +276,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   };
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") { e.preventDefault(); setQuery(""); setActiveIdx(-1); return; }
+    if (e.key === "Escape") { e.preventDefault(); setActiveIdx(-1); if (query) setQuery(""); else if (buscando) fecharBusca(); return; }
     if (results.length === 0) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActiveIdx((i) => (i + 1) % results.length); }
     // AUDITORIA P4: a fórmula anterior `(i - 1 + n) % n` com i=-1 (nenhuma seleção)
@@ -323,34 +296,38 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-line bg-bg/85 px-5 backdrop-blur-md lg:px-8">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-bg/90 px-5 backdrop-blur-md lg:px-10">
+      <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-4 lg:gap-2">
         {/* NA.1: hambúrguer + drawer (só aparece em telas < lg). */}
         <MobileNav
           showAccesses={profile.features?.acessos}
           activeView={activeView}
-          onChangeView={onChangeView}
-          studentName={studentName}
           role={role}
-          onLogout={onLogout}
         />
+        <a href="#/" className="flex h-11 shrink-0 items-center lg:hidden" aria-label={t("Learnia, ir para o início", "Learnia, go to home")}><Wordmark small /></a>
 
-        <div ref={searchRef} className="relative w-full max-w-[520px]">
-          <div className="flex h-10 items-center gap-3 card px-3.5 text-muted transition-colors duration-rapido focus-within:border-ink">
-            <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+        <div ref={searchRef} className={buscando ? "absolute inset-x-3 inset-y-0 z-10 flex items-center bg-bg md:relative md:inset-auto md:w-full md:max-w-[480px]" : "relative hidden w-full max-w-[480px] md:block"}>
+          <div className="busca">
+            <Search size={18} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
             <input
+              ref={inputRef}
               role="combobox"
               aria-expanded={Boolean(q)}
               aria-controls={q ? "search-results" : undefined}
               aria-activedescendant={activeIdx >= 0 ? `search-opt-${activeIdx}` : undefined}
               aria-autocomplete="list"
-              aria-label={t("Buscar matérias, módulos e resultados", "Search courses, modules and outcomes")}
+              aria-label={t("Buscar matérias, módulos e competências", "Search courses, modules, and learning outcomes")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onSearchKeyDown}
-              placeholder={t("Buscar matérias, módulos...", "Search courses, modules...")}
-              className="w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-muted"
+              placeholder={t("Buscar matéria ou módulo", "Search courses or modules")}
+              className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted"
             />
+            {buscando && (
+              <button type="button" onClick={fecharBusca} aria-label={t("Fechar a busca", "Close search")} className="btn-icone -mr-2.5 shrink-0 md:hidden">
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
           </div>
           {/* Contagem anunciada por leitor de tela (NA.2). */}
           <span className="sr-only" role="status">
@@ -361,7 +338,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
               id="search-results"
               role="listbox"
               aria-label={t("Resultados da busca", "Search results")}
-              className="absolute left-0 right-0 top-12 z-30 overflow-hidden card shadow-soft"
+              className={`absolute left-0 right-0 z-30 max-h-[70vh] overflow-auto card shadow-soft ${buscando ? "top-[60px] md:top-12" : "top-12"}`}
             >
               {results.length === 0 ? (
                 <div role="option" aria-selected={false} aria-disabled={true} className="px-4 py-4 text-muted">{t("Nada encontrado para", "No results for")} “{query}”.</div>
@@ -381,7 +358,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
                     }`}
                   >
                     <span className="font-semibold text-ink">{result.label}</span>
-                    <span className="k k-muted text-[10.5px]">{result.sub}</span>
+                    <span className="text-sm text-muted">{result.sub}</span>
                   </button>
                 ))
               )}
@@ -390,24 +367,13 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
         </div>
       </div>
 
-      <div className="ml-4 flex items-center gap-2.5">
-        {/* INTEGRAÇÃO: o chip fake de "streak" virou o consumo real de recursos.
-            NA.1: oculto em telas muito estreitas para o header não transbordar
-            sobre o hambúrguer (o mesmo dado está no dashboard). Relevo: dado em
-            mono, status "você está aqui" (◐). */}
-        {!staff && (
-          <div className="tag tag-mid mr-1 hidden md:inline-flex">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" />
-              <path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" />
-            </svg>
-            {profile.recursos.percentual_consumido}% {t("concluído", "complete")}
-          </div>
-        )}
-
-        {/* Alternador de idioma PT/EN e tema claro/escuro, iguais aos da home. */}
+      <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
+        <button ref={lupaRef} type="button" onClick={() => setBuscando(true)} aria-label={t("Buscar", "Search")} className="btn-icone text-ink md:hidden">
+          <Search size={20} aria-hidden="true" />
+        </button>
+        {/* Idioma e tema: na barra a partir de 640 px; no celular, no menu da conta. */}
         <LangSwitch className="hidden sm:inline-flex" />
-        <ThemeToggle />
+        <ThemeToggle className="hidden sm:grid" />
         <div
           ref={notifRef}
           className="relative"
@@ -418,39 +384,37 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
             onClick={() => setShowNotif((value) => !value)}
             aria-expanded={showNotif}
             aria-controls={showNotif ? "notif-popover" : undefined}
-            className="relative flex h-9 w-9 items-center justify-center rounded border border-line-strong text-ink transition-colors duration-rapido hover:bg-surface-2"
+            className="btn-icone relative text-ink"
             aria-label={
               notifCount > 0
-                ? t(`Avisos — ${notifCount} ${notifCount === 1 ? "não lido" : "não lidos"}`, `Notifications — ${notifCount} unread`)
+                ? t(`Avisos, ${notifCount} ${notifCount === 1 ? "não lido" : "não lidos"}`, `Notifications, ${notifCount} unread`)
                 : t("Avisos", "Notifications")
             }
           >
-            <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
-            {notifCount > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-bg bg-trail" aria-hidden="true" />}
+            <Bell size={20} strokeWidth={1.8} aria-hidden="true" />
+            {notifCount > 0 && <span className="aviso-conta" aria-hidden="true">{notifCount > 9 ? "9+" : notifCount}</span>}
           </button>
           {showNotif && (
-            <div id="notif-popover" className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden card shadow-soft">
-              <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
-                <ExploradorAvatar size={28} estado="revisar" />
-                <span className="font-semibold text-ink">{t("Avisos da Learnia", "Learnia notifications")}</span>
-              </div>
+            <div id="notif-popover" className="fixed inset-x-3 top-[60px] z-30 overflow-hidden card shadow-soft sm:absolute sm:inset-x-auto sm:right-0 sm:top-[52px] sm:w-[360px]">
+              <h2 className="border-b border-line px-4 py-3 font-semibold text-ink">{t("Avisos", "Notifications")}</h2>
               <div className="max-h-96 overflow-auto">
                 {notifications.length === 0 ? (
-                  <p className="px-4 py-4 text-sm text-muted">{t("Nenhum aviso por enquanto.", "No notifications yet.")}</p>
+                  <p className="px-4 py-4 text-ink">{t("Nenhum aviso por enquanto.", "No notifications yet.")}</p>
                 ) : (
                   notifications.map((item) => (
                     <div key={item.intervention_id} className="border-b border-line px-4 py-3 last:border-0">
-                      <div className="flex items-center justify-between text-xs text-muted">
-                        <span className="k">{noticeTypeLabel(item.tipo, lang)}</span>
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="font-semibold text-ink">{noticeTypeLabel(item.tipo, lang)}</p>
                         <button
+                          type="button"
                           onClick={() => dismiss(item.intervention_id)}
-                          className="-m-1.5 flex h-7 w-7 items-center justify-center rounded text-muted transition hover:bg-surface-2 hover:text-ink"
+                          className="btn-icone -mr-2.5 -mt-2 shrink-0"
                           aria-label={t(`Dispensar aviso: ${noticeTypeLabel(item.tipo, lang)} (${item.data})`, `Dismiss notification: ${noticeTypeLabel(item.tipo, lang)} (${item.data})`)}
                         >
-                          <X size={14} aria-hidden="true" />
+                          <X size={18} aria-hidden="true" />
                         </button>
                       </div>
-                      {item.descricao && <p className="mt-1 text-sm text-ink">{stripCompetencyMarker(item.descricao)}</p>}
+                      {item.descricao && <p className="text-ink">{stripCompetencyMarker(item.descricao)}</p>}
                     </div>
                   ))
                 )}
@@ -478,23 +442,20 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
             aria-expanded={showAccount}
             aria-controls={showAccount ? "account-menu" : undefined}
             aria-label={t(`Conta de ${studentName}`, `${studentName}'s account`)}
-            className="flex h-9 items-center gap-1.5 rounded border border-line-strong pl-1 pr-2 text-ink transition-colors duration-rapido hover:bg-surface-2"
+            className="conta-botao"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-ink text-sm font-semibold text-on-ink" aria-hidden="true">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-ink text-sm font-semibold text-on-ink" aria-hidden="true">
               {studentName.charAt(0).toUpperCase()}
             </span>
-            <ChevronDown size={15} aria-hidden="true" />
+            <span className="hidden max-w-[160px] truncate font-medium lg:block" aria-hidden="true">{studentName}</span>
+            <ChevronDown size={16} aria-hidden="true" />
           </button>
           {showAccount && (
-            <div id="account-menu" className="absolute right-0 top-12 z-30 w-64 overflow-hidden card shadow-soft">
-              <div className="border-b border-line px-4 py-3">
-                <div className="k k-muted">{t("Conectado como", "Signed in as")}</div>
-                <div className="mt-0.5 font-semibold text-ink">{studentName}</div>
-              </div>
-              {/* Idioma no menu da conta em telas estreitas (o segmentado some no header). */}
-              <div className="flex items-center justify-between border-b border-line px-4 py-3 sm:hidden">
-                <span className="text-sm text-muted">{t("Idioma", "Language")}</span>
-                <LangSwitch />
+            <div id="account-menu" className="absolute right-0 top-[52px] z-30 w-64 overflow-hidden card shadow-soft">
+              <p className="border-b border-line px-4 py-3 font-semibold text-ink lg:hidden">{studentName}</p>
+              <div className="border-b border-line px-4 py-2 sm:hidden">
+                <div className="flex min-h-[52px] items-center justify-between text-ink">{t("Idioma", "Language")}<LangSwitch /></div>
+                <div className="flex min-h-[52px] items-center justify-between text-ink">{t("Tema", "Theme")}<ThemeToggle /></div>
               </div>
               <button
                 onClick={() => { setShowAccount(false); onChangeView("privacidade"); }}
@@ -504,7 +465,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
               </button>
               <button
                 onClick={onLogout}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-muted transition-colors duration-rapido hover:bg-surface-2 hover:text-ink"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left text-ink transition-colors duration-rapido hover:bg-surface-2"
               >
                 <LogOut size={18} aria-hidden="true" /> {t("Sair", "Sign out")}
               </button>

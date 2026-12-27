@@ -22,5 +22,3 @@ export const groupBySubject = (profile: StudentProfile, fallbackName: string): S
   });
   return groups;
 };
-
-export const moduleProgress = (ova: OvaState) => Math.min(100, ova.completed ? 100 : ova.perc_scrolled || 0);

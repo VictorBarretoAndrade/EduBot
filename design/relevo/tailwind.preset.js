@@ -35,8 +35,20 @@ export default {
         coral: c("trail"),
       },
       fontFamily: {
-        sans: ["Geist", "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ["Geist Mono", "ui-monospace", "monospace"],
+        sans: "var(--font-sans)",
+        mono: "var(--font-mono)",
+      },
+      // Escala única, oito tamanhos. Texto nunca abaixo de 13 px; tamanho avulso (text-[15px])
+      // não entra: escolha o degrau mais próximo.
+      fontSize: {
+        xs: ["13px", { lineHeight: "18px" }],
+        sm: ["14px", { lineHeight: "20px" }],
+        base: ["16px", { lineHeight: "24px" }],
+        lg: ["18px", { lineHeight: "26px", letterSpacing: "-0.01em" }],
+        xl: ["22px", { lineHeight: "28px", letterSpacing: "-0.02em" }],
+        "2xl": ["28px", { lineHeight: "33px", letterSpacing: "-0.025em" }],
+        "3xl": ["36px", { lineHeight: "40px", letterSpacing: "-0.03em" }],
+        "4xl": ["44px", { lineHeight: "48px", letterSpacing: "-0.035em" }],
       },
       borderRadius: { DEFAULT: "4px", sm: "2px" },
       transitionTimingFunction: {

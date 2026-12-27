@@ -1,10 +1,11 @@
 /*
-Identidade "Relevo" — peças pequenas do guia (design/relevo/guia.html, "Componentes").
+Peças pequenas usadas em toda tela.
 
-  <StatusTag kind="ok|mid|low">  status com FORMA e PALAVRA: ✓ na meta, ◐ você está
-                                 aqui, ▲ abaixo da meta. A cor reforça; nunca é o único sinal.
-  <Elev value={0..100} />        régua de elevação: o avanço sobe em Trilha.
-  <Lab>Título<span>apoio</span></Lab>  rótulo de cartão em Geist Mono.
+  <StatusTag kind="ok|mid|low">  status com FORMA e PALAVRA. A cor reforça; nunca é o único
+                                 sinal. Domínio de competência usa ui/Dominio.tsx.
+  <Marca estado>                 passo da trilha: feito, agora, falta (as mesmas marcas da
+                                 matéria, do módulo e das listas).
+  <Lab>Título<span>apoio</span></Lab>  título de cartão com apoio à direita.
 */
 import type { ReactNode } from "react";
 
@@ -46,11 +47,31 @@ export const StatusTag = ({ kind, children, className = "" }: { kind: StatusKind
   </span>
 );
 
-/** Régua de elevação. `meta` pinta o avanço em Mata (competência na cota). */
-export const Elev = ({ value, meta = false, small = false, className = "" }: { value: number; meta?: boolean; small?: boolean; className?: string }) => (
-  <div className={`elev ${small ? "elev-sm" : ""} ${meta ? "na-meta" : ""} ${className}`} aria-hidden="true">
-    <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
-  </div>
+/** Passo da trilha: círculo cheio = feito; anel com ponto = agora; anel tracejado = falta. */
+export const Marca = ({ estado, className = "h-[18px] w-[18px]" }: { estado: "feita" | "agora" | "falta"; className?: string }) => (
+  <svg className={`shrink-0 ${className}`} viewBox="0 0 18 18" aria-hidden="true">
+    {estado === "feita" ? (
+      <>
+        <circle cx="9" cy="9" r="9" fill="rgb(var(--mata))" />
+        <path d="M5 9.4L8 12.2L13.2 6.4" fill="none" stroke="rgb(var(--surface))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ) : (
+      <>
+        <circle cx="9" cy="9" r="7.8" fill="none" stroke={estado === "agora" ? "rgb(var(--trail))" : "rgb(var(--line-strong))"} strokeWidth="2.2" strokeDasharray={estado === "falta" ? "3 2.6" : undefined} />
+        {estado === "agora" && <circle cx="9" cy="9" r="3.6" fill="rgb(var(--trail))" />}
+      </>
+    )}
+  </svg>
+);
+
+/** Bandeira de fim de módulo, para listas: de pé = completo, caída = revisar, tracejada = falta. */
+export const BandeiraMini = ({ estado, className = "h-6 w-6" }: { estado: "feita" | "caida" | "falta"; className?: string }) => (
+  <svg className={`shrink-0 ${className}`} viewBox="0 0 24 24" aria-hidden="true">
+    <g transform={estado === "caida" ? "rotate(48 7 21)" : undefined}>
+      <path d="M7 21.5V3" stroke="rgb(var(--ink))" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M7 3L19 7.6L7 12.2Z" fill={estado === "falta" ? "none" : "rgb(var(--mata))"} stroke="rgb(var(--ink))" strokeWidth="1.5" strokeLinejoin="round" strokeDasharray={estado === "falta" ? "2.6 2.1" : undefined} />
+    </g>
+  </svg>
 );
 
 export const Lab = ({ children, className = "", as: As = "div", id }: { children: ReactNode; className?: string; as?: "div" | "h2" | "h3"; id?: string }) => (

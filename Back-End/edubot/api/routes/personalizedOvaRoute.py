@@ -125,14 +125,15 @@ def create_personalized_ova():
         pova = PersonalizedOVA.get_by_id(result["personalized_ova_id"])
         lang = get_lang()
 
-        # 3. Registra no histórico de intervenções (consumido pelo painel)
+        # 3. Registra no histórico de intervenções (consumido pelo painel). Já nasce lida:
+        #    foi o próprio aluno que pediu e a prática abre em seguida, então não é aviso.
         Interventions.create(
             student_id=g.student,
             date=datetime.date.today(),
             type="ova_personalizada",
             description=pova.message,
             description_en=pova.message_en,
-            result="pendente")
+            result="lida")
 
         return json.dumps({
             "personalized_ova_id": pova.personalized_ova_id,

@@ -2,34 +2,46 @@
 D.5 — Modal de consentimento (LGPD) no primeiro login.
 
 Explica as 3 finalidades antes de o aluno usar a plataforma. `tracking_pedagogico`
-é base legal de execução de contrato educacional (informado, não opcional — vem
-marcado e travado); `ia_sobre_dados` e `imagem_voz` são opt-in revogáveis. As
+é base legal de execução de contrato educacional (informado, não opcional: aparece
+sem caixa para marcar); `ia_sobre_dados` e `imagem_voz` são opt-in revogáveis. As
 escolhas vão para POST /consents; uma flag em localStorage evita reexibir o modal.
-O aluno pode revisar tudo depois em "Meus dados".
+O aluno pode revisar tudo depois em "Privacidade e dados".
 */
-import { LoaderCircle, ShieldCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check, LoaderCircle } from "lucide-react";
+import { ReactNode, useState } from "react";
 import { Consent, setConsent } from "../services/api";
-import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useT } from "../i18n";
-import { safeGet, safeSet, safeRemove } from "../services/storage";
+import { safeSet } from "../services/storage";
+import { Modal } from "./entrada/Modal";
 
 export const CONSENT_FLAG = "edubot.consent.v1";
 
 interface ConsentModalProps {
+  /** Professor ou coordenação: só o que é necessário; as opções de IA e imagem são do aluno. */
+  equipe?: boolean;
   onDone: () => void;
 }
 
-export const ConsentModal = ({ onDone }: ConsentModalProps) => {
+const Opcional = ({ marcado, onMuda, titulo, children }: { marcado: boolean; onMuda: (v: boolean) => void; titulo: string; children: ReactNode }) => {
+  const t = useT();
+  return (
+    <label className="grid cursor-pointer grid-cols-[20px_minmax(0,1fr)] gap-x-3 py-4">
+      <input type="checkbox" className="mt-0.5 h-5 w-5 accent-ink" checked={marcado} onChange={(e) => onMuda(e.target.checked)} />
+      <span>
+        <span className="block font-semibold text-ink">{titulo}</span>
+        <span className="mt-1 block text-sm text-muted">
+          <span className="font-medium text-ink">{t("Opcional.", "Optional.")}</span> {children}
+        </span>
+      </span>
+    </label>
+  );
+};
+
+export const ConsentModal = ({ equipe = false, onDone }: ConsentModalProps) => {
   const t = useT();
   const [ia, setIa] = useState(false);
   const [imagem, setImagem] = useState(false);
   const [saving, setSaving] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  // AC.1 (Plano 4): foco preso no diálogo. Consentimento é BLOQUEANTE — sem
-  // onEscape (Esc não fecha). Foco inicial no próprio diálogo (lê do topo).
-  useFocusTrap(dialogRef, { active: true, initialFocusRef: dialogRef });
 
   const save = async () => {
     setSaving(true);
@@ -52,79 +64,68 @@ export const ConsentModal = ({ onDone }: ConsentModalProps) => {
     }
   };
 
+  // AC.1 (Plano 4): consentimento é BLOQUEANTE: sem onEscape, Esc não fecha.
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="consent-title"
-        tabIndex={-1}
-        className="w-full max-w-lg rounded border border-line bg-surface p-8 shadow-soft outline-none"
-      >
-        <div className="flex items-center gap-3">
-          <ShieldCheck size={28} className="text-ink" />
-          <h1 id="consent-title" className="h-sec text-ink">{t("Privacidade e seus dados", "Privacy and your data")}</h1>
-        </div>
-        <p className="mt-3 text-muted">
-          {t(
-            "Para personalizar seus estudos, a plataforma trata alguns dados. Você decide o que é opcional — e pode mudar quando quiser em \"Privacidade e dados\", no menu da sua conta.",
-            "To personalize your studies, the platform processes some data. You decide what is optional — and can change it anytime under \"Privacy & data\" in your account menu."
-          )}
-        </p>
-
-        <div className="mt-6 space-y-4">
-          <div className="rounded bg-bg p-4">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-ink">{t("Acompanhamento pedagógico", "Learning progress tracking")}</span>
-              <span className="k rounded bg-ink/10 px-2 py-1 text-ink">
-                {t("Necessário", "Required")}
-              </span>
-            </div>
-            <p className="mt-1 text-sm text-muted">
-              {t(
-                "Registramos seu consumo de recursos e desempenho para orientar sua trilha. É a base do serviço educacional.",
-                "We track your progress and performance to guide your learning path. This is essential for the educational service."
-              )}
-            </p>
-          </div>
-
-          <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-4">
-            <input type="checkbox" className="mt-1 accent-[rgb(var(--ink))]" checked={ia} onChange={(e) => setIa(e.target.checked)} />
-            <span>
-              <span className="font-semibold text-ink">{t("IA sobre os seus dados", "AI-powered personalization")}</span>
-              <span className="mt-1 block text-sm text-muted">
-                {t(
-                  "Permitir que a Learnia use IA sobre o seu histórico e guarde o texto das suas perguntas ao tutor. Opcional.",
-                  "Allow Learnia to use AI on your study history and save the questions you ask in chat. Optional."
-                )}
-              </span>
-            </span>
-          </label>
-
-          <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-4">
-            <input type="checkbox" className="mt-1 accent-[rgb(var(--ink))]" checked={imagem} onChange={(e) => setImagem(e.target.checked)} />
-            <span>
-              <span className="font-semibold text-ink">{t("Imagem e voz", "Image and voice")}</span>
-              <span className="mt-1 block text-sm text-muted">
-                {t(
-                  "Permitir a virtualização de personagem com a sua imagem/voz no futuro. Opcional.",
-                  "Allow creating a custom avatar with your image and voice in the future. Optional."
-                )}
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <button
-          onClick={save}
-          disabled={saving}
-          className="btn btn-pri mt-6 h-12 w-full"
-        >
-          {saving && <LoaderCircle className="animate-spin" size={20} />}
+    <Modal
+      tituloId="consent-title"
+      rodape={
+        <button type="button" onClick={save} disabled={saving} aria-busy={saving} className="btn btn-pri w-full">
+          {saving && <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />}
           {t("Salvar e continuar", "Save and continue")}
         </button>
+      }
+    >
+      <h1 id="consent-title" className="h-sec text-ink">{t("Privacidade e seus dados", "Privacy and your data")}</h1>
+      <p className="mt-2 text-ink">
+        {equipe
+          ? t(
+              "Para você acompanhar suas turmas, a plataforma trata alguns dados. Você pode rever isso quando quiser em “Privacidade e dados”, no menu da sua conta.",
+              "To help you follow your classes, the platform processes some data. You can review this anytime under “Privacy & data” in your account menu."
+            )
+          : t(
+              "Para personalizar seus estudos, a plataforma trata alguns dados. Você decide o que é opcional e pode mudar quando quiser em “Privacidade e dados”, no menu da sua conta.",
+              "To personalize your studies, the platform processes some data. You decide what is optional and can change it anytime under “Privacy & data” in your account menu."
+            )}
+      </p>
+
+      <div className="mt-4 divide-y divide-line border-t border-line">
+        <div className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 py-4">
+          <Check size={20} strokeWidth={2.4} className="mt-0.5 text-ink" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-ink">{equipe ? t("Seu uso da plataforma", "Your use of the platform") : t("Acompanhamento pedagógico", "Learning progress tracking")}</p>
+            <p className="mt-1 text-sm text-muted">
+              <span className="font-medium text-ink">{t("Necessário.", "Required.")}</span>{" "}
+              {equipe
+                ? t(
+                    "Registramos seus acessos e o que você decide sobre alertas, recados e módulos, para que cada ação tenha um responsável.",
+                    "We record your sign-ins and what you decide on alerts, messages, and modules, so every action has an owner."
+                  )
+                : t(
+                    "Registramos os recursos que você usa e o seu desempenho para orientar seus estudos. É a base do serviço educacional.",
+                    "We track the resources you use and your performance to guide your studies. This is essential for the educational service."
+                  )}
+            </p>
+          </div>
+        </div>
+
+        {!equipe && (
+          <>
+            <Opcional marcado={ia} onMuda={setIa} titulo={t("IA sobre os seus dados", "AI-powered personalization")}>
+              {t(
+                "Permitir que a Learnia use IA sobre o seu histórico e guarde o texto das suas perguntas ao tutor.",
+                "Allow Learnia to use AI on your study history and save the questions you ask in chat."
+              )}
+            </Opcional>
+
+            <Opcional marcado={imagem} onMuda={setImagem} titulo={t("Imagem e voz", "Image and voice")}>
+              {t(
+                "Permitir criar um personagem com a sua imagem e a sua voz no futuro.",
+                "Allow creating a custom avatar with your image and voice in the future."
+              )}
+            </Opcional>
+          </>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 };

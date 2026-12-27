@@ -160,9 +160,8 @@ class _MockAgentClient:
             comp_nome = target["nome"] if target else "este assunto"
             taxa = target.get("taxa_erro") if target else None
             mensagem = (
-                f"{primeiro}, preparei uma trilha de reforço sobre \"{comp_nome}\", "
-                "onde percebi mais dificuldade. Comece pelos vídeos e textos e, ao "
-                "final, refaça as questões para consolidar o aprendizado.")
+                f"{primeiro}, montei esta prática sobre “{comp_nome}”, onde você teve "
+                "mais dificuldade. Comece pelo material e termine com as questões.")
             justificativa = (
                 f"Competência \"{comp_nome}\" (id {comp_id}) com status "
                 f"'{target.get('status') if target else 'desconhecido'}'"
@@ -174,9 +173,8 @@ class _MockAgentClient:
             comp_nome_en = ((comp_row.competency_description_en or comp_row.competency_description)
                             if comp_row else "this topic")
             mensagem_en = (
-                f"{primeiro}, I put together a practice path on \"{comp_nome_en}\", "
-                "where you struggled the most. Start with the videos and readings, then "
-                "retake the questions at the end to lock in what you learned.")
+                f"{primeiro}, I put together this practice set on “{comp_nome_en}”, where you "
+                "struggled the most. Start with the material and finish with the questions.")
             return _tool_use_envelope("criar_ova_personalizada", {
                 "target_competency_id": comp_id,
                 "titulo": f"Reforço: {comp_nome}",

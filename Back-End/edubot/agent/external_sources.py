@@ -7,7 +7,7 @@
 # Usa a API pública da Crossref (sem chave) — apenas leitura, com timeout curto e
 # cache em memória por consulta. Se a rede falhar ou o sistema estiver em modo
 # offline/mock (Plano B do Hackathon), devolve instantaneamente um catálogo
-# acadêmico curado por área temática.
+# pequeno e conferido (vazio para as áreas sem artigo confiável).
 import json
 import os
 import urllib.parse
@@ -22,15 +22,17 @@ USER_AGENT = "EduBot/1.0 (mailto:edubot@example.edu)"
 
 _cache = {}
 
-# Catálogo acadêmico offline curado (Plano B / Modo Mock / Sem Internet):
-# Garante resposta instantânea (<1 ms) na Cena 4 mesmo sem Wi-Fi no Hackathon.
+# Catálogo offline (modo mock / sem internet). Cada DOI foi conferido na Crossref em
+# 26/12/2026: título, fonte e ano são os do registro. Só entra o que é SOBRE a matéria;
+# sem artigo confiável, a lista fica vazia e a tela esconde a seção. Nunca complete
+# este catálogo de memória: três referências inventadas saíram daqui nessa conferência.
 _OFFLINE_CATALOG = {
     "quant": [
         {
-            "titulo": "Quantum Computation and Quantum Information (10th Anniversary Edition)",
+            "titulo": "Quantum Computation and Quantum Information",
             "url": "https://doi.org/10.1017/CBO9780511976667",
             "fonte": "Cambridge University Press",
-            "ano": 2010,
+            "ano": 2012,
         },
         {
             "titulo": "Quantum supremacy using a programmable superconducting processor",
@@ -45,64 +47,18 @@ _OFFLINE_CATALOG = {
             "ano": 2014,
         },
     ],
-    "calcul": [
-        {
-            "titulo": "Active learning increases student performance in science, engineering, and mathematics",
-            "url": "https://doi.org/10.1073/pnas.1319030111",
-            "fonte": "Proceedings of the National Academy of Sciences (PNAS)",
-            "ano": 2014,
-        },
-        {
-            "titulo": "Calculus: Early Transcendentals — Conceptual Foundations of Limits and Derivatives",
-            "url": "https://doi.org/10.1080/0020739X.2019.1656828",
-            "fonte": "International Journal of Mathematical Education in Science and Technology",
-            "ano": 2020,
-        },
-        {
-            "titulo": "Visualizing Differential and Integral Calculus in Engineering Education",
-            "url": "https://doi.org/10.1002/jee.20312",
-            "fonte": "Journal of Engineering Education",
-            "ano": 2020,
-        },
-    ],
     "nuvem": [
         {
-            "titulo": "A View of Cloud Computing: Clearing the clouds away from the true potential and obstacles",
+            "titulo": "A view of cloud computing",
             "url": "https://doi.org/10.1145/1721654.1721672",
             "fonte": "Communications of the ACM",
             "ano": 2010,
         },
         {
-            "titulo": " NIST Definition of Cloud Computing (Special Publication 800-145)",
+            "titulo": "The NIST definition of cloud computing",
             "url": "https://doi.org/10.6028/NIST.SP.800-145",
-            "fonte": "National Institute of Standards and Technology (NIST)",
+            "fonte": "National Institute of Standards and Technology",
             "ano": 2011,
-        },
-        {
-            "titulo": "Serverless Computing: Current Trends and Open Problems in Cloud Architectures",
-            "url": "https://doi.org/10.1007/978-3-030-03596-9_1",
-            "fonte": "Research Advances in Cloud Computing (Springer)",
-            "ano": 2019,
-        },
-    ],
-    "default": [
-        {
-            "titulo": "Effectiveness of Intelligent Tutoring Systems: A Meta-Analytic Review",
-            "url": "https://doi.org/10.3102/0034654315581420",
-            "fonte": "Review of Educational Research",
-            "ano": 2016,
-        },
-        {
-            "titulo": "The Relative Effectiveness of Human Tutoring, Intelligent Tutoring Systems, and Other Tutoring Systems",
-            "url": "https://doi.org/10.1080/00461520.2011.611369",
-            "fonte": "Educational Psychologist",
-            "ano": 2011,
-        },
-        {
-            "titulo": "Knowledge Tracing: Modeling the Acquisition of Procedural Knowledge",
-            "url": "https://doi.org/10.1007/BF01099821",
-            "fonte": "User Modeling and User-Adapted Interaction",
-            "ano": 2014,
         },
     ],
 }
@@ -112,12 +68,10 @@ def _offline_fallback(query, limit=3):
     q = (query or "").lower()
     if any(k in q for k in ("quânt", "quant", "qubit", "superpos", "emaranh")):
         items = _OFFLINE_CATALOG["quant"]
-    elif any(k in q for k in ("cálcul", "calcul", "limit", "deriv", "integr", "funç")):
-        items = _OFFLINE_CATALOG["calcul"]
     elif any(k in q for k in ("nuvem", "cloud", "iaas", "paas", "saas", "aws", "azure", "servidor")):
         items = _OFFLINE_CATALOG["nuvem"]
     else:
-        items = _OFFLINE_CATALOG["default"]
+        items = []
     return [dict(x) for x in items[:limit]]
 
 

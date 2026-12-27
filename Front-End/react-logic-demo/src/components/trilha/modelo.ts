@@ -24,6 +24,8 @@ export interface Etapa {
   total?: number;
   /** Quiz ainda travado pela leitura mínima (o backend decide). */
   travado?: boolean;
+  /** % da leitura que abre o quiz. */
+  minimo?: number;
 }
 
 export type EstadoBandeira = "feita" | "caida" | "falta";
@@ -70,7 +72,7 @@ export const etapasDoModulo = (ova: OvaState): Etapa[] => {
   // Só módulo com questões manda `quiz`; o total do banco não vem (é adaptativo), então
   // "feito" é ter acertado alguma: sem nenhum acerto a bandeira não sobe.
   if (ova.quiz) {
-    etapas.push({ tipo: "quiz", p: ova.quiz.acertos > 0 ? 1 : 0, href: `${base}/quiz`, travado: !ova.quiz.liberado });
+    etapas.push({ tipo: "quiz", p: ova.quiz.acertos > 0 ? 1 : 0, href: `${base}/quiz`, travado: !ova.quiz.liberado, minimo: ova.quiz.leitura_minima });
   }
   return etapas;
 };
@@ -117,22 +119,51 @@ export const trilhaAtual = (trilhas: Trilha[]): Trilha | undefined =>
   [...trilhas].sort((a, b) => b.ultimoAcesso.localeCompare(a.ultimoAcesso))[0];
 
 /*
-Cores de mapa físico, da base ao cume (7 tons), escolhidas por subject_id: a mesma
-matéria tem sempre a mesma montanha. `chao` é o fundo da maquete.
+Cor e forma da montanha, escolhidas por subject_id: a mesma matéria tem sempre a mesma
+montanha, em toda tela. `camadas` vai da base ao cume (7 tons); `chao` é o fundo da
+maquete; `cume` e `encosta` mudam a silhueta para duas matérias não parecerem a mesma.
 */
 export interface PaletaMontanha {
   camadas: readonly [string, string, string, string, string, string, string];
   chao: string;
+  /** Onde o cume cai na largura (1 = mais à direita). */
+  cume: number;
+  /** Encosta de trás, do cume (0,0) ao chão (1,1). */
+  encosta: readonly (readonly [number, number])[];
 }
 const PALETAS: PaletaMontanha[] = [
-  { camadas: ["#3f7259", "#5c8d6e", "#82a985", "#a9c39f", "#cbd9bd", "#e4eada", "#fdfcf8"], chao: "#a3bf94" },
-  { camadas: ["#466472", "#5f7d89", "#81999f", "#a8b6b2", "#cbcfc3", "#e6e3d5", "#fdfcf8"], chao: "#8fb0b8" },
-  { camadas: ["#7c8a4b", "#9aa35a", "#bdb869", "#d8ca7f", "#e9dca2", "#e2d5b0", "#fdfcf8"], chao: "#dcc877" },
-  { camadas: ["#8a4f3a", "#a86a4c", "#c48b67", "#d8ab86", "#e6c9a9", "#efe0ca", "#fdfcf8"], chao: "#dba98a" },
-  { camadas: ["#5a5470", "#756e8b", "#948da6", "#b3adbd", "#cfcad1", "#e6e2e0", "#fdfcf8"], chao: "#aea6bd" },
-  { camadas: ["#2f6a6e", "#4b8584", "#73a19b", "#9dbcb2", "#c3d3c7", "#e1e7dc", "#fdfcf8"], chao: "#93bdb6" }
+  // morro arredondado
+  { camadas: ["#3f7259", "#5c8d6e", "#7da47f", "#9dbb93", "#bccfac", "#d3dfc3", "#e6ecd9"], chao: "#a3bf94", cume: 0.88, encosta: [[0.2, 0.05], [0.42, 0.18], [0.62, 0.42], [0.8, 0.7]] },
+  // pico nevado, com um segundo pico atrás
+  { camadas: ["#466472", "#5f7d89", "#7f979e", "#a2b1af", "#c5cac0", "#e2e1d6", "#fdfcf8"], chao: "#8fb0b8", cume: 0.9, encosta: [[0.14, 0.24], [0.26, 0.36], [0.4, 0.24], [0.56, 0.5], [0.76, 0.72]] },
+  // serra com ombro
+  { camadas: ["#7c8a4b", "#959e57", "#b0ae62", "#c8be70", "#dacd84", "#e6db9e", "#efe7bd"], chao: "#dcc877", cume: 0.82, encosta: [[0.12, 0.2], [0.24, 0.31], [0.5, 0.35], [0.64, 0.6], [0.82, 0.8]] },
+  // mesa: paredes de rocha e topo plano
+  { camadas: ["#8a4f3a", "#a2634a", "#b97c5c", "#cd9873", "#dcb28f", "#e8caac", "#f1dfca"], chao: "#dba98a", cume: 0.8, encosta: [[0.24, 0], [0.3, 0.3], [0.5, 0.34], [0.56, 0.62], [0.78, 0.68]] },
+  // agulha com duas pontas
+  { camadas: ["#5a5470", "#716a87", "#8d869f", "#aaa3b5", "#c5c0ca", "#dedadd", "#f3f0ee"], chao: "#aea6bd", cume: 0.86, encosta: [[0.12, 0.28], [0.2, 0.18], [0.32, 0.4], [0.54, 0.56], [0.76, 0.78]] },
+  // cordilheira longa
+  { camadas: ["#2f6a6e", "#4b8584", "#6d9d97", "#92b5ab", "#b4cbbf", "#d2ddd1", "#e9eee4"], chao: "#93bdb6", cume: 0.72, encosta: [[0.16, 0.16], [0.36, 0.3], [0.56, 0.46], [0.78, 0.64]] }
 ];
 export const paletaDa = (subjectId: number): PaletaMontanha => PALETAS[Math.abs(subjectId) % PALETAS.length];
+
+const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+/** Cor da paleta na altura `h` (0 = base, 1 = cume), em componentes RGB. */
+export const corNaAltura = (cores: readonly string[], h: number): number[] => {
+  const p = Math.max(0, Math.min(1, h)) * (cores.length - 1);
+  const i = Math.min(cores.length - 2, Math.floor(p));
+  const a = hex(cores[i]);
+  const b = hex(cores[i + 1]);
+  return a.map((v, j) => v + (b[j] - v) * (p - i));
+};
+export const rgbDe = (c: number[], k = 1) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(255, v * k)))).join(" ")})`;
+
+/**
+ * Uma cor por módulo, da base ao cume. A mesma na montanha, na trilha do módulo e na rota:
+ * onde a cor muda, um módulo acabou.
+ */
+export const corDoModulo = (materiaId: number, k: number, total: number) =>
+  rgbDe(corNaAltura(paletaDa(materiaId).camadas, total > 1 ? lerp(0.06, 0.82, clamp(k, 0, total - 1) / (total - 1)) : 0.3));
 
 /** Sorteio com semente: a mesma matéria desenha sempre o mesmo relevo. */
 export const sorteio = (semente: number) => {
@@ -167,3 +198,7 @@ export const anima = (ms: number, cada: (k: number) => void, fim?: () => void): 
 };
 export const suave = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 export const saida = (t: number) => 1 - (1 - t) ** 4;
+
+/** Revisar abre só as questões das competências pedidas, e não o quiz inteiro. */
+export const linkRevisao = (ovaId: number, competencias: number[]) =>
+  `#/modulo/${ovaId}/quiz${competencias.length ? `/${[...new Set(competencias)].join(",")}` : ""}`;

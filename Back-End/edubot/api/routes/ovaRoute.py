@@ -121,8 +121,11 @@ def show_ova_content(ova_id):
         # OVA de outro curso (ex.: criado num curso da demo) também cai aqui.
         if not ova_visible_to(g.student, OVAs.get_or_none(OVAs.ova_id == ova_id)):
             return json.dumps({"Error": "OVA sem conteúdo no banco"}), 404
-        content = get_content(ova_id, get_lang())
-        if content is not None:
+        row = get_content(ova_id, get_lang())
+        content = None
+        if row is not None:
+            # `lang` (opcional): o idioma do texto, que pode não ser o da interface.
+            content = {**row.content_json, "lang": row.lang}
             # Campos opcionais: OVA publicado pela autoria (tem rascunho de origem)
             # é "gerado com IA e revisado" pelo professor que o publicou. OVA legado
             # (sem rascunho) segue sem os campos.

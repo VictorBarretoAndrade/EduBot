@@ -47,8 +47,8 @@ const STYLES: Record<ToastKind, string> = {
   // Fundo sólido + sombra de camada flutuante: com bg-*/10 o toast ficava translúcido
   // e o texto se misturava com o que estivesse embaixo (ex.: o campo do chat).
   success: "border-mata bg-surface text-ink shadow-soft [&>svg]:text-mata",
-  error: "border-trail bg-surface text-ink shadow-soft [&>svg]:text-trail-text",
-  info: "border-line bg-surface text-ink"
+  error: "border-ink bg-surface text-ink shadow-soft",
+  info: "border-line-strong bg-surface text-ink shadow-soft"
 };
 
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
@@ -121,16 +121,17 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
               onMouseLeave={() => startTimer(toast.id, toast.duration)}
               onFocus={() => clearTimer(toast.id)}
               onBlur={() => startTimer(toast.id, toast.duration)}
-              className={`flex items-start gap-3 rounded border p-4 ${STYLES[toast.kind]}`}
+              className={`flex items-start gap-3 rounded border py-2 pl-4 pr-2 ${STYLES[toast.kind]}`}
             >
-              <Icon size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span className="flex-1 text-sm font-medium">{toast.message}</span>
+              <Icon size={20} className="mt-2.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 py-2.5 text-sm font-medium">{toast.message}</span>
               <button
+                type="button"
                 onClick={() => dismiss(toast.id)}
-                className="shrink-0 opacity-60 transition hover:opacity-100"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded transition-colors duration-rapido hover:bg-surface-2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                 aria-label={t("Fechar aviso", "Dismiss notification")}
               >
-                <X size={16} aria-hidden="true" />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
           );

@@ -10,13 +10,13 @@ import { MyDataPanel } from "./MyDataPanel";
 export const PrivacyPage = ({ profile }: { profile: StudentProfile }) => {
   const t = useT();
   return (
-    <section className="mx-auto max-w-2xl space-y-4">
+    <div className="max-w-2xl">
       <h1 className="h-display text-ink">{t("Privacidade e dados", "Privacy & data")}</h1>
-      <p className="text-muted">
-        {t("Escolha como seus dados de estudo são usados. Você pode mudar isso quando quiser.",
-           "Choose how your study data is used. You can change this at any time.")}
+      <p className="mt-3 text-muted">
+        {t("Escolha como seus dados de estudo são usados (LGPD). Você pode mudar isso quando quiser.",
+           "Choose how your study data is used (GDPR/LGPD). You can change this at any time.")}
       </p>
       <MyDataPanel profile={profile} />
-    </section>
+    </div>
   );
 };

@@ -1,15 +1,4 @@
-import {
-  AlertTriangle,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ExternalLink,
-  Info,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  RefreshCw
-} from "lucide-react";
+import { ArrowRight, Check, ExternalLink, Pencil, Plus, RefreshCw } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { useLanguage, useT } from "../../i18n";
 import { resourceTypeLabel } from "../../services/labels";
@@ -20,7 +9,6 @@ import {
   Draft,
   DraftMedia,
   DraftQuestion,
-  OutlineCompetency,
   ParsedAuthoringError,
   generateDraftQuestions,
   generateDraftSection,
@@ -30,8 +18,11 @@ import {
   updateDraftQuestions,
   updateDraftSection
 } from "../../services/authoring";
+import { Aviso } from "../entrada/Aviso";
 import { useToast } from "../ui/Toast";
+import { Formula } from "../ova/Formula";
 import { OvaBlockView } from "../ova/OvaBlocks";
+import { Botao, Caixa, ErroBloco, campo, nomeCompetencia, rotulo } from "./pecas";
 
 interface ContentStepProps {
   draft: Draft;
@@ -44,16 +35,7 @@ interface ContentStepProps {
 
 const LETTERS: AnswerLetter[] = ["a", "b", "c", "d"];
 
-// Rótulos PT/EN para códigos internos de Bloom (alinhados com OutlineStep.tsx) e mídia.
-const BLOOM_LABELS: Record<string, [pt: string, en: string]> = {
-  lembrar: ["Lembrar", "Remember"],
-  compreender: ["Compreender", "Understand"],
-  aplicar: ["Aplicar", "Apply"],
-  analisar: ["Analisar", "Analyze"],
-  avaliar: ["Avaliar", "Evaluate"],
-  criar: ["Criar", "Create"]
-};
-
+// Rótulos PT/EN para os códigos internos de mídia.
 const MEDIA_KIND_LABELS: Record<string, [pt: string, en: string]> = {
   link: ["Link", "Link"],
   video: ["Vídeo", "Video"],
@@ -105,11 +87,6 @@ export const ContentStep = ({
   const { lang } = useLanguage();
   const toast = useToast();
 
-  const bloomLabel = (bloom: string): string => {
-    const pair = BLOOM_LABELS[bloom.toLowerCase()];
-    return pair ? t(pair[0], pair[1]) : bloom;
-  };
-
   const mediaKindLabel = (kind: string): string => {
     const pair = MEDIA_KIND_LABELS[kind.toLowerCase()];
     return pair ? t(pair[0], pair[1]) : resourceTypeLabel(kind, lang);
@@ -143,25 +120,28 @@ export const ContentStep = ({
 
   const busy = busyKey !== null;
 
-  const competencyTitle = (comp: OutlineCompetency): string => {
-    if (comp.existing_id != null) {
-      const found = subject?.competencies.find((c) => c.id === comp.existing_id);
-      return found ? found.description : `#${comp.existing_id}`;
-    }
-    return comp.new || comp.ref;
+  // Depois de publicado, a API recusa qualquer mudança: a tela vira só leitura.
+  const publicado = draft.status !== "rascunho";
+
+  // O erro aparece junto da ação que falhou (a página é longa).
+  const [onde, setOnde] = useState("");
+  const comeca = (acao: string) => {
+    setError(null);
+    setOnde(acao);
+    setBusyKey(acao);
   };
+  const erroEm = (...acoes: string[]) => (error && acoes.includes(onde) ? <ErroBloco erro={error} className="mt-3" /> : null);
 
   // --- Seções ---
   const handleRegenerateSection = async (sectionId: string) => {
-    setError(null);
-    setBusyKey(`regen-sec-${sectionId}`);
+    comeca(`regen-sec-${sectionId}`);
     try {
       const updated = await generateDraftSection(draft.draft_id, sectionId);
       onDraftUpdated(updated);
       if (editingSectionId === sectionId) {
         setEditingSectionId(null);
       }
-      toast.success(t("Seção regenerada.", "Section regenerated."));
+      toast.success(t("Seção escrita de novo.", "Section rewritten."));
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
@@ -180,8 +160,7 @@ export const ContentStep = ({
   };
 
   const handleSaveSection = async (sectionId: string) => {
-    setError(null);
-    setBusyKey(`save-sec-${sectionId}`);
+    comeca(`save-sec-${sectionId}`);
     try {
       const sanitized = editingBlocks.map((b): AuthoringBlock => {
         if (b.kind === "list") {
@@ -203,13 +182,12 @@ export const ContentStep = ({
 
   // --- Questões ---
   const handleRegenerateQuestions = async () => {
-    setError(null);
-    setBusyKey("regen-questions");
+    comeca("regen-questions");
     try {
       const updated = await generateDraftQuestions(draft.draft_id);
       onDraftUpdated(updated);
       setEditingQuestionIdx(null);
-      toast.success(t("Questões regeneradas.", "Questions regenerated."));
+      toast.success(t("Questões novas prontas.", "New questions ready."));
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
@@ -218,8 +196,7 @@ export const ContentStep = ({
   };
 
   const persistQuestions = async (nextQuestions: DraftQuestion[], actionKey: string) => {
-    setError(null);
-    setBusyKey(actionKey);
+    comeca(actionKey);
     try {
       const updated = await updateDraftQuestions(draft.draft_id, nextQuestions);
       onDraftUpdated(updated);
@@ -254,10 +231,11 @@ export const ContentStep = ({
     const cleanStatement = questionForm.statement.trim();
     const cleanAlts = questionForm.alternatives.alternatives.map((a) => a.trim());
     if (!cleanStatement || cleanAlts.some((a) => !a)) {
+      setOnde(`save-q-${editingQuestionIdx}`);
       setError({
         message: t(
           "Preencha o enunciado e as 4 alternativas da questão.",
-          "Fill in the statement and all 4 alternatives for the question."
+          "Fill in the question and all 4 options."
         ),
         details: []
       });
@@ -285,12 +263,11 @@ export const ContentStep = ({
 
   // --- Mídias ---
   const handleSearchMedia = async () => {
-    setError(null);
-    setBusyKey("search-media");
+    comeca("search-media");
     try {
       const updated = await searchDraftMedia(draft.draft_id);
       onDraftUpdated(updated);
-      toast.success(t("Busca de mídias concluída.", "Media search completed."));
+      toast.success(t("Busca concluída.", "Search complete."));
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
@@ -299,8 +276,7 @@ export const ContentStep = ({
   };
 
   const persistMedia = async (nextMedia: DraftMedia[], actionKey: string) => {
-    setError(null);
-    setBusyKey(actionKey);
+    comeca(actionKey);
     try {
       const updated = await updateDraftMedia(draft.draft_id, nextMedia);
       onDraftUpdated(updated);
@@ -322,10 +298,12 @@ export const ContentStep = ({
     e.preventDefault();
     const validUrl = safeHttpUrl(customUrl.trim());
     if (!validUrl) {
+      setOnde("add-custom-media");
+      document.getElementById("custom-media-url")?.focus();
       setError({
         message: t(
-          "Informe uma URL válida começando com https:// ou http://.",
-          "Enter a valid URL starting with https:// or http://."
+          "Cole o endereço completo, começando com https://.",
+          "Paste the full address, starting with https://."
         ),
         details: []
       });
@@ -355,14 +333,14 @@ export const ContentStep = ({
     if (ok) {
       setCustomUrl("");
       setCustomTitle("");
-      toast.success(t("Link adicionado e aceito.", "Link added and accepted."));
+      toast.success(t("Link adicionado ao módulo.", "Link added to the module."));
     }
   };
 
   const difficultyLabel = (d: number): string => {
-    if (d <= 1) return t("Fácil (1)", "Easy (1)");
-    if (d === 2) return t("Média (2)", "Medium (2)");
-    return t("Difícil (3)", "Hard (3)");
+    if (d <= 1) return t("Fácil", "Easy");
+    if (d === 2) return t("Média", "Medium");
+    return t("Difícil", "Hard");
   };
 
   const calloutLabel = (variant: "atencao" | "exemplo" | "dica" | "nota"): string => {
@@ -383,7 +361,7 @@ export const ContentStep = ({
   const groupedQuestions: { ref: string; title: string; items: { q: DraftQuestion; idx: number }[] }[] =
     (outline?.competencies ?? []).map((comp) => ({
       ref: comp.ref,
-      title: competencyTitle(comp),
+      title: nomeCompetencia(comp, subject, t),
       items: questions
         .map((q, idx) => ({ q, idx }))
         .filter((entry) => entry.q.competency_ref === comp.ref)
@@ -395,585 +373,260 @@ export const ContentStep = ({
   if (orphanQuestions.length > 0) {
     groupedQuestions.push({
       ref: "outras",
-      title: t("Outras competências", "Other learning outcomes"),
+      title: t("Outras questões", "Other questions"),
       items: orphanQuestions
     });
   }
 
-  return (
-    <div className="space-y-8">
-      {error && (
-        <div
-          role="alert"
-          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
-        >
-          <div className="flex items-start gap-2 font-bold">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{error.message}</span>
+  const aceitas = questions.filter((q) => q.accepted).length;
+  const nomeBloco = (b: AuthoringBlock): string => {
+    switch (b.kind) {
+      case "paragraph":
+        return t("Parágrafo", "Paragraph");
+      case "list":
+        return t("Lista (um item por linha)", "List (one item per line)");
+      case "callout":
+        return calloutLabel(b.variant);
+      case "code":
+        return t("Código", "Code");
+      case "formula":
+        return t("Fórmula em LaTeX", "LaTeX formula");
+      case "image":
+        return t("Descrição da imagem", "Image description");
+      case "carousel":
+        return t("Cartões em sequência", "Card sequence");
+      default:
+        return t("Itens que abrem e fecham", "Collapsible items");
+    }
+  };
+
+  // Um campo por texto do bloco; o tipo do bloco não muda aqui.
+  const editorDoBloco = (b: AuthoringBlock, bIdx: number, secId: string) => {
+    const id = `edit-${secId}-block-${bIdx}`;
+    const nome = nomeBloco(b);
+    const area = (aId: string, titulo: string, valor: string, muda: (v: string) => void, linhas = 3, classe = "") => (
+      <div key={aId}>
+        <label htmlFor={aId} className={rotulo}>{titulo}</label>
+        <textarea id={aId} rows={linhas} value={valor} disabled={busy} onChange={(e) => muda(e.target.value)} className={`${campo} ${classe}`} />
+      </div>
+    );
+    const linha = (aId: string, titulo: string, valor: string, muda: (v: string) => void) => (
+      <div key={aId}>
+        <label htmlFor={aId} className={rotulo}>{titulo}</label>
+        <input id={aId} type="text" value={valor} disabled={busy} onChange={(e) => muda(e.target.value)} className={campo} />
+      </div>
+    );
+    switch (b.kind) {
+      case "paragraph":
+        return area(id, nome, b.text, (text) => updateEditedBlock(bIdx, { ...b, text }), 4);
+      case "list":
+        return area(id, nome, b.items.join("\n"), (v) => updateEditedBlock(bIdx, { ...b, items: v.split(/\r?\n/) }), 4);
+      case "code":
+        return area(id, nome, b.text, (text) => updateEditedBlock(bIdx, { ...b, text }), 5, "font-mono text-sm");
+      case "formula":
+        return (
+          <div key={id} className="space-y-2">
+            {area(id, nome, b.latex, (latex) => updateEditedBlock(bIdx, { ...b, latex }), 2, "font-mono text-sm")}
+            {b.latex.trim() && <Formula latex={b.latex} />}
           </div>
-          {error.details.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              {error.details.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {/* 1. Seções de conteúdo */}
-      <section aria-labelledby="content-sections-heading" className="space-y-4">
-        <div className="card p-6">
-          <h2 id="content-sections-heading" className="h-sec text-ink">
-            {t("3. Revisão de conteúdo, questões e mídias", "3. Review content, questions, and media")}
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {t(
-              "Confira os blocos de cada seção, valide as questões avaliadas pelo juiz e escolha os materiais externos complementares.",
-              "Check each section's blocks, validate judge-reviewed questions, and select supplementary external resources."
+        );
+      case "image":
+        return linha(id, nome, b.alt ?? "", (alt) => updateEditedBlock(bIdx, { ...b, alt }));
+      case "callout":
+        return (
+          <div key={id} className="space-y-3">
+            {linha(`${id}-title`, `${nome}: ${t("título", "title")}`, b.title ?? "", (v) => updateEditedBlock(bIdx, { ...b, title: v || undefined }))}
+            {area(id, `${nome}: ${t("texto", "text")}`, b.text, (text) => updateEditedBlock(bIdx, { ...b, text }))}
+          </div>
+        );
+      case "carousel":
+        return (
+          <div key={id} role="group" aria-label={nome} className="space-y-3">
+            {b.items.map((slide, sIdx) =>
+              area(`${id}-slide-${sIdx}`, t(`Cartão ${sIdx + 1}`, `Card ${sIdx + 1}`), slide.text, (text) =>
+                updateEditedBlock(bIdx, { ...b, items: b.items.map((it, i) => (i === sIdx ? { ...it, text } : it)) }), 2)
             )}
-          </p>
-        </div>
-
-        {(outline?.sections ?? []).map((sec, secIdx) => {
-          const secData = sectionsMap[sec.id];
-          const blocks = secData?.blocks ?? [];
-          const warnings = secData?.warnings ?? [];
-          const isEditing = editingSectionId === sec.id;
-          const isRegenBusy = busyKey === `regen-sec-${sec.id}`;
-          const isSaveBusy = busyKey === `save-sec-${sec.id}`;
-
-          return (
-            <div
-              key={sec.id}
-              className="card p-6"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <span className="k">
-                      {t(`Seção ${secIdx + 1}`, `Section ${secIdx + 1}`)}
-                    </span>
-                    <span className="num">· {sec.competency_ref}</span>
-                    <span className="num">· Bloom: {bloomLabel(sec.bloom)}</span>
-                  </div>
-                  <h3 className="h-sec mt-1 text-ink">{sec.heading}</h3>
-                  {sec.goal && <p className="mt-1 text-xs text-muted">{sec.goal}</p>}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleRegenerateSection(sec.id)}
-                    disabled={busy}
-                    aria-busy={isRegenBusy}
-                    className="btn btn-gh btn-sm"
-                  >
-                    {isRegenBusy ? (
-                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <RefreshCw size={14} aria-hidden="true" />
-                    )}
-                    {t("Regenerar", "Regenerate")}
-                  </button>
-                  {!isEditing && blocks.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => startEditSection(sec.id)}
-                      disabled={busy}
-                      className="btn btn-gh btn-sm"
-                    >
-                      <Pencil size={14} aria-hidden="true" />
-                      {t("Editar", "Edit")}
-                    </button>
-                  )}
-                </div>
+          </div>
+        );
+      default:
+        return (
+          <div key={id} role="group" aria-label={nome} className="space-y-3">
+            {b.items.map((item, aIdx) => (
+              <div key={aIdx} className="space-y-3">
+                {linha(`${id}-acc-title-${aIdx}`, t(`Item ${aIdx + 1}: título`, `Item ${aIdx + 1}: title`), item.title, (title) =>
+                  updateEditedBlock(bIdx, { ...b, items: b.items.map((it, i) => (i === aIdx ? { ...it, title } : it)) }))}
+                {area(`${id}-acc-body-${aIdx}`, t(`Item ${aIdx + 1}: texto`, `Item ${aIdx + 1}: text`), item.body, (body) =>
+                  updateEditedBlock(bIdx, { ...b, items: b.items.map((it, i) => (i === aIdx ? { ...it, body } : it)) }), 2)}
               </div>
+            ))}
+          </div>
+        );
+    }
+  };
 
-              {warnings.length > 0 && (
-                <div className="mt-4 border-l-2 border-trail py-2 pl-4 text-sm text-ink">
-                  <div className="flex items-center gap-2 font-bold">
-                    <AlertTriangle size={16} className="shrink-0 text-trail-text" aria-hidden="true" />
-                    <span>{t("Avisos da geração", "Generation warnings")}</span>
+  return (
+    <div className="space-y-10">
+      {/* 1. Leitura, seção por seção */}
+      <section aria-labelledby="content-sections-heading">
+        <h2 id="content-sections-heading" className="h-sec text-ink">{t("Leitura", "Reading")}</h2>
+        {!publicado && (
+          <p className="mt-1 max-w-[65ch] text-muted">
+            {t("É assim que o aluno vai ver cada seção. Confira os fatos e edite o que precisar.", "This is how students will see each section. Check the facts and edit as needed.")}
+          </p>
+        )}
+
+        <div className="mt-4 space-y-8">
+          {(outline?.sections ?? []).map((sec, secIdx) => {
+            const secData = sectionsMap[sec.id];
+            const blocks = secData?.blocks ?? [];
+            const warnings = secData?.warnings ?? [];
+            const isEditing = editingSectionId === sec.id;
+
+            return (
+              <article key={sec.id} aria-labelledby={`sec-${sec.id}`}>
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                  <div className="min-w-0 flex-1 basis-[280px]">
+                    <h3 id={`sec-${sec.id}`} className="text-lg font-semibold text-ink">{secIdx + 1}. {sec.heading}</h3>
+                    {sec.goal && <p className="text-sm text-muted">{sec.goal}</p>}
                   </div>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-6 text-xs text-muted">
-                    {warnings.map((w, wIdx) => (
-                      <li key={wIdx}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {blocks.length === 0 ? (
-                <p className="mt-4 text-sm text-muted">
-                  {t(
-                    "Esta seção ainda não possui blocos gerados. Clique em “Regenerar”.",
-                    "This section has no generated blocks yet. Click “Regenerate”."
-                  )}
-                </p>
-              ) : isEditing ? (
-                <div className="mt-4 space-y-4">
-                  {editingBlocks.map((b, bIdx) => {
-                    const fieldId = `edit-${sec.id}-block-${bIdx}`;
-                    if (b.kind === "paragraph") {
-                      return (
-                        <div key={bIdx}>
-                          <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                            {t(`Parágrafo #${bIdx + 1}`, `Paragraph #${bIdx + 1}`)}
-                          </label>
-                          <textarea
-                            id={fieldId}
-                            rows={3}
-                            value={b.text}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateEditedBlock(bIdx, { ...b, text: e.target.value })
-                            }
-                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                        </div>
-                      );
-                    }
-                    if (b.kind === "list") {
-                      return (
-                        <div key={bIdx}>
-                          <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                            {t(
-                              `Lista #${bIdx + 1} (um item por linha)`,
-                              `List #${bIdx + 1} (one item per line)`
-                            )}
-                          </label>
-                          <textarea
-                            id={fieldId}
-                            rows={4}
-                            value={b.items.join("\n")}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateEditedBlock(bIdx, {
-                                ...b,
-                                items: e.target.value.split(/\r?\n/)
-                              })
-                            }
-                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                        </div>
-                      );
-                    }
-                    if (b.kind === "callout") {
-                      return (
-                        <div
-                          key={bIdx}
-                          className="space-y-2 rounded border border-line bg-surface-2 p-3"
-                        >
-                          <div>
-                            <label
-                              htmlFor={`${fieldId}-title`}
-                              className="block text-xs font-bold text-ink"
-                            >
-                              {t(
-                                `Destaque (${calloutLabel(b.variant)}) — Título`,
-                                `Callout (${calloutLabel(b.variant)}) — Title`
-                              )}
-                            </label>
-                            <input
-                              id={`${fieldId}-title`}
-                              type="text"
-                              value={b.title ?? ""}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateEditedBlock(bIdx, {
-                                  ...b,
-                                  title: e.target.value || undefined
-                                })
-                              }
-                              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                              {t("Texto do destaque", "Callout text")}
-                            </label>
-                            <textarea
-                              id={fieldId}
-                              rows={3}
-                              value={b.text}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateEditedBlock(bIdx, { ...b, text: e.target.value })
-                              }
-                              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                            />
-                          </div>
-                        </div>
-                      );
-                    }
-                    if (b.kind === "code") {
-                      return (
-                        <div key={bIdx}>
-                          <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                            {t(`Código #${bIdx + 1}`, `Code #${bIdx + 1}`)}
-                          </label>
-                          <textarea
-                            id={fieldId}
-                            rows={4}
-                            value={b.text}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateEditedBlock(bIdx, { ...b, text: e.target.value })
-                            }
-                            className="field mt-1 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                        </div>
-                      );
-                    }
-                    if (b.kind === "formula") {
-                      return (
-                        <div key={bIdx}>
-                          <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                            {t(`Fórmula LaTeX #${bIdx + 1}`, `LaTeX formula #${bIdx + 1}`)}
-                          </label>
-                          <textarea
-                            id={fieldId}
-                            rows={2}
-                            value={b.latex}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateEditedBlock(bIdx, { ...b, latex: e.target.value })
-                            }
-                            className="field mt-1 font-mono text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                        </div>
-                      );
-                    }
-                    if (b.kind === "image") {
-                      return (
-                        <div key={bIdx}>
-                          <label htmlFor={fieldId} className="block text-xs font-bold text-ink">
-                            {t(
-                              `Texto alternativo da imagem (${b.src})`,
-                              `Image alt text (${b.src})`
-                            )}
-                          </label>
-                          <input
-                            id={fieldId}
-                            type="text"
-                            value={b.alt ?? ""}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateEditedBlock(bIdx, { ...b, alt: e.target.value })
-                            }
-                            className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                        </div>
-                      );
-                    }
-                    if (b.kind === "carousel") {
-                      return (
-                        <div
-                          key={bIdx}
-                          className="space-y-2 rounded border border-line bg-surface-2 p-3"
-                        >
-                          <div className="text-xs font-bold text-ink">
-                            {t(`Carrossel #${bIdx + 1}`, `Carousel #${bIdx + 1}`)}
-                          </div>
-                          {b.items.map((slide, sIdx) => (
-                            <div key={sIdx}>
-                              <label
-                                htmlFor={`${fieldId}-slide-${sIdx}`}
-                                className="block text-xs text-muted"
-                              >
-                                {t(`Slide ${sIdx + 1}`, `Slide ${sIdx + 1}`)}
-                              </label>
-                              <textarea
-                                id={`${fieldId}-slide-${sIdx}`}
-                                rows={2}
-                                value={slide.text}
-                                disabled={busy}
-                                onChange={(e) =>
-                                  updateEditedBlock(bIdx, {
-                                    ...b,
-                                    items: b.items.map((it, i) =>
-                                      i === sIdx ? { ...it, text: e.target.value } : it
-                                    )
-                                  })
-                                }
-                                className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div
-                        key={bIdx}
-                        className="space-y-2 rounded border border-line bg-surface-2 p-3"
-                      >
-                        <div className="text-xs font-bold text-ink">
-                          {t(`Acordeão #${bIdx + 1}`, `Accordion #${bIdx + 1}`)}
-                        </div>
-                        {b.items.map((item, aIdx) => (
-                          <div key={aIdx} className="space-y-1">
-                            <label
-                              htmlFor={`${fieldId}-acc-title-${aIdx}`}
-                              className="block text-xs text-muted"
-                            >
-                              {t(`Item ${aIdx + 1} — Título`, `Item ${aIdx + 1} — Title`)}
-                            </label>
-                            <input
-                              id={`${fieldId}-acc-title-${aIdx}`}
-                              type="text"
-                              value={item.title}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateEditedBlock(bIdx, {
-                                  ...b,
-                                  items: b.items.map((it, i) =>
-                                    i === aIdx ? { ...it, title: e.target.value } : it
-                                  )
-                                })
-                              }
-                              className="field text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                            />
-                            <label
-                              htmlFor={`${fieldId}-acc-body-${aIdx}`}
-                              className="block text-xs text-muted"
-                            >
-                              {t(`Item ${aIdx + 1} — Conteúdo`, `Item ${aIdx + 1} — Body`)}
-                            </label>
-                            <textarea
-                              id={`${fieldId}-acc-body-${aIdx}`}
-                              rows={2}
-                              value={item.body}
-                              disabled={busy}
-                              onChange={(e) =>
-                                updateEditedBlock(bIdx, {
-                                  ...b,
-                                  items: b.items.map((it, i) =>
-                                    i === aIdx ? { ...it, body: e.target.value } : it
-                                  )
-                                })
-                              }
-                              className="field text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingSectionId(null)}
-                      disabled={busy}
-                      className="btn btn-gh btn-sm"
-                    >
-                      {t("Cancelar", "Cancel")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSaveSection(sec.id)}
-                      disabled={busy}
-                      aria-busy={isSaveBusy}
-                      className="btn btn-pri btn-sm"
-                    >
-                      {isSaveBusy && (
-                        <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                  {!publicado && !isEditing && (
+                    <div className="flex gap-2">
+                      {blocks.length > 0 && (
+                        <button type="button" onClick={() => startEditSection(sec.id)} disabled={busy} className="btn btn-gh btn-sm">
+                          <Pencil size={16} aria-hidden="true" />
+                          {t("Editar", "Edit")}
+                          <span className="sr-only"> {sec.heading}</span>
+                        </button>
                       )}
-                      {t("Salvar seção", "Save section")}
-                    </button>
+                      <Botao espera={busyKey === `regen-sec-${sec.id}`} disabled={busy} onClick={() => handleRegenerateSection(sec.id)} icone={<RefreshCw size={16} aria-hidden="true" />} className="btn-gh btn-sm">
+                        {blocks.length > 0 ? t("Escrever de novo", "Rewrite") : t("Escrever a seção", "Write section")}
+                        <span className="sr-only"> {sec.heading}</span>
+                      </Botao>
+                    </div>
+                  )}
+                </div>
+                {erroEm(`regen-sec-${sec.id}`)}
+
+                {warnings.length > 0 && (
+                  <Aviso alerta={false} className="mt-3">
+                    {t("A IA avisou sobre esta seção:", "The AI flagged this section:")}
+                    <ul className="mt-1 list-disc space-y-1 pl-5 font-normal">
+                      {warnings.map((w, wIdx) => (
+                        <li key={wIdx}>{w.replace(/^\[[^\]]*\]\s*/, "")}</li>
+                      ))}
+                    </ul>
+                  </Aviso>
+                )}
+
+                {blocks.length === 0 ? (
+                  <p className="mt-3 text-muted">{t("Esta seção ainda está vazia.", "This section is still empty.")}</p>
+                ) : isEditing ? (
+                  <div className="mt-4 space-y-5">
+                    {editingBlocks.map((b, bIdx) => editorDoBloco(b, bIdx, sec.id))}
+                    {erroEm(`save-sec-${sec.id}`)}
+                    <div className="flex flex-wrap gap-2">
+                      <Botao espera={busyKey === `save-sec-${sec.id}`} disabled={busy} onClick={() => handleSaveSection(sec.id)} className="btn-pri">
+                        {t("Salvar seção", "Save section")}
+                      </Botao>
+                      <button type="button" onClick={() => setEditingSectionId(null)} disabled={busy} className="btn btn-gh">
+                        {t("Cancelar", "Cancel")}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="mt-4 space-y-3">
-                  {/* Mesmo renderizador do leitor do aluno: a prévia fica igual ao que ele verá. */}
-                  {blocks.map((block, bIdx) => (
-                    <OvaBlockView key={bIdx} block={block} />
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                ) : (
+                  <div className="card mt-3 space-y-4 p-4 sm:p-6">
+                    {/* Mesmo renderizador do leitor do aluno: a prévia fica igual ao que ele verá. */}
+                    {blocks.map((block, bIdx) => (
+                      <OvaBlockView key={bIdx} block={block} />
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       {/* 2. Questões agrupadas por competência */}
-      <section
-        aria-labelledby="content-questions-heading"
-        className="card space-y-4 p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-          <div>
-            <h3 id="content-questions-heading" className="h-sec text-ink">
-              {t("Questões do quiz por competência", "Quiz questions by learning outcome")} (
-              {questions.length})
-            </h3>
-            <p className="mt-1 text-xs text-muted">
+      <section aria-labelledby="content-questions-heading">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-[280px]">
+            <h2 id="content-questions-heading" className="h-sec text-ink">{t("Quiz", "Quiz")}</h2>
+            {!publicado && <p className="mt-1 max-w-[65ch] text-muted">
               {t(
-                "Para publicar, cada competência exige ao menos 3 questões aceitas (≥ 2 fáceis/médias e ≥ 1 difícil).",
-                "To publish, each learning outcome requires at least 3 accepted questions (≥ 2 easy/medium and ≥ 1 hard)."
+                "Marque as questões que entram. Para publicar, cada competência precisa de 3 ou mais, com pelo menos 2 fáceis ou médias e 1 difícil.",
+                "Check the questions to include. To publish, each learning outcome needs 3 or more, with at least 2 easy or medium and 1 hard."
               )}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleRegenerateQuestions}
-            disabled={busy}
-            aria-busy={busyKey === "regen-questions"}
-            className="btn btn-gh btn-sm"
-          >
-            {busyKey === "regen-questions" ? (
-              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw size={14} aria-hidden="true" />
+            </p>}
+            {questions.length > 0 && (
+              <p className="mt-1 text-sm text-muted">
+                {t(`${aceitas} de ${questions.length} questões no quiz`, `${aceitas} of ${questions.length} questions in the quiz`)}
+              </p>
             )}
-            {t("Regenerar questões", "Regenerate questions")}
-          </button>
+          </div>
+          {!publicado && (
+            <Botao espera={busyKey === "regen-questions"} disabled={busy} onClick={handleRegenerateQuestions} icone={<RefreshCw size={16} aria-hidden="true" />} className="btn-gh btn-sm">
+              {questions.length > 0 ? t("Escrever outras questões", "Write other questions") : t("Escrever as questões", "Write questions")}
+            </Botao>
+          )}
         </div>
+        {erroEm("regen-questions")}
 
         {questions.length === 0 ? (
-          <p className="text-sm text-muted">
-            {t("Nenhuma questão gerada ainda.", "No questions generated yet.")}
-          </p>
+          <p className="mt-3 text-muted">{t("Nenhuma questão ainda.", "No questions yet.")}</p>
         ) : (
-          <div className="space-y-6">
+          <div className="mt-5 space-y-8">
             {groupedQuestions.map((group) => (
-              <div key={group.ref} className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="chip">
-                    {group.ref}
-                  </span>
-                  <h4 className="text-sm font-bold text-ink">{group.title}</h4>
-                </div>
-
+              <div key={group.ref}>
+                <h3 className="font-semibold text-ink">{group.title}</h3>
                 {group.items.length === 0 ? (
-                  <p className="text-xs text-muted">
-                    {t(
-                      "Nenhuma questão para esta competência.",
-                      "No questions for this learning outcome."
-                    )}
-                  </p>
+                  <p className="mt-1 text-muted">{t("Nenhuma questão para esta competência.", "No questions for this learning outcome.")}</p>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="mt-2 divide-y divide-line border-y border-line">
                     {group.items.map(({ q, idx }) => {
-                      const judgeDisagrees = q.judge?.agrees === false;
+                      const discorda = q.judge?.agrees === false;
                       const isReviewed = reviewedQuestions.has(idx);
                       const isEditingQ = editingQuestionIdx === idx && questionForm != null;
                       const alts = q.alternatives?.alternatives ?? [];
 
                       return (
-                        <li
-                          key={idx}
-                          className="rounded border border-line bg-surface-2 p-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="chip">
-                                {difficultyLabel(q.difficulty)}
-                              </span>
-
-                              {judgeDisagrees ? (
-                                <span className="tag tag-low">
-                                  {t("⚠ Conferir", "⚠ Check")}
-                                  {q.judge?.answer
-                                    ? ` (${t("juiz:", "judge:")} ${q.judge.answer.toUpperCase()})`
-                                    : ""}
+                        <li key={idx} className="py-5">
+                          {discorda && (
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                              {isReviewed ? (
+                                <span className="flex items-center gap-2 text-sm text-muted">
+                                  <Check size={16} strokeWidth={2.4} className="text-mata" aria-hidden="true" />
+                                  {t("Você conferiu o gabarito", "You checked the answer")}
                                 </span>
                               ) : (
-                                <span className="tag tag-ok">
-                                  <CheckCircle2 size={13} aria-hidden="true" />
-                                  {t("Confere", "Verified")}
-                                </span>
-                              )}
-
-                              {judgeDisagrees && isReviewed && (
-                                <span className="tag tag-mid">
-                                  <Check size={12} aria-hidden="true" />
-                                  {t("Revisada", "Reviewed")}
-                                </span>
+                                <>
+                                  <Aviso alerta={false}>
+                                    {q.judge?.answer
+                                      ? t(`Confira o gabarito: uma segunda checagem respondeu ${q.judge.answer.toUpperCase()}.`, `Check the answer: a second review answered ${q.judge.answer.toUpperCase()}.`)
+                                      : t("Confira o gabarito: uma segunda checagem discordou.", "Check the answer: a second review disagreed.")}
+                                  </Aviso>
+                                  {!publicado && (
+                                    <button type="button" onClick={() => onMarkQuestionReviewed(idx)} disabled={busy} className="btn btn-gh btn-sm">
+                                      {t("Já conferi", "I checked it")}
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </div>
-
-                            <div className="flex flex-wrap items-center gap-3">
-                              {judgeDisagrees && !isReviewed && (
-                                <button
-                                  type="button"
-                                  onClick={() => onMarkQuestionReviewed(idx)}
-                                  disabled={busy}
-                                  className="text-xs font-bold text-trail-text underline underline-offset-[3px] hover:text-ink"
-                                >
-                                  {t("Marcar como conferida", "Mark as reviewed")}
-                                </button>
-                              )}
-
-                              {!isEditingQ && (
-                                <button
-                                  type="button"
-                                  onClick={() => startEditQuestion(idx)}
-                                  disabled={busy}
-                                  className="btn btn-gh btn-sm"
-                                >
-                                  <Pencil size={13} aria-hidden="true" />
-                                  {t("Editar", "Edit")}
-                                </button>
-                              )}
-
-                              <label
-                                htmlFor={`accept-q-${idx}`}
-                                className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink"
-                              >
-                                <input
-                                  id={`accept-q-${idx}`}
-                                  type="checkbox"
-                                  checked={q.accepted}
-                                  disabled={busy}
-                                  onChange={(e) =>
-                                    handleToggleQuestionAccepted(idx, e.target.checked)
-                                  }
-                                  className="h-4 w-4 rounded border-line-strong bg-surface accent-ink"
-                                />
-                                {t("Aceitar", "Accept")}
-                              </label>
-                            </div>
-                          </div>
+                          )}
 
                           {isEditingQ && questionForm ? (
-                            <div className="mt-4 space-y-3 border-t border-line pt-3">
+                            <div className="space-y-4">
                               <div>
-                                <label
-                                  htmlFor={`q-stmt-${idx}`}
-                                  className="block text-xs font-bold text-ink"
-                                >
-                                  {t("Enunciado", "Statement")}
-                                </label>
-                                <textarea
-                                  id={`q-stmt-${idx}`}
-                                  rows={3}
-                                  value={questionForm.statement}
-                                  disabled={busy}
-                                  onChange={(e) =>
-                                    setQuestionForm({
-                                      ...questionForm,
-                                      statement: e.target.value
-                                    })
-                                  }
-                                  className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                />
+                                <label htmlFor={`q-stmt-${idx}`} className={rotulo}>{t("Enunciado", "Question")}</label>
+                                <textarea id={`q-stmt-${idx}`} rows={3} value={questionForm.statement} disabled={busy} onChange={(e) => setQuestionForm({ ...questionForm, statement: e.target.value })} className={campo} />
                               </div>
 
-                              <div className="grid gap-2 md:grid-cols-2">
+                              <div className="grid gap-4 md:grid-cols-2">
                                 {LETTERS.map((letter, aIdx) => (
                                   <div key={letter}>
-                                    <label
-                                      htmlFor={`q-alt-${idx}-${letter}`}
-                                      className="block text-xs font-bold text-ink"
-                                    >
-                                      {t(
-                                        `Alternativa ${letter.toUpperCase()}`,
-                                        `Option ${letter.toUpperCase()}`
-                                      )}
+                                    <label htmlFor={`q-alt-${idx}-${letter}`} className={rotulo}>
+                                      {t(`Alternativa ${letter.toUpperCase()}`, `Option ${letter.toUpperCase()}`)}
                                     </label>
                                     <input
                                       id={`q-alt-${idx}-${letter}`}
@@ -983,94 +636,40 @@ export const ContentStep = ({
                                       onChange={(e) => {
                                         const copy = [...questionForm.alternatives.alternatives];
                                         copy[aIdx] = e.target.value;
-                                        setQuestionForm({
-                                          ...questionForm,
-                                          alternatives: { alternatives: copy }
-                                        });
+                                        setQuestionForm({ ...questionForm, alternatives: { alternatives: copy } });
                                       }}
-                                      className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                      className={campo}
                                     />
                                   </div>
                                 ))}
-                              </div>
-
-                              <div className="grid gap-3 md:grid-cols-2">
                                 <div>
-                                  <label
-                                    htmlFor={`q-ans-${idx}`}
-                                    className="block text-xs font-bold text-ink"
-                                  >
-                                    {t("Alternativa correta", "Correct option")}
-                                  </label>
-                                  <select
-                                    id={`q-ans-${idx}`}
-                                    value={questionForm.answer}
-                                    disabled={busy}
-                                    onChange={(e) =>
-                                      setQuestionForm({
-                                        ...questionForm,
-                                        answer: e.target.value as AnswerLetter
-                                      })
-                                    }
-                                    className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                  >
+                                  <label htmlFor={`q-ans-${idx}`} className={rotulo}>{t("Alternativa correta", "Correct option")}</label>
+                                  <select id={`q-ans-${idx}`} value={questionForm.answer} disabled={busy} onChange={(e) => setQuestionForm({ ...questionForm, answer: e.target.value as AnswerLetter })} className={campo}>
                                     {LETTERS.map((l) => (
-                                      <option key={l} value={l}>
-                                        {l.toUpperCase()}
-                                      </option>
+                                      <option key={l} value={l}>{l.toUpperCase()}</option>
                                     ))}
                                   </select>
                                 </div>
-
                                 <div>
-                                  <label
-                                    htmlFor={`q-diff-${idx}`}
-                                    className="block text-xs font-bold text-ink"
-                                  >
-                                    {t("Dificuldade", "Difficulty")}
-                                  </label>
-                                  <select
-                                    id={`q-diff-${idx}`}
-                                    value={questionForm.difficulty}
-                                    disabled={busy}
-                                    onChange={(e) =>
-                                      setQuestionForm({
-                                        ...questionForm,
-                                        difficulty: Number(e.target.value)
-                                      })
-                                    }
-                                    className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                  >
-                                    <option value={1}>{t("1 — Fácil", "1 — Easy")}</option>
-                                    <option value={2}>{t("2 — Média", "2 — Medium")}</option>
-                                    <option value={3}>{t("3 — Difícil", "3 — Hard")}</option>
+                                  <label htmlFor={`q-diff-${idx}`} className={rotulo}>{t("Dificuldade", "Difficulty")}</label>
+                                  <select id={`q-diff-${idx}`} value={questionForm.difficulty} disabled={busy} onChange={(e) => setQuestionForm({ ...questionForm, difficulty: Number(e.target.value) })} className={campo}>
+                                    {[1, 2, 3].map((d) => (
+                                      <option key={d} value={d}>{difficultyLabel(d)}</option>
+                                    ))}
                                   </select>
                                 </div>
                               </div>
 
                               <div>
-                                <label
-                                  htmlFor={`q-rat-${idx}`}
-                                  className="block text-xs font-bold text-ink"
-                                >
-                                  {t("Justificativa", "Rationale")}
-                                </label>
-                                <textarea
-                                  id={`q-rat-${idx}`}
-                                  rows={2}
-                                  value={questionForm.rationale ?? ""}
-                                  disabled={busy}
-                                  onChange={(e) =>
-                                    setQuestionForm({
-                                      ...questionForm,
-                                      rationale: e.target.value
-                                    })
-                                  }
-                                  className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                                />
+                                <label htmlFor={`q-rat-${idx}`} className={rotulo}>{t("Explicação da resposta", "Answer explanation")}</label>
+                                <textarea id={`q-rat-${idx}`} rows={2} value={questionForm.rationale ?? ""} disabled={busy} onChange={(e) => setQuestionForm({ ...questionForm, rationale: e.target.value })} className={campo} />
                               </div>
 
-                              <div className="flex justify-end gap-2">
+                              {erroEm(`save-q-${idx}`)}
+                              <div className="flex flex-wrap gap-2">
+                                <Botao espera={busyKey === `save-q-${idx}`} disabled={busy} onClick={handleSaveEditedQuestion} className="btn-pri">
+                                  {t("Salvar questão", "Save question")}
+                                </Botao>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1078,66 +677,47 @@ export const ContentStep = ({
                                     setQuestionForm(null);
                                   }}
                                   disabled={busy}
-                                  className="btn btn-gh btn-sm"
+                                  className="btn btn-gh"
                                 >
                                   {t("Cancelar", "Cancel")}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleSaveEditedQuestion}
-                                  disabled={busy}
-                                  aria-busy={busyKey === `save-q-${idx}`}
-                                  className="btn btn-pri btn-sm"
-                                >
-                                  {busyKey === `save-q-${idx}` && (
-                                    <LoaderCircle
-                                      size={14}
-                                      className="animate-spin"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  {t("Salvar questão", "Save question")}
                                 </button>
                               </div>
                             </div>
                           ) : (
-                            <div className="mt-3 space-y-2">
-                              <p className="text-sm font-semibold text-ink">{q.statement}</p>
-
-                              <ul className="space-y-1.5">
+                            <>
+                              <p className="font-medium text-ink">{q.statement}</p>
+                              <ul className="mt-2">
                                 {LETTERS.map((letter, aIdx) => {
                                   const isCorrect = q.answer === letter;
                                   return (
-                                    <li
-                                      key={letter}
-                                      className={`flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-sm ${
-                                        isCorrect
-                                          ? "border-mata bg-mata/10 text-ink"
-                                          : "border-line bg-surface text-ink"
-                                      }`}
-                                    >
-                                      <span>
-                                        <strong className="mr-1.5 uppercase">{letter})</strong>
-                                        {alts[aIdx] ?? ""}
+                                    <li key={letter} className={`flex gap-2.5 py-1 text-ink ${isCorrect ? "font-semibold" : ""}`}>
+                                      <span className="grid w-5 shrink-0 place-items-center self-start pt-0.5" aria-hidden="true">
+                                        {isCorrect && <Check size={18} strokeWidth={2.4} className="text-mata" />}
                                       </span>
-                                      {isCorrect && (
-                                        <span className="tag tag-ok">
-                                          <Check size={13} aria-hidden="true" />
-                                          ✔ {t("correta", "correct")}
-                                        </span>
-                                      )}
+                                      <span className="min-w-0">
+                                        {letter.toUpperCase()}. {alts[aIdx] ?? ""}
+                                        {isCorrect && <span className="font-normal text-muted"> {t("(correta)", "(correct)")}</span>}
+                                      </span>
                                     </li>
                                   );
                                 })}
                               </ul>
+                              {q.rationale && <p className="mt-2 max-w-[72ch] text-sm text-muted">{q.rationale}</p>}
 
-                              {q.rationale && (
-                                <p className="pt-1 text-xs text-muted">
-                                  <strong>{t("Justificativa:", "Rationale:")}</strong>{" "}
-                                  {q.rationale}
-                                </p>
-                              )}
-                            </div>
+                              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
+                                <Caixa id={`accept-q-${idx}`} checked={q.accepted} disabled={busy || publicado} onChange={(v) => handleToggleQuestionAccepted(idx, v)} className="font-medium">
+                                  {t("Usar no quiz", "Use in the quiz")}
+                                </Caixa>
+                                <span className="text-sm text-muted">{difficultyLabel(q.difficulty)}</span>
+                                {!publicado && (
+                                  <button type="button" onClick={() => startEditQuestion(idx)} disabled={busy} className="btn btn-gh btn-sm ml-auto">
+                                    <Pencil size={16} aria-hidden="true" />
+                                    {t("Editar", "Edit")}
+                                  </button>
+                                )}
+                              </div>
+                              {erroEm(`toggle-q-${idx}`)}
+                            </>
                           )}
                         </li>
                       );
@@ -1150,92 +730,50 @@ export const ContentStep = ({
         )}
       </section>
 
-      {/* 3. Mídias complementares */}
-      <section
-        aria-labelledby="content-media-heading"
-        className="card space-y-4 p-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-          <div>
-            <h3 id="content-media-heading" className="h-sec text-ink">
-              {t("Mídias e materiais complementares", "Supplementary media and resources")} (
-              {mediaList.length})
-            </h3>
-            <p className="mt-1 text-xs text-muted">
-              {t(
-                "Selecione vídeos, leituras e links verificados ou adicione um link próprio.",
-                "Select verified videos, readings, and links, or paste your own link."
-              )}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSearchMedia}
-            disabled={busy}
-            aria-busy={busyKey === "search-media"}
-            className="btn btn-gh btn-sm"
-          >
-            {busyKey === "search-media" ? (
-              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw size={14} aria-hidden="true" />
+      {/* 3. Vídeos, leituras e links */}
+      <section aria-labelledby="content-media-heading">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-[280px]">
+            <h2 id="content-media-heading" className="h-sec text-ink">{t("Vídeos e leituras extras", "Extra videos and readings")}</h2>
+            {!publicado && (
+              <p className="mt-1 max-w-[65ch] text-muted">
+                {t("Marque os que entram no módulo. Abra cada um antes: a busca é automática.", "Check the ones to include. Open each one first: the search is automatic.")}
+              </p>
             )}
-            {t("Buscar mídias", "Search media")}
-          </button>
+          </div>
+          {!publicado && (
+            <Botao espera={busyKey === "search-media"} disabled={busy} onClick={handleSearchMedia} icone={<RefreshCw size={16} aria-hidden="true" />} className="btn-gh btn-sm">
+              {mediaList.length > 0 ? t("Buscar outros", "Search again") : t("Buscar", "Search")}
+            </Botao>
+          )}
         </div>
+        {erroEm("search-media")}
 
         {mediaList.length === 0 ? (
-          <p className="text-sm text-muted">
-            {t("Nenhuma mídia encontrada até o momento.", "No media found yet.")}
-          </p>
+          <p className="mt-3 text-muted">{t("Nenhum material ainda.", "No resources yet.")}</p>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="mt-2 divide-y divide-line">
             {mediaList.map((item, mIdx) => {
               const href = safeHttpUrl(item.url);
               return (
-                <li
-                  key={item.id || mIdx}
-                  className="flex flex-wrap items-start justify-between gap-4 py-3.5 first:pt-1 last:pb-1"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="tag tag-mid">
-                        {mediaKindLabel(item.kind)}
-                      </span>
-                      <span className="text-xs font-semibold text-muted">
-                        {t("Fonte:", "Source:")} {mediaSourceLabel(item.source)}
-                      </span>
-                    </div>
-                    <div className="text-sm font-bold text-ink">{item.title}</div>
-                    {item.snippet && <p className="text-xs text-muted">{item.snippet}</p>}
-                    {href && (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-trail-text underline underline-offset-[3px] hover:text-ink"
-                      >
-                        <ExternalLink size={13} aria-hidden="true" />
-                        {href}
+                <li key={item.id || mIdx} className="flex flex-col gap-x-6 py-3.5 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="inline-block py-1 font-semibold text-ink underline underline-offset-4 hover:decoration-2">
+                        {item.title}
+                        <ExternalLink size={16} className="ml-1.5 inline align-[-2px]" aria-hidden="true" />
+                        <span className="sr-only"> {t("(abre em outra aba)", "(opens in a new tab)")}</span>
                       </a>
+                    ) : (
+                      <p className="py-1 font-semibold text-ink">{item.title}</p>
                     )}
+                    <p className="text-sm text-muted">{mediaKindLabel(item.kind)} · {mediaSourceLabel(item.source)}</p>
+                    {item.snippet && <p className="mt-1 text-sm text-ink">{item.snippet}</p>}
+                    {erroEm(`toggle-m-${mIdx}`)}
                   </div>
-
-                  <label
-                    htmlFor={`accept-media-${mIdx}`}
-                    className="inline-flex cursor-pointer items-center gap-2 pt-1 text-xs font-bold text-ink"
-                  >
-                    <input
-                      id={`accept-media-${mIdx}`}
-                      type="checkbox"
-                      checked={item.accepted}
-                      disabled={busy}
-                      onChange={(e) => handleToggleMediaAccepted(mIdx, e.target.checked)}
-                      className="h-4 w-4 rounded border-line-strong bg-surface accent-ink"
-                    />
-                    {t("Aceitar", "Accept")}
-                  </label>
+                  <Caixa id={`accept-media-${mIdx}`} checked={item.accepted} disabled={busy || publicado} onChange={(v) => handleToggleMediaAccepted(mIdx, v)} className="shrink-0 font-medium">
+                    {t("Usar no módulo", "Use in the module")}
+                  </Caixa>
                 </li>
               );
             })}
@@ -1243,87 +781,43 @@ export const ContentStep = ({
         )}
 
         {/* Formulário para link próprio do professor */}
-        <form
-          onSubmit={handleAddCustomMedia}
-          className="grid gap-3 rounded border border-dashed border-line-strong bg-surface-2 p-4 md:grid-cols-12"
-        >
-          <div className="md:col-span-5">
-            <label htmlFor="custom-media-url" className="block text-xs font-bold text-ink">
-              {t("Colar link próprio (URL)", "Paste your own link (URL)")}
-            </label>
-            <input
-              id="custom-media-url"
-              type="url"
-              value={customUrl}
-              disabled={busy}
-              onChange={(e) => setCustomUrl(e.target.value)}
-              placeholder="https://..."
-              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <label htmlFor="custom-media-title" className="block text-xs font-bold text-ink">
-              {t("Título (opcional)", "Title (optional)")}
-            </label>
-            <input
-              id="custom-media-title"
-              type="text"
-              value={customTitle}
-              disabled={busy}
-              onChange={(e) => setCustomTitle(e.target.value)}
-              placeholder={t("Ex.: Vídeo de apoio", "E.g., Reference video")}
-              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label htmlFor="custom-media-kind" className="block text-xs font-bold text-ink">
-              {t("Tipo", "Type")}
-            </label>
-            <select
-              id="custom-media-kind"
-              value={customKind}
-              disabled={busy}
-              onChange={(e) =>
-                setCustomKind(e.target.value as "link" | "video" | "leitura" | "podcast")
-              }
-              className="field mt-1 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <option value="link">{t("Link", "Link")}</option>
-              <option value="video">{t("Vídeo", "Video")}</option>
-              <option value="leitura">{t("Leitura", "Reading")}</option>
-              <option value="podcast">{t("Podcast", "Podcast")}</option>
-            </select>
-          </div>
-
-          <div className="flex items-end md:col-span-2">
-            <button
-              type="submit"
-              disabled={busy || !customUrl.trim()}
-              aria-busy={busyKey === "add-custom-media"}
-              className="btn btn-gh w-full"
-            >
-              {busyKey === "add-custom-media" ? (
-                <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus size={14} aria-hidden="true" />
-              )}
-              {t("Adicionar", "Add")}
-            </button>
-          </div>
-        </form>
+        {!publicado && (
+          <form onSubmit={handleAddCustomMedia} noValidate className="mt-4 border-t border-line pt-5">
+            <h3 className="font-semibold text-ink">{t("Adicionar um link seu", "Add your own link")}</h3>
+            <div className="mt-3 grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_140px_auto] md:items-end">
+              <div>
+                <label htmlFor="custom-media-url" className={rotulo}>{t("Endereço", "Address")}</label>
+                <input id="custom-media-url" type="url" value={customUrl} disabled={busy} onChange={(e) => setCustomUrl(e.target.value)} placeholder="https://…" className={campo} aria-invalid={Boolean(error) && onde === "add-custom-media"} />
+              </div>
+              <div>
+                <label htmlFor="custom-media-title" className={rotulo}>
+                  {t("Título", "Title")}
+                  <span className="font-normal text-muted"> {t("(opcional)", "(optional)")}</span>
+                </label>
+                <input id="custom-media-title" type="text" value={customTitle} disabled={busy} onChange={(e) => setCustomTitle(e.target.value)} className={campo} />
+              </div>
+              <div>
+                <label htmlFor="custom-media-kind" className={rotulo}>{t("Tipo", "Type")}</label>
+                <select id="custom-media-kind" value={customKind} disabled={busy} onChange={(e) => setCustomKind(e.target.value as "link" | "video" | "leitura" | "podcast")} className={campo}>
+                  <option value="link">{t("Link", "Link")}</option>
+                  <option value="video">{t("Vídeo", "Video")}</option>
+                  <option value="leitura">{t("Leitura", "Reading")}</option>
+                  <option value="podcast">{t("Podcast", "Podcast")}</option>
+                </select>
+              </div>
+              <Botao type="submit" espera={busyKey === "add-custom-media"} disabled={busy} icone={<Plus size={18} aria-hidden="true" />} className="btn-gh min-h-[48px]">
+                {t("Adicionar", "Add")}
+              </Botao>
+            </div>
+            {erroEm("add-custom-media")}
+          </form>
+        )}
       </section>
 
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={onGoToPublish}
-          disabled={busy}
-          className="btn btn-pri"
-        >
-          {t("Ir para Publicar", "Proceed to Publish")}
-          <ArrowRight size={17} aria-hidden="true" />
+      <div className="border-t border-line pt-6">
+        <button type="button" onClick={onGoToPublish} disabled={busy} className="btn btn-acc w-full sm:w-auto">
+          {publicado ? t("Ver a publicação", "View publishing") : t("Ir para a publicação", "Go to publishing")}
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
       </div>
     </div>

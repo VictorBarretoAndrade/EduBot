@@ -2,6 +2,7 @@
    movimento) vêm de design/relevo/tokens.css — fonte única, a mesma da home e do
    guia. Aqui ficam só a base do app e as peças do guia (botões, rótulo, status,
    cartão, carregamento e o tutor Explorador). */
+@import "./fontes.css";
 @import "../../../design/relevo/tokens.css";
 
 @tailwind base;
@@ -16,6 +17,10 @@ body {
   margin: 0;
   min-width: 320px;
   font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  /* Sem negrito inventado pelo navegador enquanto a fonte carrega. */
+  font-synthesis-weight: none;
   background: rgb(var(--bg));
   color: rgb(var(--ink));
   -webkit-font-smoothing: antialiased;
@@ -33,22 +38,15 @@ select {
   background: rgb(var(--trail) / 0.28);
 }
 
-/* Títulos apertados e pesados (Geist 700): -3% a -4,5% conforme o tamanho. */
+/* Títulos quebram em linhas parecidas; texto corrido não deixa palavra sozinha no fim. */
 h1,
 h2,
 h3 {
-  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
-h1 {
-  letter-spacing: -0.04em;
-}
-.k,
-.lab,
-.tag {
-  letter-spacing: 0.1em;
-}
-.tag {
-  letter-spacing: 0.06em;
+p,
+li {
+  text-wrap: pretty;
 }
 
 /* VI.1 (Plano 4) — foco visível forte (WCAG 2.4.7 / 1.4.11). No Relevo o foco é a
@@ -63,23 +61,18 @@ a:focus-visible,
   outline: 2px solid rgb(var(--trail));
   outline-offset: 2px;
 }
+/* Busca: o foco é da caixa inteira, não só do campo dentro dela. */
+.busca:has(input:focus-visible) { outline: 2px solid rgb(var(--trail)); outline-offset: 2px; }
+.busca input:focus-visible { outline: none; }
 
 @layer components {
-  /* Rótulo e dado: Geist Mono 500, caixa alta, +10%. Em Trilha (texto) por padrão. */
+  /* Rótulo pequeno: Geist 500 em Grafite, frase normal. Laranja fica para "você", "agora"
+     e "feito"; rótulo não usa. */
   .k {
-    font-family: var(--font-mono);
     font-weight: 500;
-    font-size: 11.5px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: rgb(var(--trail-text));
-  }
-  .k-muted {
+    font-size: 13px;
+    line-height: 18px;
     color: rgb(var(--muted));
-  }
-  .num {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
   }
 
   /* Cartão: Folha + borda de 1 px. O relevo vem das linhas, não de sombras. */
@@ -95,20 +88,27 @@ a:focus-visible,
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 8px;
+    min-height: 44px;
     font-weight: 600;
-    font-size: 15px;
-    line-height: 1.2;
-    padding: 11px 17px;
+    font-size: 16px;
+    line-height: 20px;
+    padding: 9px 18px;
     border-radius: var(--radius);
     border: 1px solid transparent;
     cursor: pointer;
     text-decoration: none;
     transition: background-color var(--dur-rapido), border-color var(--dur-rapido), color var(--dur-rapido);
   }
+  .btn > svg {
+    flex: none;
+  }
+  /* Desligado: apagado, mas legível (a opacidade deixava o texto abaixo de 3:1). */
   .btn:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    background: rgb(var(--surface-2));
+    border-color: rgb(var(--line));
+    color: rgb(var(--muted));
   }
   .btn .arw,
   .btn > svg.lucide-arrow-right {
@@ -141,34 +141,36 @@ a:focus-visible,
     background: rgb(var(--surface-2));
   }
   .btn-sm {
+    min-height: 36px;
     font-size: 14px;
+    line-height: 18px;
     padding: 7px 12px;
-    gap: 8px;
+    gap: 6px;
   }
   .btn-lg {
-    font-size: 17px;
-    padding: 14px 22px;
+    min-height: 52px;
+    font-size: 18px;
+    line-height: 22px;
+    padding: 13px 22px;
   }
 
   /* Status com forma e palavra: ✓ na meta, ◐ você está aqui, ▲ abaixo da meta. */
   .tag {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     width: fit-content;
-    font-family: var(--font-mono);
     font-weight: 500;
-    font-size: 11.5px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 4px 8px;
+    font-size: 13px;
+    line-height: 18px;
+    padding: 2px 8px;
     border-radius: var(--radius-sm);
     border: 1px solid currentColor;
     white-space: nowrap;
   }
   .tag svg {
-    width: 13px;
-    height: 13px;
+    width: 14px;
+    height: 14px;
     flex: none;
   }
   .tag-ok {
@@ -201,48 +203,26 @@ a:focus-visible,
     border-color: rgb(var(--ink));
   }
 
-  /* Rótulo de cartão: título em Trilha (texto) à esquerda, apoio em Grafite à direita. */
+  /* Título de cartão à esquerda, apoio em Grafite à direita, na mesma linha de base. */
   .lab {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 12px;
-    margin-bottom: 14px;
-    font-family: var(--font-mono);
-    font-weight: 500;
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: rgb(var(--trail-text));
+    gap: 16px;
+    margin-bottom: 12px;
+    font-weight: 600;
+    font-size: 18px;
+    line-height: 26px;
+    letter-spacing: -0.01em;
+    color: rgb(var(--ink));
   }
   .lab > :last-child:not(:first-child) {
+    font-weight: 400;
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0;
     color: rgb(var(--muted));
     text-align: right;
-  }
-
-  /* Régua de elevação: marcas de Curva sobre a base em Basalto; o avanço sobe em
-     Trilha da esquerda para a direita (o rastro percorrido). */
-  .elev {
-    position: relative;
-    height: 26px;
-    border-bottom: 1.5px solid rgb(var(--ink));
-    background: repeating-linear-gradient(90deg, rgb(var(--contour-em)) 0 1px, transparent 1px 9px);
-  }
-  .elev > span {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 100%;
-    background: rgb(var(--trail));
-    clip-path: polygon(0 100%, 0 75%, 30% 55%, 60% 30%, 100% 0, 100% 100%);
-    transform-origin: left;
-    animation: relevo-cresce var(--dur-desenho) var(--ease-trilha) 0.15s both;
-  }
-  .elev.na-meta > span {
-    background: rgb(var(--mata));
-  }
-  .elev-sm {
-    height: 16px;
   }
 
   /* Conversa com o tutor: pergunta do aluno com borda; resposta com filete em Trilha. */
@@ -256,34 +236,28 @@ a:focus-visible,
     border: 1px solid rgb(var(--line-strong));
     border-radius: var(--radius);
     background: rgb(var(--surface));
-    font-size: 15px;
-    line-height: 1.5;
     white-space: pre-wrap;
   }
   .msg-who {
-    font-family: var(--font-mono);
-    font-weight: 500;
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: rgb(var(--trail-text));
-    margin-bottom: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 18px;
+    color: rgb(var(--muted));
+    margin-bottom: 4px;
   }
   .msg-a {
-    border-left: 2px solid rgb(var(--trail));
-    padding-left: 13px;
-    font-size: 15px;
-    line-height: 1.55;
+    border-left: 2px solid rgb(var(--line-strong));
+    padding-left: 12px;
   }
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-family: var(--font-mono);
+    min-height: 32px;
     font-weight: 500;
-    font-size: 11px;
-    letter-spacing: 0.03em;
-    padding: 5px 8px;
+    font-size: 14px;
+    line-height: 18px;
+    padding: 6px 10px;
     border: 1px solid rgb(var(--line-strong));
     border-radius: var(--radius-sm);
     color: rgb(var(--ink));
@@ -297,23 +271,30 @@ a:focus-visible,
     margin-top: 14px;
     padding-top: 10px;
     border-top: 1px solid rgb(var(--line));
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 13px;
+    line-height: 18px;
     color: rgb(var(--muted));
   }
 
-  /* Título de página e de seção (Geist 700, apertado). */
+  /* Título de página e de seção: dois degraus da escala (tailwind.preset.js). */
   .h-display {
     font-weight: 700;
-    font-size: clamp(32px, 4vw, 44px);
-    line-height: 1.02;
-    letter-spacing: -0.045em;
+    font-size: 36px;
+    line-height: 40px;
+    letter-spacing: -0.03em;
   }
   .h-sec {
     font-weight: 700;
-    font-size: 24px;
-    line-height: 1.12;
-    letter-spacing: -0.03em;
+    font-size: 22px;
+    line-height: 28px;
+    letter-spacing: -0.02em;
+  }
+  @media (max-width: 639px) {
+    .h-display {
+      font-size: 28px;
+      line-height: 33px;
+      letter-spacing: -0.025em;
+    }
   }
 
   /* Barra de progresso: trilho em linha, avanço em Basalto; a cota é uma marca. */
@@ -332,24 +313,126 @@ a:focus-visible,
   }
 }
 
-/* Domínio por competência (morros + cota). */
-.mts .body { fill: rgb(var(--surface-2)); stroke: rgb(var(--ink)); stroke-width: 1.6; }
-.mts .cl line { stroke: rgb(var(--contour-em)); stroke-width: 1; }
-.mts .low .cl line { stroke: rgb(var(--trail)); opacity: 0.6; }
-.mts .ok .body { fill: rgb(var(--mata) / 0.12); }
-.mts .none .body { fill: rgb(var(--bg)); stroke: rgb(var(--line-strong)); stroke-dasharray: 3 4; }
-.mts .pv { font: 700 16px var(--font-sans); fill: rgb(var(--ink)); text-anchor: middle; font-variant-numeric: tabular-nums; }
-.mts .low .pv { fill: rgb(var(--trail-text)); }
-.mts .none .pv { fill: rgb(var(--muted)); font-weight: 500; }
-.mts .goal { stroke: rgb(var(--trail)); stroke-width: 1.6; stroke-dasharray: 6 5; }
-.mts .gl { font: 500 11px var(--font-mono); fill: rgb(var(--trail-text)); text-anchor: end; }
-.mts .base { stroke: rgb(var(--ink)); stroke-width: 1.6; }
-.mts .mt { transform-box: view-box; animation: relevo-morro 0.9s var(--ease-subida) both; animation-delay: calc(var(--i) * 0.15s); }
-@keyframes relevo-morro { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Peças das telas. Ficam em @layer components para as utilidades (hidden, flex…) vencerem. */
+@layer components {
+/* No toque, todo botão pequeno tem 44 px de altura. */
+@media (pointer: coarse) {
+  .btn-sm,
+  .chip {
+    min-height: 44px;
+  }
+}
+
+/* Domínio por competência (ui/Dominio.tsx): nome, barra com o risco da meta, número, estado. */
+.dom-barra { position: relative; display: block; height: 8px; min-width: 72px; border-radius: 2px; background: rgb(var(--surface-2)); box-shadow: inset 0 0 0 1px rgb(var(--line)); }
+.dom-barra i { position: absolute; inset: 0; border-radius: 2px; background: rgb(var(--ink)); transform-origin: left; transition: transform var(--dur-medio) var(--ease-trilha); }
+.dom-barra i.na-meta { background: rgb(var(--mata)); }
+/* Marca da meta: um traço só, que passa da barra para cima e para baixo. */
+.dom-barra b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: rgb(var(--ink)); box-shadow: 0 0 0 1px rgb(var(--surface)); }
+.dom-lista { container-type: inline-size; }
+.dom-lista > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(28px, auto); gap: 6px 12px; align-items: center; padding: 12px 0; border-top: 1px solid rgb(var(--line)); }
+.dom-lista > li:first-child { border-top: 0; }
+.dom-lista > li > span:first-child { grid-column: 1 / -1; }
+.dom-lista > li > .dom-barra { grid-column: 1; }
+@container (min-width: 620px) {
+  .dom-lista > li { grid-template-columns: minmax(0, 1fr) clamp(96px, 22cqw, 220px) 32px 142px; }
+  .dom-lista > li:has(> .dom-acao) { grid-template-columns: minmax(0, 1fr) clamp(96px, 20cqw, 200px) 32px 142px auto; }
+  .dom-lista > li > span:first-child, .dom-lista > li > .dom-barra { grid-column: auto; }
+}
+
+/* Abas de página: a ativa tem peso e filete. No celular rolam de lado, sem quebrar. */
+.abas { display: flex; gap: 4px 28px; overflow-x: auto; border-bottom: 1px solid rgb(var(--line)); scrollbar-width: none; }
+.abas::-webkit-scrollbar { display: none; }
+.abas > button { flex: none; min-height: 44px; padding: 8px 0; margin-bottom: -1px; border-bottom: 3px solid transparent; font-weight: 500; color: rgb(var(--muted)); white-space: nowrap; transition: color var(--dur-rapido); }
+.abas > button:hover { color: rgb(var(--ink)); }
+.abas > button[aria-selected="true"] { border-color: rgb(var(--ink)); font-weight: 600; color: rgb(var(--ink)); }
+.abas > button:focus-visible { outline-offset: -3px; }
+
+/* Escolha entre poucas opções (tempo da rota, Caminho | O que você sabe). */
+.seg { display: inline-flex; max-width: 100%; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); overflow: hidden; }
+.seg > button { flex: 1 1 auto; min-height: 44px; padding: 8px 18px; border-left: 1px solid rgb(var(--line-strong)); font-weight: 500; color: rgb(var(--ink)); white-space: nowrap; transition: background-color var(--dur-rapido), color var(--dur-rapido); }
+.seg > button:first-child { border-left: 0; }
+/* Celular estreito (320 px, ou zoom de 400%): as três opções cabem sem empurrar a página. */
+@media (max-width: 359px) { .seg > button { padding-inline: 12px; font-size: 14px; } }
+.seg > button[aria-pressed="true"] { background: rgb(var(--ink)); color: rgb(var(--on-ink)); }
+.seg > button:focus-visible { outline-offset: -5px; }
+@media (hover: hover) and (pointer: fine) { .seg > button:not([aria-pressed="true"]):hover { background: rgb(var(--surface-2)); } }
+
+.seg.mini > button { min-height: 38px; padding: 6px 11px; font-size: 14px; line-height: 20px; }
+@media (pointer: coarse) { .seg.mini > button { min-height: 44px; padding: 6px 14px; } }
+
+/* Botão só de ícone: o alvo é maior que o desenho. */
+.btn-icone { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius); color: rgb(var(--muted)); transition: background-color var(--dur-rapido), color var(--dur-rapido); }
+@media (hover: hover) { .btn-icone:hover { background: rgb(var(--surface-2)); color: rgb(var(--ink)); } }
+@media (pointer: coarse) { .btn-icone { width: 44px; height: 44px; } }
+
+/* Ação discreta ao lado de um título (Ouvir, Explicar). */
+.btn-quieto { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 10px; border-radius: var(--radius); font-size: 14px; line-height: 20px; font-weight: 500; color: rgb(var(--muted)); transition: background-color var(--dur-rapido), color var(--dur-rapido); }
+@media (hover: hover) { .btn-quieto:hover { background: rgb(var(--surface-2)); color: rgb(var(--ink)); } }
+@media (pointer: coarse) { .btn-quieto { min-height: 44px; } }
+
+/* Moldura: menu lateral, busca, avisos e conta. */
+.nav-item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; white-space: nowrap; border-radius: var(--radius); color: rgb(var(--muted)); transition: background-color var(--dur-rapido), color var(--dur-rapido); }
+.nav-item[aria-current="page"] { background: rgb(var(--surface-2)); color: rgb(var(--ink)); font-weight: 600; }
+.nav-item[aria-current="page"]::before { content: ""; position: absolute; inset: 9px auto 9px 0; width: 3px; border-radius: 2px; background: rgb(var(--trail)); }
+@media (hover: hover) { .nav-item:hover { background: rgb(var(--surface-2)); color: rgb(var(--ink)); } }
+.busca { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); color: rgb(var(--muted)); }
+.busca:focus-within { border-color: rgb(var(--ink)); }
+.conta-botao { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 6px; border-radius: var(--radius); color: rgb(var(--ink)); transition: background-color var(--dur-rapido); }
+@media (hover: hover) { .conta-botao:hover { background: rgb(var(--surface-2)); } }
+@media (pointer: coarse) { .conta-botao { min-height: 44px; } }
+.aviso-conta { position: absolute; right: 0; top: 0; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: rgb(var(--ink)); color: rgb(var(--on-ink)); font-size: 13px; line-height: 20px; font-weight: 600; text-align: center; }
+
+/* Linha inteira clicável, com o destino à direita (práticas, artigos). */
+.linha-abre { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 64px; padding: 12px 0; text-align: left; transition: background-color var(--dur-rapido), box-shadow var(--dur-rapido); }
+.linha-abre > svg { flex: none; }
+/* O texto fica no prumo da página; só o fundo do hover passa 8 px para os lados. */
+@media (hover: hover) { .linha-abre:hover { background: rgb(var(--surface-2)); box-shadow: -8px 0 rgb(var(--surface-2)), 8px 0 rgb(var(--surface-2)); } }
+
+/* A leitura: uma folha só, com as seções separadas por espaço. */
+.folha { position: relative; display: grid; gap: 44px; padding: 32px 36px 36px; border: 1px solid rgb(var(--line)); border-radius: var(--radius); background: rgb(var(--surface)); }
+.folha > section { min-width: 0; }
+.folha-lido { position: absolute; left: -1px; top: -1px; width: 4px; border-radius: var(--radius) 0 2px 0; background: rgb(var(--trail)); pointer-events: none; }
+.leitura { max-width: 68ch; font-size: 18px; line-height: 30px; color: rgb(var(--ink)); overflow-wrap: break-word; }
+@media (max-width: 639px) { .folha { gap: 36px; padding: 22px 18px 26px; } }
+
+/* A entrada do tutor, no canto, quando o chat está fechado. */
+.tutor-canto { position: fixed; right: 20px; bottom: 20px; z-index: 30; display: grid; justify-items: end; gap: 10px; max-width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+.tutor-canto > * { pointer-events: auto; }
+.tutor-botao { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 18px 5px 6px; border: 1px solid rgb(var(--line-strong)); border-radius: 999px; background: rgb(var(--surface)); color: rgb(var(--ink)); font-weight: 600; box-shadow: var(--shadow-lifted, 0 6px 20px rgb(20 22 26 / 0.16)); transition: border-color var(--dur-rapido), transform 160ms var(--ease-saida); }
+.tutor-botao.discreto { padding: 5px; }
+.tutor-botao.discreto > span:last-child { display: none; }
+.tutor-botao:active { transform: scale(0.97); }
+@media (hover: hover) { .tutor-botao:hover { border-color: rgb(var(--ink)); } }
+@media (max-width: 639px) { .tutor-canto { right: 14px; bottom: 14px; } .tutor-botao { padding: 5px; } .tutor-botao > span:last-child { display: none; } .tutor-botao.discreto { display: none; } }
+
+/* "Para fazer": ícone, texto e ação na mesma linha; no celular a ação desce. */
+.fazer-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px 0; }
+.fazer-acoes { display: flex; align-items: center; gap: 4px; }
+@media (max-width: 639px) { .fazer-acoes { grid-column: 2; justify-content: flex-start; margin-top: 4px; } }
+
+/* Tabela simples: cabeçalho pequeno, números à direita; no celular cada linha vira um bloco. */
+.tab-lista { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 24px; color: rgb(var(--ink)); font-variant-numeric: tabular-nums; }
+.tab-lista th, .tab-lista td { padding: 10px 0 10px 24px; text-align: left; vertical-align: top; }
+.tab-lista th:first-child, .tab-lista td:first-child { padding-left: 0; }
+.tab-lista .dir { text-align: right; white-space: nowrap; }
+.tab-lista thead th { padding-top: 0; font-size: 13px; line-height: 18px; font-weight: 500; color: rgb(var(--muted)); }
+.tab-lista tbody tr { border-top: 1px solid rgb(var(--line)); }
+.tab-lista tbody th { font-weight: 500; }
+@media (max-width: 639px) {
+  .tab-lista thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tab-lista, .tab-lista tbody { display: block; }
+  .tab-lista tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; padding: 12px 0; }
+  .tab-lista tbody th, .tab-lista tbody td { padding: 0; }
+  .tab-lista tbody th { grid-column: 1 / -1; }
+  .tab-lista tbody td.dir { display: flex; justify-content: space-between; gap: 8px; text-align: left; }
+  .tab-lista tbody td[data-col]::before { content: attr(data-col); color: rgb(var(--muted)); font-size: 14px; }
+}
 
 @keyframes relevo-cresce {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
+}
 }
 
 /* Entrada de cartões: sobem da base e assentam devagar (--ease-subida). */
@@ -442,10 +525,8 @@ a:focus-visible,
 .chr .headg { transform-origin: 60px 86px; transition: transform var(--dur-medio) var(--ease-subida); }
 .chr .hat { transform-origin: 30px 46px; }
 .chr[data-expr="ouvindo"] .headg { transform: rotate(-7deg); }
-.chr:not(.still) .eyes { animation: xp-pisca 5s infinite; }
+.chr.falando .eyes { animation: xp-pisca 5s infinite; }
 @keyframes xp-pisca { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
-.chr:not(.still) .m-a { animation: xp-fala-a 0.42s linear 9; }
-.chr:not(.still) .m-b { animation: xp-fala-b 0.42s linear 9; }
 .chr.falando .m-a { animation: xp-fala-a 0.42s linear infinite; }
 .chr.falando .m-b { animation: xp-fala-b 0.42s linear infinite; }
 @keyframes xp-fala-a { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
@@ -463,11 +544,11 @@ a:focus-visible,
 @keyframes xp-boia { 50% { transform: translateY(-3px); opacity: 0.45; } }
 .chr[data-expr="encorajando"]:not(.still) .gs { animation: xp-punho 1.6s var(--ease-subida) 3; }
 @keyframes xp-punho { 0%, 100% { transform: none; } 25% { transform: translateY(-5px); } 50% { transform: none; } }
-.chr[data-expr="meta"]:not(.still) .bodyg { animation: xp-pula 1.8s var(--ease-subida) infinite; }
+.chr[data-expr="meta"]:not(.still) .bodyg { animation: xp-pula 1.8s var(--ease-subida) 2; }
 @keyframes xp-pula { 0%, 62%, 100% { transform: translateY(0); } 14% { transform: translateY(-6px); } 28% { transform: translateY(0); } 40% { transform: translateY(-2px); } }
-.chr[data-expr="meta"]:not(.still) .hat { animation: xp-chapeu 1.8s var(--ease-subida) infinite; }
+.chr[data-expr="meta"]:not(.still) .hat { animation: xp-chapeu 1.8s var(--ease-subida) 2; }
 @keyframes xp-chapeu { 0%, 70%, 100% { transform: none; } 25%, 45% { transform: translateY(-9px) rotate(-12deg); } }
-.chr[data-expr="revisar"]:not(.still) .headg { animation: xp-aceno 2.6s ease-in-out infinite; }
+.chr[data-expr="revisar"]:not(.still) .headg { animation: xp-aceno 2.6s ease-in-out 1; }
 @keyframes xp-aceno { 0%, 70%, 100% { transform: rotate(0); } 20% { transform: rotate(-4deg); } 42% { transform: rotate(3deg); } }
 
 /* Avatar redondo do Explorador (versão cabeça, abaixo de 48 px). */
@@ -492,3 +573,11 @@ a:focus-visible,
   }
   .ripple path { animation: none !important; opacity: 1; }
 }
+
+/* Números com o nome embaixo (ui/Numero): lado a lado; no celular, quatro ou mais em duas colunas. */
+.numeros { display: flex; flex-wrap: wrap; gap: 20px 40px; }
+@media (max-width: 639px) { .numeros:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } }
+
+/* Fórmula (ova/Formula): letra de matemática do sistema, com rolagem própria se não couber. */
+.formula { overflow-x: auto; padding: 16px; border: 1px solid rgb(var(--line)); border-radius: var(--radius); background: rgb(var(--surface-2)); color: rgb(var(--ink)); text-align: center; }
+.formula math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math; font-size: 22px; line-height: 1.5; }

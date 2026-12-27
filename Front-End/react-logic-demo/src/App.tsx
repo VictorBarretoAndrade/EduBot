@@ -20,6 +20,7 @@ import { RelevoLoader } from "./components/brand/RelevoLoader";
 import { OvaState, Session, StudentProfile, clearSession, SESSION_EXPIRED_EVENT, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
 import { syncPersonaFromProfile } from "./services/persona";
 import { useLanguage, useT } from "./i18n";
+import { groupBySubject } from "./services/subjects";
 import { safeGet, safeSet, safeRemove } from "./services/storage";
 
 // MELHORIA — cada tela vira um chunk separado (React.lazy), então o app só baixa
@@ -69,13 +70,14 @@ const LEGACY_VIEWS: Record<string, string> = {
 export const MODULE_STEPS = ["conteudo", "atividades", "quiz"] as const;
 export type ModuleStep = (typeof MODULE_STEPS)[number];
 
-type Route = { view: string; ovaId?: number; step?: ModuleStep; classId?: number; subjectId?: number; studentId?: number; draftId?: number };
+/** `revisao`: competências a revisar no quiz (#/modulo/6/quiz/3,4). */
+type Route = { view: string; ovaId?: number; step?: ModuleStep; revisao?: string; classId?: number; subjectId?: number; studentId?: number; draftId?: number; praticaId?: number };
 
 const parseHash = (): Route => {
-  const m = window.location.hash.match(/^#\/modulo\/(\d+)(?:\/(\w+))?/);
+  const m = window.location.hash.match(/^#\/modulo\/(\d+)(?:\/(\w+))?(?:\/(\d+(?:,\d+)*))?/);
   if (m) {
     const step = MODULE_STEPS.includes(m[2] as ModuleStep) ? (m[2] as ModuleStep) : "conteudo";
-    return { view: "module", ovaId: Number(m[1]), step };
+    return { view: "module", ovaId: Number(m[1]), step, revisao: step === "quiz" ? m[3] : undefined };
   }
   const s = window.location.hash.match(/^#\/materia\/(\d+)/);
   if (s) return { view: "materia", subjectId: Number(s[1]) };
@@ -86,12 +88,22 @@ const parseHash = (): Route => {
   if (a) return { view: "aluno", studentId: Number(a[1]) };
   const c = window.location.hash.match(/^#\/criar-ova(?:\/(\d+))?\/?$/);
   if (c) return { view: "criar-ova", draftId: c[1] ? Number(c[1]) : undefined };
+  const pr = window.location.hash.match(/^#\/pratica\/(\d+)\/?$/);
+  if (pr) return { view: "pratica", praticaId: Number(pr[1]) };
   const raw = window.location.hash.replace(/^#\/?/, "");
   if (LEGACY_VIEWS[raw]) return { view: LEGACY_VIEWS[raw] };
   // Hash vazio -> home; hash desconhecido -> tela "Página não encontrada".
   if (!raw) return { view: HOME };
   return { view: KNOWN_VIEWS.includes(raw) ? raw : "notfound" };
 };
+
+const NaoAchou = ({ titulo, texto, acao, onIr }: { titulo: string; texto: string; acao: string; onIr: () => void }) => (
+  <section>
+    <h1 className="h-display text-ink">{titulo}</h1>
+    <p className="mt-2 text-ink">{texto}</p>
+    <button type="button" onClick={onIr} className="btn btn-pri mt-5">{acao}</button>
+  </section>
+);
 
 const App = () => {
   const [route, setRoute] = useState<Route>(parseHash);
@@ -184,7 +196,8 @@ const App = () => {
       initial.view === "aluno" ||
       initial.view === "turma" ||
       initial.view === "notfound" ||
-      (initial.view === "criar-ova" && initial.draftId != null)
+      (initial.view === "criar-ova" && initial.draftId != null) ||
+      initial.praticaId != null
         ? window.location.hash
         : `#/${initial.view}`;
     if (window.location.hash !== canonical) window.history.replaceState(null, "", canonical);
@@ -299,7 +312,7 @@ const App = () => {
       <>
         {expiredNotice && (
           <div role="alert" className="border-b border-line bg-surface px-4 py-3 text-center text-sm font-semibold text-ink">
-            {t("Sua sessão expirou — entre de novo.", "Your session expired — please sign in again.")}
+            {t("Sua sessão expirou. Entre de novo.", "Your session expired. Sign in again.")}
           </div>
         )}
         <Login
@@ -318,8 +331,8 @@ const App = () => {
         <LearniaLogo height={30} />
         {error ? (
           <div role="alert" className="flex flex-col items-center gap-4 px-4 text-center">
-            <p className="font-semibold text-trail-text">
-              {t("Não conseguimos carregar seus dados. Tente de novo em instantes.", "We couldn't load your data. Please try again in a moment.")}
+            <p className="text-lg text-ink">
+              {t("Não deu para carregar seus dados.", "Couldn't load your data.")}
             </p>
             {/* Antes não havia ação nenhuma: o aluno ficava preso até apertar F5. */}
             <div className="flex gap-3">
@@ -334,8 +347,7 @@ const App = () => {
         ) : (
           <RelevoLoader
             size={44}
-            label={t("Lendo o seu rastro…", "Reading your trail…")}
-            hint={t("carregando seu perfil", "loading your profile")}
+            label={t("Carregando…", "Loading…")}
           />
         )}
       </div>
@@ -356,6 +368,7 @@ const App = () => {
       );
     }
     if (route.view === "module" && moduleOva) {
+      const vizinhos = groupBySubject(profile, "").find((g) => g.ovas.some((o) => o.ova_id === moduleOva.ova_id))?.ovas ?? [moduleOva];
       const backToSubject = () => (moduleOva.subject_id != null ? openSubject(moduleOva.subject_id) : changeView(HOME));
       return (
         <>
@@ -368,9 +381,12 @@ const App = () => {
             key={moduleOva.ova_id}
             ova={moduleOva}
             studentId={session.student_id}
+            competencias={isStaff ? undefined : profile.competencias.filter((c) => c.subject_id === moduleOva.subject_id)}
             persona={profile.estudante.persona}
             companionEnabled={profile.features?.companion ?? true}
             step={route.step ?? "conteudo"}
+            revisao={route.revisao}
+            lugar={{ k: vizinhos.findIndex((o) => o.ova_id === moduleOva.ova_id), total: vizinhos.length }}
             onStepChange={(step) => openModule(moduleOva, step)}
             onBack={backToSubject}
             onOpenPractice={() => changeView("pratica")}
@@ -382,10 +398,12 @@ const App = () => {
     // #/modulo/99999 ou #/modulo/abc: antes caía calado na home com a URL errada.
     if (route.view === "module") {
       return (
-        <div className="card p-6 text-muted">
-          {t("Módulo não encontrado.", "Module not found.")}{" "}
-          <button onClick={() => changeView(HOME)} className="font-semibold text-trail-text underline underline-offset-[3px]">{t("Voltar", "Back")}</button>
-        </div>
+        <NaoAchou
+          titulo={t("Módulo não encontrado", "Module not found")}
+          texto={t("Ele pode ter sido retirado pelo professor.", "Your instructor may have removed it.")}
+          acao={isStaff ? t("Ir para o início", "Go to home") : t("Ver minhas matérias", "See my courses")}
+          onIr={() => changeView(isStaff ? STAFF_HOME : HOME)}
+        />
       );
     }
     if (route.view === "materia" && route.subjectId != null) {
@@ -395,24 +413,20 @@ const App = () => {
           subjectId={route.subjectId}
           onBack={() => changeView(HOME)}
           onOpenModule={(ova) => openModule(ova)}
-          onOpenPractice={() => changeView("pratica")}
         />
       );
     }
     if (route.view === "notfound") {
       return (
-        <div className="card p-6">
-          <h1 className="text-xl font-bold text-ink">{t("Página não encontrada", "Page not found")}</h1>
-          <p className="mt-2 text-muted">
-            {t("O endereço que você abriu não existe ou foi movido.", "The address you opened doesn't exist or was moved.")}
-          </p>
-          <button onClick={() => changeView(isStaff ? STAFF_HOME : HOME)} className="btn btn-pri mt-4">
-            {t("Ir para o início", "Go to home")}
-          </button>
-        </div>
+        <NaoAchou
+          titulo={t("Página não encontrada", "Page not found")}
+          texto={t("O endereço que você abriu não existe ou mudou de lugar.", "The address you opened doesn't exist or has moved.")}
+          acao={t("Ir para o início", "Go to home")}
+          onIr={() => changeView(isStaff ? STAFF_HOME : HOME)}
+        />
       );
     }
-    if (route.view === "pratica") return <Reforco profile={profile} onTracked={refreshProfile} />;
+    if (route.view === "pratica") return <Reforco profile={profile} praticaId={route.praticaId} onNavigate={navigate} onTracked={refreshProfile} />;
     if (route.view === "progresso") return <Evolution profile={profile} />;
     if (route.view === "privacidade") return <PrivacyPage profile={profile} />;
     if (route.view === "tutor" && isStaff) return <MyClasses />;
@@ -465,7 +479,7 @@ const App = () => {
       </a>
       {/* D.5 consentimento primeiro; U.5 onboarding logo depois. */}
       {needsConsent ? (
-        <ConsentModal onDone={() => setNeedsConsent(false)} />
+        <ConsentModal equipe={isStaff} onDone={() => setNeedsConsent(false)} />
       ) : (
         needsOnboarding && !isStaff && (
           <OnboardingModal
@@ -479,7 +493,7 @@ const App = () => {
         <DemoBanner kind={profile.estudante.demo} onSwitched={onDemoSwitched} />
       )}
       <div className="flex">
-        <Sidebar activeView={navView} onChangeView={changeView} studentName={profile.estudante.nome} role={profile.estudante.role} onLogout={logout} showAccesses={profile.features?.acessos} />
+        <Sidebar activeView={navView} role={profile.estudante.role} showAccesses={profile.features?.acessos} />
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           <Topbar
             profile={profile}

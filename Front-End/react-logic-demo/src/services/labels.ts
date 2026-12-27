@@ -11,18 +11,19 @@ type Pair = [pt: string, en: string];
 
 const NOTICE_TYPES: Record<string, Pair> = {
   plano_retomada: ["Retomar os estudos", "Get back on track"],
-  trilha_minima: ["Trilha essencial", "Essentials path"],
+  trilha_minima: ["Comece pelo essencial", "Start with the essentials"],
   revisao_alternativa: ["Revisar de outro jeito", "Review another way"],
   recomendacao_formato: ["No seu formato", "In your format"],
-  checklist_execucao: ["Concluir atividade", "Finish your activity"],
+  checklist_execucao: ["Termine o que você começou", "Finish what you started"],
   aprofundamento: ["Ir mais fundo", "Go deeper"],
   revisao_espacada: ["Revisão", "Review time"],
   meta_semanal: ["Meta da semana", "Weekly goal"],
-  mensagem_tutor: ["Recado do professor", "Message from your teacher"],
-  mensagem_proposta: ["Recado do professor", "Message from your teacher"],
+  mensagem_tutor: ["Recado do professor", "Message from your instructor"],
+  mensagem_proposta: ["Recado do professor", "Message from your instructor"],
   ova_personalizada: ["Prática personalizada", "Personalized practice"],
+  personalized_ova: ["Prática personalizada", "Personalized practice"],
   reforco: ["Prática personalizada", "Personalized practice"],
-  reforco_sugerido: ["Reforço sugerido", "Suggested practice"],
+  reforco_sugerido: ["Vale praticar", "Worth practicing"],
   inatividade: ["Sentimos sua falta", "We miss you"],
   risco_evasao: ["Risco de evasão", "Dropout risk"],
   erro_quiz: ["Muitos erros no quiz", "Struggling on quizzes"],
@@ -31,9 +32,9 @@ const NOTICE_TYPES: Record<string, Pair> = {
 };
 
 const COMPETENCY_STATUS: Record<string, Pair> = {
-  "não iniciada": ["não iniciada", "not started"],
-  "em desenvolvimento": ["em desenvolvimento", "in progress"],
-  "desenvolvida": ["desenvolvida", "mastered"]
+  "não iniciada": ["não começou", "not started"],
+  "em desenvolvimento": ["em andamento", "in progress"],
+  "desenvolvida": ["na meta", "at goal"]
 };
 
 const LEVELS: Record<string, Pair> = {

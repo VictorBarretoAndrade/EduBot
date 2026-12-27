@@ -6,9 +6,10 @@
    rgb(var(--ink) / <alpha-value>). Ver tailwind.preset.js.
 
    Tema: claro por padrão; escuro por prefers-color-scheme ou data-theme="dark"
-   no <html>. data-theme="light" força o claro. */
+   no <html>. data-theme="light" força o claro.
 
-@import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap");
+   De onde vem a fonte: o app hospeda a dele (react-logic-demo/src/fontes.css); a home e
+   o guia usam fontes-web.css. */
 
 :root {
   color-scheme: light;
@@ -36,8 +37,9 @@
   --mata: 30 107 82;          /* Mata #1E6B52 · na meta · 5,5:1 */
 
   /* Tipografia */
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "Geist", "Geist Reserva", ui-sans-serif, system-ui, "Cambria Math", sans-serif;
+  /* Só para código e fórmula. Rótulo e número usam Geist, com algarismos de largura fixa. */
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
 
   /* Forma: cantos quase retos; o relevo vem das linhas, não de sombras */
   --radius: 4px;

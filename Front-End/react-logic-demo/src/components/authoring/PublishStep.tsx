@@ -1,27 +1,19 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle2,
-  ExternalLink,
-  Info,
-  Languages,
-  LoaderCircle,
-  Send,
-  XCircle
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Languages, Send } from "lucide-react";
 import { useState } from "react";
-import { useT } from "../../i18n";
+import { useLanguage } from "../../i18n";
+import { plural } from "../../services/format";
 import {
   AuthoringSubject,
   Draft,
-  OutlineCompetency,
   ParsedAuthoringError,
   parseAuthoringError,
   publishAuthoringDraft,
   translateAuthoringDraft
 } from "../../services/authoring";
-import { useToast } from "../ui/Toast";
+import { Aviso } from "../entrada/Aviso";
+import { BandeiraMini, Marca } from "../ui/Relevo";
 import { ReceivingClasses } from "./ReceivingClasses";
+import { Botao, ErroBloco, ajuda, campo, cobertura, nomeCompetencia, rotulo } from "./pecas";
 
 interface PublishStepProps {
   draft: Draft;
@@ -40,8 +32,7 @@ export const PublishStep = ({
   onPublished,
   onBackToContent
 }: PublishStepProps) => {
-  const t = useT();
-  const toast = useToast();
+  const { t, lang } = useLanguage();
 
   const outline = draft.package?.outline;
   const sectionsMap = draft.package?.sections ?? {};
@@ -59,13 +50,6 @@ export const PublishStep = ({
 
   const busy = busyAction !== null;
 
-  const competencyLabel = (comp: OutlineCompetency): string => {
-    if (comp.existing_id != null) {
-      const found = subject?.competencies.find((c) => c.id === comp.existing_id);
-      return found ? found.description : `#${comp.existing_id}`;
-    }
-    return comp.new || comp.ref;
-  };
 
   // 1. Checklist: seções geradas
   const outlineSections = outline?.sections ?? [];
@@ -77,18 +61,10 @@ export const PublishStep = ({
   // 2. Checklist: cobertura por competência (regras de ova_schema.py::coverage_errors)
   const competencies = outline?.competencies ?? [];
   const competencyChecks = competencies.map((comp) => {
-    const accepted = questions.filter((q) => q.accepted && q.competency_ref === comp.ref);
-    const total = accepted.length;
-    const easyMed = accepted.filter((q) => q.difficulty <= 2).length;
-    const hard = accepted.filter((q) => q.difficulty >= 3).length;
-    const ok = total >= 3 && easyMed >= 2 && hard >= 1;
     return {
       comp,
-      label: competencyLabel(comp),
-      total,
-      easyMed,
-      hard,
-      ok
+      label: nomeCompetencia(comp, subject, t),
+      ...cobertura(questions, comp.ref)
     };
   });
 
@@ -103,7 +79,6 @@ export const PublishStep = ({
     try {
       const updated = await translateAuthoringDraft(draft.draft_id);
       onDraftUpdated(updated);
-      toast.success(t("Tradução para inglês concluída.", "English translation completed."));
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
@@ -125,7 +100,6 @@ export const PublishStep = ({
       setPublishedOvaId(res.ova_id);
       onDraftUpdated(res.draft);
       await onPublished?.();
-      toast.success(t("Módulo publicado com sucesso!", "Module published successfully!"));
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
@@ -133,291 +107,135 @@ export const PublishStep = ({
     }
   };
 
-  const enStatusBadge = () => {
-    if (enStatus === "pronto") {
-      return (
-        <span className="tag tag-ok">
-          <CheckCircle2 size={14} aria-hidden="true" />
-          {t("Pronto", "Ready")}
-        </span>
-      );
-    }
-    if (enStatus === "desatualizado") {
-      return (
-        <span className="tag tag-low">
-          <AlertTriangle size={14} aria-hidden="true" />
-          {t("Desatualizado", "Outdated")}
-        </span>
-      );
-    }
-    return (
-      <span className="tag tag-mid">
-        <Info size={14} aria-hidden="true" />
-        {t("Pendente", "Pending")}
-      </span>
-    );
+  // O que falta em cada competência, em palavras (a regra é a mesma do servidor).
+  const falta = (chk: (typeof competencyChecks)[number]): string => {
+    const partes = [
+      chk.easyMed < 2 && plural(2 - chk.easyMed, lang, ["fácil ou média", "fáceis ou médias"], ["easy or medium", "easy or medium"]),
+      chk.hard < 1 && plural(1, lang, ["difícil", "difíceis"], ["hard", "hard"])
+    ].filter(Boolean);
+    if (partes.length === 0)
+      return t(`Falta marcar mais ${plural(3 - chk.total, "pt", ["questão", "questões"], ["", ""])}.`, `Add ${plural(3 - chk.total, "en", ["", ""], ["more question", "more questions"])}.`);
+    return t(`Faltam questões: ${partes.join(" e ")}.`, `Questions missing: ${partes.join(" and ")}.`);
   };
 
+  const publicado = publishedOvaId != null;
+  const pronto = allSectionsGenerated && competencyChecks.every((c) => c.ok);
+  const itens: { id: string; ok: boolean; texto: string; detalhe?: string }[] = [
+    {
+      id: "secoes",
+      ok: allSectionsGenerated,
+      texto: t("Leitura escrita em todas as seções", "Reading written for every section"),
+      detalhe: missingSections.length > 0 ? t(`Falta: ${missingSections.map((s) => s.heading).join(", ")}.`, `Missing: ${missingSections.map((s) => s.heading).join(", ")}.`) : undefined
+    },
+    ...competencyChecks.map((chk) => ({
+      id: chk.comp.ref,
+      ok: chk.ok,
+      texto: t(`Questões de “${chk.label}”`, `Questions on “${chk.label}”`),
+      detalhe: chk.ok ? undefined : falta(chk)
+    }))
+  ];
+
   return (
-    <div className="card space-y-6 p-6">
-      <div>
-        <h2 className="h-sec text-ink">
-          {t("4. Checklist e publicação", "4. Checklist and publishing")}
-        </h2>
-        <p className="mt-1 text-sm text-muted">
-          {t(
-            "Verifique os requisitos mínimos de cobertura, traduza opcionalmente para inglês e publique o módulo na matéria.",
-            "Verify minimum coverage requirements, optionally translate to English, and publish the module to the course."
-          )}
-        </p>
-      </div>
-
-      {publishedOvaId != null && (
-        <div
-          role="status"
-          className="rounded border border-line border-l-2 border-l-mata bg-surface-2 p-5 text-ink"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2
-                size={22}
-                className="mt-0.5 shrink-0 text-mata"
-                aria-hidden="true"
-              />
-              <div>
-                <div className="font-bold">
-                  {t(
-                    "OVA publicado com sucesso e disponível para os alunos!",
-                    "Module published successfully and available to students!"
-                  )}
-                </div>
-                <p className="mt-0.5 text-sm text-muted">
-                  {t(
-                    `Identificador do módulo publicado: #${publishedOvaId}.`,
-                    `Published module ID: #${publishedOvaId}.`
-                  )}
-                </p>
-                <ReceivingClasses subject={subject} published />
-              </div>
+    <div className="space-y-10">
+      {publicado && (
+        <section role="status">
+          <div className="flex items-start gap-3">
+            <BandeiraMini estado="feita" className="h-8 w-8" />
+            <div className="min-w-0">
+              <h2 className="h-sec text-ink">{t("Publicado", "Published")}</h2>
+              <p className="mt-1 text-ink">{t("O módulo já está na matéria dos alunos.", "The module is now in your students' course.")}</p>
+              <ReceivingClasses subject={subject} published />
             </div>
-
-            <a
-              href={`#/modulo/${publishedOvaId}`}
-              className="btn btn-pri btn-sm"
-            >
-              <ExternalLink size={16} aria-hidden="true" />
-              {t("Abrir módulo publicado", "Open published module")}
-            </a>
           </div>
-        </div>
+          <a href={`#/modulo/${publishedOvaId}`} className="btn btn-acc mt-4 w-full sm:w-auto">
+            {t("Abrir o módulo", "Open module")}
+            <ArrowRight size={18} aria-hidden="true" />
+          </a>
+        </section>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
-        >
-          <div className="flex items-start gap-2 font-bold">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{error.message}</span>
-          </div>
-          {error.details.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              {error.details.map((detail, idx) => (
-                <li key={idx}>{detail}</li>
-              ))}
-            </ul>
+      {!publicado && (
+        <section aria-labelledby="publish-heading">
+          <h2 id="publish-heading" className="h-sec text-ink">
+            {pronto ? t("Pronto para publicar", "Ready to publish") : t("Antes de publicar", "Before you publish")}
+          </h2>
+          <ul className="mt-3 divide-y divide-line">
+            {itens.map((item) => (
+              <li key={item.id} className="flex items-start gap-3 py-3">
+                <Marca estado={item.ok ? "feita" : "falta"} className="mt-[3px] h-[18px] w-[18px]" />
+                <div className="min-w-0 text-ink">
+                  {item.texto}
+                  <span className="sr-only">: {item.ok ? t("pronto", "done") : t("falta", "missing")}</span>
+                  {item.detalhe && <p className="text-sm text-muted">{item.detalhe}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {/* Aviso da segunda checagem (não bloqueia) */}
+          {unreviewedDisagreedCount > 0 && (
+            <Aviso alerta={false} className="mt-3">
+              {t(
+                `${plural(unreviewedDisagreedCount, "pt", ["questão está", "questões estão"], ["", ""])} no quiz com o gabarito em dúvida. Você pode publicar assim, mas vale conferir antes.`,
+                `${plural(unreviewedDisagreedCount, "en", ["", ""], ["question is", "questions are"])} in the quiz with an answer in doubt. You can still publish, but it's worth checking first.`
+              )}
+            </Aviso>
           )}
-        </div>
+          {(!pronto || unreviewedDisagreedCount > 0) && (
+            <button type="button" onClick={onBackToContent} disabled={busy} className={`btn mt-4 ${pronto ? "btn-gh" : "btn-acc"}`}>
+              <ArrowLeft size={18} aria-hidden="true" />
+              {t("Voltar ao conteúdo", "Back to content")}
+            </button>
+          )}
+        </section>
       )}
 
-      {/* Checklist */}
-      <div className="space-y-4 rounded border border-line bg-surface-2 p-5">
-        <h3 className="text-base font-bold text-ink">
-          {t("Checklist de validação", "Validation checklist")}
-        </h3>
-
-        <ul className="space-y-3 text-sm">
-          {/* Seções */}
-          <li className="flex items-start gap-3 rounded border border-line bg-surface p-3.5">
-            {allSectionsGenerated ? (
-              <CheckCircle2
-                size={19}
-                className="mt-0.5 shrink-0 text-mata"
-                aria-hidden="true"
-              />
-            ) : (
-              <XCircle size={19} className="mt-0.5 shrink-0 text-trail-text" aria-hidden="true" />
-            )}
-            <div>
-              <div className="font-bold text-ink">
-                {allSectionsGenerated
-                  ? t(
-                      `Concluído: todas as ${outlineSections.length} seções foram geradas.`,
-                      `Ready: all ${outlineSections.length} sections have been generated.`
-                    )
-                  : t(
-                      "Pendente: há seções sem conteúdo gerado.",
-                      "Missing: some sections do not have generated content yet."
-                    )}
-              </div>
-              {missingSections.length > 0 && (
-                <p className="mt-1 text-xs text-trail-text">
-                  {t("Faltando:", "Missing:")}{" "}
-                  {missingSections.map((s) => s.heading).join(", ")}
-                </p>
-              )}
-            </div>
-          </li>
-
-          {/* Cobertura de questões por competência */}
-          {competencyChecks.map((chk) => (
-            <li
-              key={chk.comp.ref}
-              className="flex items-start gap-3 rounded border border-line bg-surface p-3.5"
-            >
-              {chk.ok ? (
-                <CheckCircle2
-                  size={19}
-                  className="mt-0.5 shrink-0 text-mata"
-                  aria-hidden="true"
-                />
-              ) : (
-                <XCircle size={19} className="mt-0.5 shrink-0 text-trail-text" aria-hidden="true" />
-              )}
-              <div className="flex-1">
-                <div className="font-bold text-ink">
-                  [{chk.comp.ref}] {chk.label} —{" "}
-                  {chk.ok ? t("Cobertura OK", "Coverage OK") : t("Cobertura insuficiente", "Insufficient coverage")}
-                </div>
-                <div className="num mt-1 text-xs text-muted">
-                  {t(
-                    `Aceitas: ${chk.total}/3 · Fáceis/médias: ${chk.easyMed}/2 · Difíceis: ${chk.hard}/1`,
-                    `Accepted: ${chk.total}/3 · Easy/medium: ${chk.easyMed}/2 · Hard: ${chk.hard}/1`
-                  )}
-                </div>
-              </div>
-            </li>
-          ))}
-
-          {/* Aviso do juiz (não bloqueia) */}
-          <li className="flex items-start gap-3 rounded border border-line bg-surface p-3.5">
-            {unreviewedDisagreedCount === 0 ? (
-              <CheckCircle2
-                size={19}
-                className="mt-0.5 shrink-0 text-mata"
-                aria-hidden="true"
-              />
-            ) : (
-              <AlertTriangle
-                size={19}
-                className="mt-0.5 shrink-0 text-trail-text"
-                aria-hidden="true"
-              />
-            )}
-            <div>
-              <div className="font-bold text-ink">
-                {unreviewedDisagreedCount === 0
-                  ? t(
-                      "Nenhuma questão sinalizada pelo juiz (“⚠ Conferir”) aceita sem revisão.",
-                      "No judge-flagged question (“⚠ Check”) accepted without review."
-                    )
-                  : t(
-                      `Aviso (não bloqueia): ${unreviewedDisagreedCount} questão(ões) marcada(s) com “⚠ Conferir” está(ão) aceita(s) sem revisão.`,
-                      `Warning (non-blocking): ${unreviewedDisagreedCount} question(s) flagged with “⚠ Check” are accepted without review.`
-                    )}
-              </div>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      {/* Tradução EN */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded border border-line bg-surface p-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-ink">
-              {t("Versão em inglês (EN)", "English version (EN)")}
-            </span>
-            {enStatusBadge()}
-          </div>
-          <p className="text-xs text-muted">
-            {t(
-              "Gera a tradução do título, seções, competências novas e questões aceitas para alunos com interface em inglês.",
-              "Translates the title, sections, new learning outcomes, and accepted questions for students browsing in English."
-            )}
+      {!publicado && (
+        <section aria-labelledby="publish-en">
+          <h2 id="publish-en" className="h-sec text-ink">
+            {t("Versão em inglês", "English version")}
+            <span className="font-normal text-muted"> {t("(opcional)", "(optional)")}</span>
+          </h2>
+          <p role="status" className="mt-1 max-w-[65ch] text-muted">
+            {enStatus === "pronto"
+              ? t("Pronta. Quem usa a Learnia em inglês vê o módulo traduzido.", "Ready. Anyone using Learnia in English sees the translated module.")
+              : enStatus === "desatualizado"
+                ? t("A tradução é de antes das suas últimas mudanças. Traduza de novo.", "The translation is older than your latest changes. Translate again.")
+                : t("Sem ela, quem usa a Learnia em inglês vê o módulo em português.", "Without it, anyone using Learnia in English sees the module in Portuguese.")}
           </p>
-        </div>
+          <Botao espera={busyAction === "translate"} disabled={busy} onClick={handleTranslate} icone={<Languages size={18} aria-hidden="true" />} className="btn-gh mt-3">
+            {enStatus === "pendente" ? t("Traduzir para inglês", "Translate to English") : t("Traduzir de novo", "Translate again")}
+          </Botao>
+        </section>
+      )}
 
-        <button
-          type="button"
-          onClick={handleTranslate}
-          disabled={busy}
-          aria-busy={busyAction === "translate"}
-          className="btn btn-gh btn-sm"
-        >
-          {busyAction === "translate" ? (
-            <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Languages size={16} aria-hidden="true" />
-          )}
-          {t("Traduzir para inglês", "Translate to English")}
-        </button>
-      </div>
-
-      {/* % de leitura para liberar o quiz */}
-      <div className="max-w-sm">
-        <label htmlFor="publish-quiz-gate" className="block text-sm font-bold text-ink">
-          {t(
-            "% mínima de leitura para liberar o quiz",
-            "Minimum reading % required to unlock the quiz"
-          )}
-        </label>
-        <input
-          id="publish-quiz-gate"
-          type="number"
-          min={0}
-          max={100}
-          step={5}
-          value={quizGatePerc}
-          disabled={busy}
-          onChange={(e) => setQuizGatePerc(e.target.value)}
-          className="field mt-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-        />
-        <p className="mt-1 text-xs text-muted">
-          {t("Padrão: 70%. Use 0 para liberar sem trava.", "Default: 70%. Use 0 for no lock.")}
-        </p>
-      </div>
-
-      {publishedOvaId == null && <ReceivingClasses subject={subject} />}
-
-      {/* Ações */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-        <button
-          type="button"
-          onClick={onBackToContent}
-          disabled={busy}
-          className="btn btn-gh"
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {t("Voltar ao conteúdo", "Back to content")}
-        </button>
-
-        <button
-          type="button"
-          onClick={handlePublish}
-          disabled={busy}
-          aria-busy={busyAction === "publish"}
-          className="btn btn-acc"
-        >
-          {busyAction === "publish" ? (
-            <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Send size={18} aria-hidden="true" />
-          )}
-          {t("Publicar", "Publish")}
-        </button>
-      </div>
+      {!publicado && (
+        <section aria-labelledby="publish-final" className="border-t border-line pt-8">
+          <h2 id="publish-final" className="h-sec text-ink">{t("Publicar", "Publish")}</h2>
+          <ReceivingClasses subject={subject} />
+          <div className="mt-4 max-w-[420px]">
+            <label htmlFor="publish-quiz-gate" className={rotulo}>
+              {t("Quanto ler antes de abrir o quiz, em %", "How much to read before the quiz opens, in %")}
+            </label>
+            <input
+              id="publish-quiz-gate"
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              value={quizGatePerc}
+              disabled={busy}
+              onChange={(e) => setQuizGatePerc(e.target.value)}
+              aria-describedby="publish-quiz-gate-ajuda"
+              className={`${campo} max-w-[140px]`}
+            />
+            <p id="publish-quiz-gate-ajuda" className={ajuda}>{t("Com 0, o quiz já começa aberto.", "With 0, the quiz is open from the start.")}</p>
+          </div>
+          <ErroBloco erro={error} className="mt-4" />
+          <Botao espera={busyAction === "publish"} disabled={busy} onClick={handlePublish} icone={<Send size={18} aria-hidden="true" />} className={`mt-5 w-full sm:w-auto ${pronto ? "btn-acc" : "btn-gh"}`}>
+            {t("Publicar módulo", "Publish module")}
+          </Botao>
+        </section>
+      )}
     </div>
   );
 };

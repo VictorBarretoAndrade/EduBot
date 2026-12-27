@@ -22,8 +22,8 @@ export function useTutorChat(ovaId: number, ovaName: string, context: string, pe
     {
       role: "assistant",
       content: t(
-        `Olá! Posso conversar com você sobre o que está lendo agora, em "${ovaName}". Pergunte o que quiser sobre este conteúdo. 😊`,
-        `Hi! I can talk with you about what you're reading now, in "${ovaName}". Ask anything about this content. 😊`
+        "Olá! Pergunte o que quiser sobre este módulo. Posso explicar de outro jeito, resumir ou dar exemplos.",
+        "Hi! Ask me anything about this module. I can explain it another way, summarize it, or give examples."
       ),
     },
   ]);
@@ -36,8 +36,8 @@ export function useTutorChat(ovaId: number, ovaName: string, context: string, pe
         ? [{
             role: "assistant",
             content: t(
-              `Olá! Posso conversar com você sobre o que está lendo agora, em "${ovaName}". Pergunte o que quiser sobre este conteúdo. 😊`,
-              `Hi! I can talk with you about what you're reading now, in "${ovaName}". Ask anything about this content. 😊`
+              "Olá! Pergunte o que quiser sobre este módulo. Posso explicar de outro jeito, resumir ou dar exemplos.",
+              "Hi! Ask me anything about this module. I can explain it another way, summarize it, or give examples."
             )
           }]
         : cur

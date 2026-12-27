@@ -1,6 +1,6 @@
-import { AlertTriangle, ArrowLeft, Check, LoaderCircle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useT } from "../../i18n";
+import { useLanguage } from "../../i18n";
 import { safeGet } from "../../services/storage";
 import {
   AuthoringSubject,
@@ -10,10 +10,13 @@ import {
   parseAuthoringError,
   NEW_OVA_SUBJECT_KEY,
 } from "../../services/authoring";
+import { RelevoLoader } from "../brand/RelevoLoader";
+import { Aviso } from "../entrada/Aviso";
 import { BatchFromMaterial } from "./BatchFromMaterial";
 import { ContentStep } from "./ContentStep";
 import { DraftList } from "./DraftList";
 import { OutlineStep } from "./OutlineStep";
+import { Etapas, conteudoPronto, useTopoAoMudar } from "./pecas";
 import { PlanStep } from "./PlanStep";
 import { PublishStep } from "./PublishStep";
 
@@ -35,7 +38,7 @@ const inferStep = (draft: Draft): WizardStep => {
 };
 
 export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPageProps) => {
-  const t = useT();
+  const { t, lang } = useLanguage();
 
   const [subjects, setSubjects] = useState<AuthoringSubject[]>([]);
   const [subjectsLoaded, setSubjectsLoaded] = useState(false);
@@ -51,6 +54,8 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   const [draftError, setDraftError] = useState<string | null>(null);
   const [activeStep, setActiveStep] = useState<WizardStep>(1);
   const [reviewedQuestions, setReviewedQuestions] = useState<Set<number>>(() => new Set());
+
+  const etapaRef = useTopoAoMudar(activeStep);
 
   // Evita recarregar o rascunho da API quando ele acabou de ser criado nesta mesma sessão
   const skipNextFetchIdRef = useRef<number | null>(null);
@@ -136,31 +141,14 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     onNavigate("#/criar-ova");
   };
 
-  if (!subjectsLoaded) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center gap-3 text-muted">
-        <LoaderCircle className="animate-spin text-trail-text" size={28} aria-hidden="true" />
-        <span>{t("Carregando...", "Loading...")}</span>
-      </div>
-    );
-  }
+  if (!subjectsLoaded) return <RelevoLoader className="min-h-[40vh]" />;
 
   if (subjectsError) {
     return (
-      <div
-        role="alert"
-        className="space-y-3 border-l-2 border-trail py-2 pl-4 text-sm text-trail-text"
-      >
-        <div className="flex items-start gap-2 font-semibold">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>{t("Não foi possível carregar as matérias.", "Couldn't load the courses.")}</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSubjectsReloadKey((k) => k + 1)}
-          className="btn btn-gh btn-sm"
-        >
-          {t("Tentar novamente", "Try again")}
+      <div className="space-y-4">
+        <Aviso>{t("Não foi possível carregar as matérias.", "Couldn't load the courses.")}</Aviso>
+        <button type="button" onClick={() => setSubjectsReloadKey((k) => k + 1)} className="btn btn-pri">
+          {t("Tentar de novo", "Try again")}
         </button>
       </div>
     );
@@ -176,7 +164,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     );
   }
 
-  // Passo 0: sem draftId e sem clique em "Novo OVA" → lista de rascunhos
+  // Passo 0: sem draftId e sem clique em "Novo módulo" → lista de rascunhos
   if (draftId == null && !creatingNew) {
     return (
       <DraftList
@@ -192,33 +180,20 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
     );
   }
 
-  if (loadingDraft) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center gap-3 text-muted">
-        <LoaderCircle className="animate-spin text-trail-text" size={28} aria-hidden="true" />
-        <span>{t("Carregando rascunho...", "Loading draft...")}</span>
-      </div>
-    );
-  }
+  const voltar = (
+    <button type="button" onClick={handleBackToDraftList} className="btn btn-gh btn-sm">
+      <ArrowLeft size={16} aria-hidden="true" />
+      {t("Seus módulos", "Your modules")}
+    </button>
+  );
+
+  if (loadingDraft) return <RelevoLoader className="min-h-[40vh]" />;
 
   if (draftError) {
     return (
       <div className="space-y-4">
-        <button
-          type="button"
-          onClick={handleBackToDraftList}
-          className="btn btn-gh btn-sm"
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {t("Voltar aos rascunhos", "Back to drafts")}
-        </button>
-        <div
-          role="alert"
-          className="flex items-start gap-2 border-l-2 border-trail py-2 pl-4 text-sm font-semibold text-trail-text"
-        >
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>{draftError}</span>
-        </div>
+        {voltar}
+        <Aviso>{draftError}</Aviso>
       </div>
     );
   }
@@ -227,137 +202,103 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   const currentSubject = draft
     ? subjects.find((s) => s.subject_id === draft.subject_id)
     : undefined;
-
-  const steps: { num: WizardStep; pt: string; en: string; enabled: boolean }[] = [
-    { num: 1, pt: "Plano da aula", en: "Lesson plan", enabled: true },
-    { num: 2, pt: "Esboço", en: "Outline", enabled: hasOutline },
-    { num: 3, pt: "Conteúdo", en: "Content", enabled: hasOutline },
-    { num: 4, pt: "Publicar", en: "Publish", enabled: hasOutline }
-  ];
+  const publicado = draft != null && (draft.status === "publicado" || draft.published_ova_id != null);
+  const chegou = draft ? inferStep(draft) : 1;
+  const passo = (num: WizardStep, nome: string) => ({
+    num,
+    nome,
+    aberto: num === 1 || hasOutline,
+    feito: publicado || num < chegou || (num === 3 && draft != null && conteudoPronto(draft))
+  });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={handleBackToDraftList}
-          className="btn btn-gh btn-sm"
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {t("Todos os rascunhos", "All drafts")}
-        </button>
-
-        {draft && (
-          <div className="num text-xs font-medium text-muted">
-            {t(`Rascunho #${draft.draft_id}`, `Draft #${draft.draft_id}`)} ·{" "}
-            {draft.plan?.title ?? ""}
-          </div>
-        )}
-      </div>
+    <div className="max-w-[860px]">
+      {voltar}
+      <h1 className="h-display mt-5 text-ink">{draft?.package?.outline?.title || draft?.plan?.title || t("Novo módulo", "New module")}</h1>
+      {currentSubject && (
+        <p className="mt-1 text-muted">{lang === "en" && currentSubject.name_en ? currentSubject.name_en : currentSubject.name}</p>
+      )}
 
       {/* Assistente em 4 passos com aria-current="step" no passo ativo */}
-      <nav
-        aria-label={t("Etapas de criação do OVA", "Module creation steps")}
-        className="card p-3"
-      >
-        <ol className="grid gap-2 sm:grid-cols-4">
-          {steps.map((step) => {
-            const isActive = activeStep === step.num;
-            const isCompleted = step.enabled && step.num < activeStep;
-            return (
-              <li key={step.num}>
-                <button
-                  type="button"
-                  disabled={!step.enabled}
-                  aria-current={isActive ? "step" : undefined}
-                  aria-label={`${step.num}. ${t(step.pt, step.en)}${
-                    isCompleted ? t(" (concluída)", " (done)") : !step.enabled ? t(" (bloqueada)", " (locked)") : ""
-                  }`}
-                  onClick={() => setActiveStep(step.num)}
-                  className={`flex w-full items-center gap-3 rounded border px-3.5 py-2.5 text-left text-sm font-semibold transition-colors duration-rapido ${
-                    isActive
-                      ? "border-ink bg-surface-2 text-ink"
-                      : step.enabled
-                        ? "border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-2"
-                        : "cursor-not-allowed border-line bg-surface-2 text-muted opacity-60"
-                  }`}
-                >
-                  <span
-                    className={`num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
-                      isActive
-                        ? "border-ink bg-ink text-on-ink"
-                        : isCompleted
-                          ? "border-mata text-mata"
-                          : "border-line-strong text-muted"
-                    }`}
-                  >
-                    {isCompleted ? <Check size={13} aria-hidden="true" /> : step.num}
-                  </span>
-                  <span className="truncate">{t(step.pt, step.en)}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
+      <div className="mt-6">
+        <Etapas
+          titulo={t("Etapas de criação do módulo", "Module creation steps")}
+          passos={[
+            passo(1, t("Plano", "Plan")),
+            passo(2, t("Esboço", "Outline")),
+            passo(3, t("Conteúdo", "Content")),
+            passo(4, t("Publicar", "Publish"))
+          ]}
+          atual={activeStep}
+          onIr={(num) => setActiveStep(num as WizardStep)}
+        />
+      </div>
+
+      {publicado && activeStep !== 4 && (
+        <p className="mt-6 text-ink">
+          {t("Este módulo já foi publicado. Aqui você só consulta.", "This module has been published. You can only view it here.")}
+        </p>
+      )}
 
       {/* Conteúdo do passo ativo */}
-      {activeStep === 1 && (
-        <PlanStep
-          subjects={subjects}
-          draft={draft}
-          onDraftCreated={(created) => {
-            setDraft(created);
-            skipNextFetchIdRef.current = created.draft_id;
-            onNavigate(`#/criar-ova/${created.draft_id}`);
-          }}
-          onOutlineReady={(updated) => {
-            setDraft(updated);
-            setActiveStep(2);
-            if (draftId !== updated.draft_id) {
-              skipNextFetchIdRef.current = updated.draft_id;
-              onNavigate(`#/criar-ova/${updated.draft_id}`);
-            }
-          }}
-          onDraftUpdated={setDraft}
-          onGoToOutline={hasOutline ? () => setActiveStep(2) : undefined}
-        />
-      )}
+      <div ref={etapaRef} tabIndex={-1} className="mt-8 outline-none">
+        {activeStep === 1 && (
+          <PlanStep
+            subjects={subjects}
+            draft={draft}
+            onDraftCreated={(created) => {
+              setDraft(created);
+              skipNextFetchIdRef.current = created.draft_id;
+              onNavigate(`#/criar-ova/${created.draft_id}`);
+            }}
+            onOutlineReady={(updated) => {
+              setDraft(updated);
+              setActiveStep(2);
+              if (draftId !== updated.draft_id) {
+                skipNextFetchIdRef.current = updated.draft_id;
+                onNavigate(`#/criar-ova/${updated.draft_id}`);
+              }
+            }}
+            onDraftUpdated={setDraft}
+            onGoToOutline={hasOutline ? () => setActiveStep(2) : undefined}
+          />
+        )}
 
-      {activeStep === 2 && draft && (
-        <OutlineStep
-          draft={draft}
-          subject={currentSubject}
-          onDraftUpdated={setDraft}
-          onContentReady={(updated) => {
-            setDraft(updated);
-            setActiveStep(3);
-          }}
-        />
-      )}
+        {activeStep === 2 && draft && (
+          <OutlineStep
+            draft={draft}
+            subject={currentSubject}
+            onDraftUpdated={setDraft}
+            onContentReady={(updated) => {
+              setDraft(updated);
+              setActiveStep(3);
+            }}
+          />
+        )}
 
-      {activeStep === 3 && draft && (
-        <ContentStep
-          draft={draft}
-          subject={currentSubject}
-          reviewedQuestions={reviewedQuestions}
-          onMarkQuestionReviewed={markQuestionReviewed}
-          onDraftUpdated={setDraft}
-          onGoToPublish={() => setActiveStep(4)}
-        />
-      )}
+        {activeStep === 3 && draft && (
+          <ContentStep
+            draft={draft}
+            subject={currentSubject}
+            reviewedQuestions={reviewedQuestions}
+            onMarkQuestionReviewed={markQuestionReviewed}
+            onDraftUpdated={setDraft}
+            onGoToPublish={() => setActiveStep(4)}
+          />
+        )}
 
-      {activeStep === 4 && draft && (
-        <PublishStep
-          key={draft.draft_id}
-          draft={draft}
-          subject={currentSubject}
-          reviewedQuestions={reviewedQuestions}
-          onDraftUpdated={setDraft}
-          onPublished={onPublished}
-          onBackToContent={() => setActiveStep(3)}
-        />
-      )}
+        {activeStep === 4 && draft && (
+          <PublishStep
+            key={draft.draft_id}
+            draft={draft}
+            subject={currentSubject}
+            reviewedQuestions={reviewedQuestions}
+            onDraftUpdated={setDraft}
+            onPublished={onPublished}
+            onBackToContent={() => setActiveStep(3)}
+          />
+        )}
+      </div>
     </div>
   );
 };
