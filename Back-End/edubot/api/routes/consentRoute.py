@@ -26,10 +26,20 @@ app_consent = Blueprint("consent", __name__)
 @require_auth
 def get_consents():
     try:
-        return json.dumps({"consents": current_consents(g.student)}, default=str), 200
+        return json.dumps({"consents": current_consents(g.student),
+                           "exclusao_pendente": _deletion_pending(g.student)}, default=str), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500
+
+
+def _deletion_pending(student):
+    return (Alerts
+            .select()
+            .where((Alerts.student_id == student) &
+                   (Alerts.type == "delete_request") &
+                   (Alerts.read == False))
+            .exists())
 
 
 @app_consent.route("/consents", methods=["POST"])
@@ -59,13 +69,7 @@ def request_deletion():
     por aluno."""
     try:
         student = g.student
-        already = (Alerts
-                   .select()
-                   .where((Alerts.student_id == student) &
-                          (Alerts.type == "delete_request") &
-                          (Alerts.read == False))
-                   .exists())
-        if not already:
+        if not _deletion_pending(student):
             Alerts.create(
                 student_id=student, type="delete_request",
                 message=f"{student.student_name} solicitou a exclusão dos seus dados (LGPD).",

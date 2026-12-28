@@ -30,10 +30,10 @@ const PURPOSE_LABEL: Record<Consent["purpose"], { pt: string; en: string; desc_p
     desc_en: "Allows Learnia to use AI on your study history and save the questions you ask in chat."
   },
   imagem_voz: {
-    pt: "Imagem e voz",
-    en: "Image and voice",
-    desc_pt: "Permite criar um personagem com a sua imagem e a sua voz.",
-    desc_en: "Allows creating a custom avatar with your image and voice."
+    pt: "Voz natural",
+    en: "Natural voice",
+    desc_pt: "Ouvir o tutor com uma voz mais natural, criada na nuvem a partir do texto dele. Desligado, a voz é a do seu aparelho.",
+    desc_en: "Hear the tutor in a more natural voice, generated in the cloud from its text. When off, your device's own voice is used."
   },
   ranking_turma: {
     pt: "Ranking da turma",
@@ -65,6 +65,8 @@ export const MyDataPanel = ({ profile }: MyDataPanelProps) => {
       .then((r) => {
         setConsentError(null);
         setConsents(r.consents);
+        // Pedido feito em outra visita e ainda não atendido.
+        if (r.exclusao_pendente) setDeleteStatus("pendente");
       })
       .catch(() => {
         setConsents([]);

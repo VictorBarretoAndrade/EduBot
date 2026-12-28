@@ -866,7 +866,7 @@ export interface Consent {
   revoked_at: string | null;
 }
 
-export const getConsents = () => request<{ consents: Consent[] }>("/consents");
+export const getConsents = () => request<{ consents: Consent[]; exclusao_pendente?: boolean }>("/consents");
 
 // Fase 0 (E0.5) do Plano de Rastreabilidade: o BACKEND é a fonte de verdade do
 // consentimento; a flag em localStorage é só cache para não piscar o modal.

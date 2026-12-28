@@ -17,7 +17,7 @@ import { useLanguage, useT } from "../../i18n";
 import { formatDate } from "../../services/format";
 import { StatusIcon } from "../ui/Relevo";
 import { useToast } from "../ui/Toast";
-import { maiuscula } from "./situacao";
+import { maiuscula, paraProfessor } from "./situacao";
 
 const vazio: ReadonlySet<number> = new Set();
 
@@ -104,8 +104,8 @@ export type Pendencias = ReturnType<typeof usePendencias>;
 
 /** O texto do alerta sem o nome do aluno na frente ("Ana Sá: errou…", "Ana Sá (RA 9) pediu…"). */
 export const textoDoAlerta = (a: { aluno: string; message: string }): string => {
-  if (!a.message.startsWith(a.aluno)) return a.message;
-  return maiuscula(a.message.slice(a.aluno.length).replace(/^\s*(\([^)]*\))?\s*:?\s*/, "").replace(/\.$/, "")) || a.message;
+  if (!a.message.startsWith(a.aluno)) return paraProfessor(a.message);
+  return paraProfessor(maiuscula(a.message.slice(a.aluno.length).replace(/^\s*(\([^)]*\))?\s*:?\s*/, "").replace(/\.$/, ""))) || a.message;
 };
 
 /** Pedido de senha primeiro (tem aluno do lado de fora), depois prioridade alta. */
@@ -170,7 +170,7 @@ export const ItemAlerta = ({ alerta, pend, nome }: { alerta: TutorAlert; pend: P
             <span className="inline-flex items-center gap-1.5 text-ink [&>svg]:h-4 [&>svg]:w-4"><StatusIcon kind="low" />{t("Prioridade alta", "High priority")}</span>
           )}
         </p>
-        <p className={alerta.read ? "text-muted" : "text-ink"}>{nome ? alerta.message : textoDoAlerta(alerta)}</p>
+        <p className={alerta.read ? "text-muted" : "text-ink"}>{nome ? `${alerta.aluno}: ${textoDoAlerta(alerta)}` : textoDoAlerta(alerta)}</p>
       </div>
       <div className="botoes">
         {alerta.read ? (

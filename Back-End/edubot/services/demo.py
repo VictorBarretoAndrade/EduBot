@@ -54,6 +54,9 @@ KIND_SAMPLE = "exemplo"
 KIND_CREATED = "criado"
 
 CONSENT_PURPOSES = ("tracking_pedagogico", "ia_sobre_dados", "imagem_voz", "ranking_turma")
+# Quem entra na demonstração é uma pessoa de verdade: só o que a política de privacidade
+# avisa que já vem ligado. Voz na nuvem e ranking ficam para ela escolher.
+VISITOR_CONSENTS = ("tracking_pedagogico", "ia_sobre_dados")
 
 # Perfis de exemplo: taxa de acerto, fração dos módulos percorridos, dias desde o
 # último acesso, se o domínio vem caindo (esquecimento) e revisões vencidas. Os
@@ -159,8 +162,8 @@ def _new_password():
     return "".join(secrets.choice(alphabet) for _ in range(8))
 
 
-def _grant_consents(student, now):
-    for purpose in CONSENT_PURPOSES:
+def _grant_consents(student, now, purposes=CONSENT_PURPOSES):
+    for purpose in purposes:
         row, created = Consents.get_or_create(
             student_id=student, purpose=purpose,
             defaults={"granted": True, "granted_at": now})
@@ -223,8 +226,8 @@ def _create_workspace(google_sub, email, name, lang="pt"):
             student_name=f"{first} ({TEST_STUDENT_SUFFIX[_lang(lang)]})"[:100], course_id=course,
             is_admin=False, role="aluno", demo_owner_id=coord.student_id,
             demo_kind=KIND_TEST_STUDENT)
-        _grant_consents(coord, now)
-        _grant_consents(test_student, now)
+        _grant_consents(coord, now, VISITOR_CONSENTS)
+        _grant_consents(test_student, now, VISITOR_CONSENTS)
 
         _create_classes(course, coord, now)
     return coord

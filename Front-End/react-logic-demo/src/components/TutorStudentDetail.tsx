@@ -18,7 +18,7 @@ import { OndeOTempoFoi } from "./OndeOTempoFoi";
 import { classLabel } from "./SubjectBlock";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { ErroDeCarga, Numeros } from "./professor/comum";
-import { maiuscula, motivoDe, proximoPassoDe, situacaoDe, ultimoAcesso } from "./professor/situacao";
+import { maiuscula, motivoDe, partesDoRisco, proximoPassoDe, situacaoDe, ultimoAcesso } from "./professor/situacao";
 import { IconeEstado, kindOf } from "./ui/Dominio";
 import { StatusIcon } from "./ui/Relevo";
 import { Voltar } from "./ui/Voltar";
@@ -33,6 +33,8 @@ const Situacao = ({ aluno }: { aluno: TurmaStudent }) => {
   const { lang } = useLanguage();
   const situacao = situacaoDe(aluno);
   const emDia = situacao === "em_dia";
+  const partes = partesDoRisco(aluno, t);
+  const num = (n: number) => n.toLocaleString(t("pt-BR", "en-US"), { maximumFractionDigits: 1 });
   return (
     <div className="flex gap-3">
       <span className={`mt-0.5 h-[22px] w-[22px] shrink-0 [&>svg]:h-full [&>svg]:w-full ${emDia ? "text-mata" : "text-ink"}`}>
@@ -44,6 +46,20 @@ const Situacao = ({ aluno }: { aluno: TurmaStudent }) => {
         </p>
         <p className="text-ink">{emDia ? maiuscula(ultimoAcesso(aluno.dias_sem_acesso, t)) : motivoDe(aluno, aluno.alertas_abertos, t, lang)}.</p>
         {!emDia && <p className="text-ink"><span className="text-muted">{t("Próximo passo: ", "Next step: ")}</span>{proximoPassoDe(aluno, t)}.</p>}
+        {partes.length > 0 && (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-sm text-ink underline underline-offset-4">{t(`Como o risco foi calculado: ${aluno.risco?.score} de 100`, `How risk was calculated: ${aluno.risco?.score} out of 100`)}</summary>
+            <ul className="mt-2 max-w-[44ch] divide-y divide-line border-y border-line text-sm">
+              {partes.map((p) => (
+                <li key={p.nome} className="flex justify-between gap-4 py-2">
+                  <span className="text-ink">{p.nome}</span>
+                  <span className="text-muted">{t(`${num(p.pontos)}${p.teto ? ` de ${p.teto}` : ""} pontos`, `${num(p.pontos)}${p.teto ? ` of ${p.teto}` : ""} points`)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 max-w-[60ch] text-sm text-muted">{t("A partir de 40 pontos, o aluno precisa de atenção. É um sinal para conversar, não uma previsão.", "At 40 points or more, the student needs attention. It's a cue to talk, not a prediction.")}</p>
+          </details>
+        )}
       </div>
     </div>
   );

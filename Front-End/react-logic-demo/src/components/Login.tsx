@@ -269,8 +269,11 @@ export const Login = ({ onLogged }: LoginProps) => {
                 <p role="status" className="mt-4 text-muted">{t("A entrada está indisponível no momento.", "Sign-in is currently unavailable.")}</p>
               )}
               <p className="mt-6 text-sm text-muted">
-                {t("Depois de entrar, você escolhe como seus dados de estudo são usados (LGPD).",
-                   "After you sign in, you choose how your study data is used (GDPR/LGPD).")}
+                {google
+                  ? t("Na demonstração, o uso de IA já vem ligado. Você muda isso em “Privacidade e dados”, no menu da conta.",
+                      "In the demo, AI is on by default. You can change this under “Privacy & data” in the account menu.")
+                  : t("Depois de entrar, você escolhe como seus dados de estudo são usados (LGPD).",
+                      "After you sign in, you choose how your study data is used (GDPR/LGPD).")}
               </p>
             </>
           )}

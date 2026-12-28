@@ -14,11 +14,14 @@ import { kindOf, masteryOf } from "./ui/Dominio";
 import { setPersona } from "../services/persona";
 import { useToast } from "./ui/Toast";
 
-// O recado local: o que já foi aberto, o acerto nos quizzes e o que mais pede treino.
+// O recado local: os módulos que já abriu, o acerto nos quizzes e o que mais pede treino.
 function buildCoachMessage(profile: StudentProfile, lang: Lang): string {
   const en = lang === "en";
   const nome = (profile.estudante.nome || "").split(" ")[0];
-  const visto = profile.recursos.percentual_consumido;
+  // Módulos, e não `percentual_consumido`: aquele só conta vídeo, áudio e atividade, e quem leu
+  // tudo e fez o quiz ouvia "você já abriu 0% do material".
+  const total = profile.ovas.length;
+  const abertos = profile.ovas.filter((o) => o.completed || o.perc_scrolled > 0 || (o.quiz?.respondidas ?? 0) > 0 || o.recursos.some((r) => r.consumido)).length;
   const acerto = profile.quiz.taxa_erro == null ? null : Math.round((1 - profile.quiz.taxa_erro) * 100);
   const fraca = profile.competencias
     .filter((c) => { const k = kindOf(c); return k === "low" || k === "mid"; })
@@ -27,12 +30,10 @@ function buildCoachMessage(profile: StudentProfile, lang: Lang): string {
 
   const partes = [en ? `Hi, ${nome}.` : `Oi, ${nome}.`];
   if (dias != null && dias > 7) partes.push(en ? `It's been ${dias} days since your last visit. Pick up at your own pace.` : `Faz ${dias} dias desde a sua última visita. Retome no seu ritmo.`);
-  if (visto > 0 || acerto != null) {
-    partes.push(
-      acerto != null
-        ? en ? `You've opened ${visto}% of the material and you get ${acerto}% of the questions right.` : `Você já abriu ${visto}% do material e acerta ${acerto}% das questões.`
-        : en ? `You've opened ${visto}% of the material.` : `Você já abriu ${visto}% do material.`
-    );
+  if (abertos > 0 || acerto != null) {
+    const abriu = en ? `You've opened ${abertos} of ${total} modules` : `Você já abriu ${abertos} de ${total} módulos`;
+    // Com 0% de acerto, o número só desanima: a frase seguinte já diz o que treinar.
+    partes.push(acerto ? (en ? `${abriu} and you get ${acerto}% of the questions right.` : `${abriu} e acerta ${acerto}% das questões.`) : `${abriu}.`);
   } else {
     partes.push(en ? "Start with a short reading: after the first quiz, I can tell you what to focus on." : "Comece por uma leitura curta: depois do primeiro quiz, eu consigo dizer onde focar.");
   }

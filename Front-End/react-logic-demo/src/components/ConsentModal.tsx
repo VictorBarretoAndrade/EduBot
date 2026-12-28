@@ -117,10 +117,10 @@ export const ConsentModal = ({ equipe = false, onDone }: ConsentModalProps) => {
               )}
             </Opcional>
 
-            <Opcional marcado={imagem} onMuda={setImagem} titulo={t("Imagem e voz", "Image and voice")}>
+            <Opcional marcado={imagem} onMuda={setImagem} titulo={t("Voz natural", "Natural voice")}>
               {t(
-                "Permitir criar um personagem com a sua imagem e a sua voz no futuro.",
-                "Allow creating a custom avatar with your image and voice in the future."
+                "Ouvir o tutor com uma voz mais natural, criada na nuvem a partir do texto dele. Desligado, a voz é a do seu aparelho.",
+                "Hear the tutor in a more natural voice, generated in the cloud from its text. When off, your device's own voice is used."
               )}
             </Opcional>
           </>

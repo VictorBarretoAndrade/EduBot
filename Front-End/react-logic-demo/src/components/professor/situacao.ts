@@ -59,6 +59,24 @@ const sinalEmPalavras = (motivo: string, a: TurmaStudent, t: T, lang: Lang, mate
   return motivo.replace(/_/g, " ");
 };
 
+/** O alerta das regras guarda o TÍTULO do aviso que o aluno recebeu ("Termine o que você
+    começou"). Na tela do professor, a mesma coisa é dita sobre o aluno. */
+const TITULO_PARA_PROFESSOR: Record<string, string> = {
+  "Plano de retomada dos estudos": "Precisa retomar os estudos",
+  "Plan to get back on track": "Needs to get back on track",
+  "Comece pelo essencial": "Viu pouco do material",
+  "Start with the essentials": "Has seen little of the material",
+  "Revisão com explicação alternativa": "Precisa de outra explicação",
+  "Review with an alternative explanation": "Needs another explanation",
+  "Termine o que você começou": "Começou e não terminou as atividades",
+  "Finish what you started": "Started activities but didn't finish",
+  "Desafio avançado desbloqueado": "Pronto para um desafio",
+  "Advanced challenge unlocked": "Ready for a challenge",
+  "Próximos passos no seu formato favorito": "Pode seguir para o próximo passo",
+  "Next steps in your favorite format": "Ready for the next step"
+};
+export const paraProfessor = (texto: string): string => TITULO_PARA_PROFESSOR[texto] ?? texto;
+
 export const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** "a, b e c" ("a, b, and c" em inglês americano). */
@@ -95,6 +113,15 @@ const NOME_SINAL: Record<string, [string, string]> = {
   revisoes_vencidas: ["revisões vencidas", "overdue reviews"],
   consumo_baixo: ["pouca leitura", "little reading"]
 };
+/** Teto de cada sinal (services/risk.py). */
+const TETO_SINAL: Record<string, number> = { inatividade: 30, erro_quiz: 30, dominio_caindo: 25, revisoes_vencidas: 15, consumo_baixo: 15 };
+/** Os sinais do score com pontos e teto, do mais pesado ao mais leve, para a ficha do aluno. */
+export const partesDoRisco = (a: TurmaStudent, t: T): { nome: string; pontos: number; teto?: number }[] =>
+  Object.entries(a.risco?.componentes ?? {})
+    .filter(([, pontos]) => pontos > 0)
+    .sort(([, x], [, y]) => y - x)
+    .map(([m, pontos]) => ({ nome: maiuscula(NOME_SINAL[m] ? t(...NOME_SINAL[m]) : m.replace(/_/g, " ")), pontos, teto: TETO_SINAL[m] }));
+
 /** A composição inteira do score, para o professor auditar (dica ao passar o mouse). */
 export const riscoEmDetalhe = (a: TurmaStudent, t: T): string | undefined => {
   if (!a.risco) return undefined;

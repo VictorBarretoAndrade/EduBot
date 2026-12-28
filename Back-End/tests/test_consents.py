@@ -68,3 +68,21 @@ def test_delete_request_idempotent(client, auth):
 
 def test_consents_require_auth(client):
     assert client.get("/consents").status_code == 401
+
+
+def test_pedido_de_exclusao_continua_visivel_depois_de_recarregar(client, auth):
+    antes = json.loads(client.get("/consents", headers=auth()).data)
+    assert antes["exclusao_pendente"] is False
+    client.post("/student/me/delete-request", headers=auth())
+    depois = json.loads(client.get("/consents", headers=auth()).data)
+    assert depois["exclusao_pendente"] is True
+
+
+def test_visitante_da_demo_so_entra_com_o_que_a_politica_avisa(seeded_db):
+    from edubot.services import demo
+    coord = demo.get_or_create_workspace("sub-consent", "a@b.c", "Ana Teste")
+    for s in Students.select().where((Students.demo_owner_id == coord.student_id) &
+                                     (Students.demo_kind.in_([demo.KIND_COORD, demo.KIND_TEST_STUDENT]))):
+        assert has_consent(s, "ia_sobre_dados") is True
+        assert has_consent(s, "imagem_voz") is False
+        assert has_consent(s, "ranking_turma") is False

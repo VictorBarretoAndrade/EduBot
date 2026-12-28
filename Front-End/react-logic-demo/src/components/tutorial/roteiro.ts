@@ -532,8 +532,8 @@ const ALUNO: Parte[] = [
         id: "conquistas", tela: "progresso", alvo: ["#panel-conquistas"], abre: aba("conquistas"),
         titulo: ["Conquistas e ranking", "Achievements and leaderboard"],
         texto: [
-          "Estudar rende pontos (XP), níveis e conquistas. O ranking da turma é opcional e aceita apelido. Nesta demonstração, todos já participam.",
-          "Studying earns points (XP), levels, and achievements. The class leaderboard is optional, and you can use a nickname. In this demo, everyone is already on it."
+          "Estudar rende pontos (XP), níveis e conquistas. O ranking da turma é opcional: você entra se quiser, com um apelido.",
+          "Studying earns points (XP), levels, and achievements. The class leaderboard is optional: join if you like, with a nickname."
         ]
       },
       {
