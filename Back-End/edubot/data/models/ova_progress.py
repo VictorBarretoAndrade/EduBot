@@ -15,6 +15,7 @@ class OVAProgress(BaseModel):
     scroll_bitmap = CharField(max_length=100, null=True)
     words = IntegerField(null=True)            # palavras do módulo: tempo esperado de leitura
     completed = BooleanField(default=False)
+    completed_at = DateTimeField(null=True)    # migration 034: quando a leitura foi concluída
     last_access = DateTimeField(null=True)
 
     class Meta:

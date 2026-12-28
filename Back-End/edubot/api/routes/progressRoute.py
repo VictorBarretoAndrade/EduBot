@@ -179,6 +179,8 @@ def save_ova_progress():
                 OVAProgress.words: words or progress.words,
                 OVAProgress.perc_scrolled: max(progress.perc_scrolled or 0, perc_scrolled),
                 OVAProgress.completed: was_completed or completed,
+                OVAProgress.completed_at: progress.completed_at or (
+                    now if completed and not was_completed else None),
                 OVAProgress.last_access: now,
             }
             if por_sessao:

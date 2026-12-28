@@ -128,6 +128,9 @@ def _turma_students(class_id=None):
     # próprio coordenador — lista todo mundo, inclusive quem ainda não estudou.
     if getattr(course_id, "is_demo", False):
         return list(Students.select().where(cond).order_by(Students.student_id).limit(MAX_TURMA))
+    # Turma cadastrada é uma lista fechada: mostra também quem ainda não entrou.
+    if class_id:
+        return classes_service.students_of(course_id, class_id)
     active = set(active_student_ids())  # fonte única (edubot.services.proactivity)
     if active:
         cond = cond & ((Students.student_id.in_(list(active))) | (Students.ra.in_(DEMO_RAS)))

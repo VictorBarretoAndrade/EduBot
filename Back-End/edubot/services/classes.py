@@ -11,12 +11,15 @@ from edubot.data.models.competencies import Competencies
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.student_mastery import StudentMastery
+from edubot.data.models.students import Students
 from edubot.data.models.subjects import Subjects
 from edubot.i18n import tr
 from edubot.services.ova_content import visible_in_course
 
 # class_id usado na API para "alunos sem turma definida".
 NO_CLASS = 0
+# Teto de alunos listados numa turma cadastrada (a consulta é uma só para todos).
+MAX_CLASS = 200
 
 
 def course_classes(course_id):
@@ -27,6 +30,13 @@ def course_classes(course_id):
 def class_in_course(class_id, course_id):
     """Turma do curso, ou None (turma de outro curso conta como inexistente)."""
     return Classes.get_or_none((Classes.class_id == class_id) & (Classes.course_id == course_id))
+
+
+def students_of(course_id, class_id):
+    """Todos os alunos da turma, inclusive quem nunca entrou (é quem o professor mais precisa ver)."""
+    return list(Students.select().where((Students.course_id == course_id) & (Students.role == "aluno") &
+                                        (Students.class_id == class_id))
+                .order_by(Students.student_name, Students.student_id).limit(MAX_CLASS))
 
 
 def class_to_dict(cls, lang="pt"):

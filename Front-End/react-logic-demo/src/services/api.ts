@@ -610,6 +610,50 @@ export const getTurma = (scope?: TutorScope) =>
 export const getTutorAlerts = (scope?: TutorScope) =>
   request<{ alertas: TutorAlert[] }>(withLang(withTutorScope("/tutor/alerts", scope, false)));
 
+// Migration 034 — atividade com prazo: um módulo passado a uma turma.
+export type SituacaoAtividade = "feita" | "feita_atrasada" | "atrasada" | "fazendo" | "nao_comecou";
+export interface AlunoNaAtividade {
+  student_id: number;
+  nome: string;
+  situacao: SituacaoAtividade;
+  leitura: number;
+  respondidas: number;
+  acertos: number;
+}
+interface AtividadeBase {
+  assignment_id: number;
+  ova_id: number;
+  modulo: string;
+  /** AAAA-MM-DD; vale até o fim do dia. */
+  prazo: string;
+  recado: string | null;
+}
+export interface Atividade extends AtividadeBase {
+  vencida: boolean;
+  alunos: AlunoNaAtividade[];
+}
+export interface AtividadeDoAluno extends AtividadeBase {
+  materia: string;
+  professor: string | null;
+  /** Dias até o prazo: 0 é hoje, negativo já passou. */
+  dias: number;
+  situacao: SituacaoAtividade;
+}
+export const getAtividades = (scope: TutorScope) =>
+  request<{ atividades: Atividade[]; modulos: { ova_id: number; nome: string }[] }>(
+    withLang(withTutorScope("/tutor/assignments", scope)));
+export const createAtividade = (classId: number, ovaId: number, prazo: string, recado: string) =>
+  request<{ ok: boolean; assignment_id: number }>("/tutor/assignments", {
+    method: "POST",
+    body: { class_id: classId, ova_id: ovaId, due_date: prazo, note: recado }
+  });
+export const updateAtividade = (id: number, prazo: string, recado: string) =>
+  request<{ ok: boolean }>(`/tutor/assignments/${id}`, { method: "PUT", body: { due_date: prazo, note: recado } });
+export const deleteAtividade = (id: number) =>
+  request<{ ok: boolean }>(`/tutor/assignments/${id}`, { method: "DELETE" });
+export const getMinhasAtividades = () =>
+  request<{ atividades: AtividadeDoAluno[] }>(withLang("/student/assignments"));
+
 // Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
 // `perfil` gera um histórico de exemplo; RA e senha voltam UMA vez.
 export type DemoProfile = "destaque" | "mediano" | "em_risco" | "inativo";

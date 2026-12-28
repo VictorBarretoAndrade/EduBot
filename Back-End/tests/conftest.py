@@ -49,6 +49,7 @@ from edubot.data.models.collected_events import CollectedEvents
 from edubot.data.models.certificate_submissions import CertificateSubmissions
 from edubot.data.models.ova_content import OvaContent
 from edubot.data.models.ova_draft import OvaDraft
+from edubot.data.models.assignments import Assignments
 from edubot.data.models.classes import Classes, ClassSubjects
 from edubot.data.models.access_log import AccessLog
 from edubot.data.models.ai_usage import AiUsage
@@ -61,7 +62,7 @@ ALL_MODELS = [
     LearningEvents, Consents, StudentMastery, ReviewSchedule, StudentDifficulty,
     StudentMasteryHistory, XpEvents, StudentStreak, StudentAchievements,
     WeeklyGoals, OVASectionProgress, ApiKeys, CollectedEvents, CertificateSubmissions,
-    OvaContent, OvaDraft, Classes, ClassSubjects, AccessLog,
+    OvaContent, OvaDraft, Classes, ClassSubjects, Assignments, AccessLog,
     AiUsage, TrackingSessions,
 ]
 

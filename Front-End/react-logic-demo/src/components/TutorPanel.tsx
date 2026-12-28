@@ -33,6 +33,7 @@ import { IconeEstado, META, estadoDoValor } from "./ui/Dominio";
 import { ErroDeCarga, Numeros } from "./professor/comum";
 import { usePendencias } from "./professor/pendencias";
 import { errouEmOutra } from "./professor/situacao";
+import { AtividadesDaTurma } from "./professor/Atividades";
 import { TrilhaTurma } from "./professor/TrilhaTurma";
 import { classLabel } from "./SubjectBlock";
 
@@ -248,6 +249,7 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
 
       <StudentsOverview alunos={alunos} matriz={mastery?.matriz ?? []} pend={pend} materiaDoErro={materiaDoErro} />
       <OutrosAvisos alunos={alunos} pend={pend} />
+      <AtividadesDaTurma scope={scope} />
       {alunos.length > 0 && <TrilhaTurma alunos={alunos} subjectId={scope.subjectId} modulos={titulo.modulos} />}
       <MasteryHeatmap mastery={mastery} alunos={alunos} />
     </div>

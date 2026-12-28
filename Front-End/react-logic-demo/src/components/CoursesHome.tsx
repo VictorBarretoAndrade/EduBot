@@ -18,6 +18,7 @@ import { safeSet } from "../services/storage";
 import { noticeTypeLabel } from "../services/labels";
 import { plural } from "../services/format";
 import { classLabel } from "./SubjectBlock";
+import { ComPrazo } from "./ComPrazo";
 import { MontanhaQuadro } from "./trilha/Montanha";
 import { RotaDoDia, paradasPorMateria } from "./trilha/Rota";
 import { linkRevisao, trilhaAtual } from "./trilha/modelo";
@@ -247,6 +248,8 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
         </div>
         {!preview && !isFresh && <Placar />}
       </div>
+
+      {!preview && <ComPrazo />}
 
       {/* Fica no lugar enquanto as revisões carregam, para a tela não pular. */}
       {!preview && !isFresh && (revisoes === "carregando"

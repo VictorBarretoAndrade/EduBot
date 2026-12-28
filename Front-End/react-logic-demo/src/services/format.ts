@@ -18,6 +18,23 @@ export const formatDate = (value: string | null | undefined, lang: Lang): string
   return date.toLocaleDateString(locale(lang), { day: "numeric", month: "short", year: "numeric" });
 };
 
+/** Data de prazo: "sexta, 2 de janeiro" / "Friday, January 2". O ano só aparece se não for o atual. */
+export const formatDia = (value: string, lang: Lang): string => {
+  const [a, m, d] = value.split("-").map(Number);
+  const date = new Date(a, m - 1, d);
+  if (Number.isNaN(date.getTime())) return value;
+  const outroAno = a !== new Date().getFullYear();
+  return date
+    .toLocaleDateString(locale(lang), { weekday: "long", day: "numeric", month: "long", ...(outroAno && { year: "numeric" }) })
+    .replace("-feira", "");
+};
+
+/** Hoje no relógio de quem usa, como "AAAA-MM-DD" (toISOString viraria o dia à noite). */
+export const hojeLocal = (): string => {
+  const h = new Date();
+  return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, "0")}-${String(h.getDate()).padStart(2, "0")}`;
+};
+
 export const formatNumber = (value: number, lang: Lang, digits = 0): string =>
   value.toLocaleString(locale(lang), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
