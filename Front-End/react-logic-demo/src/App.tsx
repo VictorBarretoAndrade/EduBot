@@ -15,12 +15,13 @@ import { flush as flushEventos } from "./services/events";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar, STAFF_VIEWS, Topbar } from "./components/Sidebar";
 import { Login } from "./components/Login";
+import { TrocarSenha } from "./components/TrocarSenha";
 import { ConsentModal, CONSENT_FLAG } from "./components/ConsentModal";
 import { OnboardingModal, ONBOARDING_FLAG } from "./components/OnboardingModal";
 import { Demo } from "./components/demoMode/Demo";
 import { LearniaLogo } from "./components/brand/LearniaLogo";
 import { RelevoLoader } from "./components/brand/RelevoLoader";
-import { OvaState, Session, StudentProfile, clearSession, SESSION_EXPIRED_EVENT, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
+import { OvaState, Session, StudentProfile, clearSession, PASSWORD_CHANGE_EVENT, SESSION_EXPIRED_EVENT, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
 import { syncPersonaFromProfile } from "./services/persona";
 import { useLanguage, useT } from "./i18n";
 import { groupBySubject } from "./services/subjects";
@@ -243,6 +244,14 @@ const App = () => {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
+  // Senha temporária: nada carrega antes da troca.
+  const [trocarSenha, setTrocarSenha] = useState(false);
+  useEffect(() => {
+    const pede = () => setTrocarSenha(true);
+    window.addEventListener(PASSWORD_CHANGE_EVENT, pede);
+    return () => window.removeEventListener(PASSWORD_CHANGE_EVENT, pede);
+  }, []);
+
   // A cada troca de rota, o foco vai para o conteúdo principal (leitores de tela).
   const routeKey = JSON.stringify(route);
   const firstRouteRef = useRef(true);
@@ -343,6 +352,15 @@ const App = () => {
           }}
         />
       </>
+    );
+  }
+
+  if (trocarSenha) {
+    return (
+      <TrocarSenha
+        pronto={() => { setTrocarSenha(false); setError(null); refreshProfile(); }}
+        sair={() => { setTrocarSenha(false); logout(); }}
+      />
     );
   }
 

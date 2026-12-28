@@ -1,7 +1,12 @@
 /* Peças pequenas das telas do professor e da coordenação. */
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { useT } from "../../i18n";
+import { ApiError } from "../../services/api";
+import { type Lang, useT } from "../../i18n";
 import "./professor.css";
+
+/** O servidor explica o erro em português; em inglês (ou sem explicação) vale o texto da tela. */
+export const mensagemDoServidor = (err: unknown, lang: Lang): string | null =>
+  lang === "pt" && err instanceof ApiError && err.status >= 400 && err.status < 500 && err.message.includes(" ") ? err.message : null;
 
 export interface ItemNumero {
   valor: ReactNode;

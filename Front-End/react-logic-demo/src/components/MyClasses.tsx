@@ -3,14 +3,15 @@
 montanha da matéria (a mesma do aluno) e a situação em primeiro lugar. As turmas com mais
 gente precisando de atenção vêm primeiro.
 */
-import { Sparkles } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLanguage, useT } from "../i18n";
-import { TutorClassCard, getTutorClasses } from "../services/api";
+import { RosterInfo, TutorClassCard, getRoster, getTutorClasses } from "../services/api";
 import { plural } from "../services/format";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { classLabel } from "./SubjectBlock";
 import { ErroDeCarga } from "./professor/comum";
+import { NovaTurma } from "./professor/NovaTurma";
 import { MarcaMateria } from "./professor/Relevo";
 import { IconeEstado, estadoDoValor } from "./ui/Dominio";
 import { StatusIcon } from "./ui/Relevo";
@@ -22,6 +23,17 @@ export const MyClasses = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+
+  // Criar turma é da coordenação; sem resposta, a tela fica como era.
+  const [roster, setRoster] = useState<RosterInfo | null>(null);
+  const [nova, setNova] = useState(false);
+  useEffect(() => {
+    let active = true;
+    getRoster().then((r) => active && setRoster(r)).catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [lang]);
 
   useEffect(() => {
     let active = true;
@@ -48,11 +60,27 @@ export const MyClasses = () => {
     <section>
       <div className="mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <h1 className="h-display text-ink">{t("Minhas turmas", "My classes")}</h1>
-        <a href="#/criar-ova" className="btn btn-gh">
-          <Sparkles size={18} aria-hidden="true" />
-          {t("Criar módulo com IA", "Create module with AI")}
-        </a>
+        <div className="flex flex-wrap gap-3">
+          {roster?.pode_gerir && roster.materias.length > 0 && !nova && (
+            <button type="button" onClick={() => setNova(true)} className="btn btn-gh">
+              <Plus size={18} aria-hidden="true" />
+              {t("Nova turma", "New class")}
+            </button>
+          )}
+          <a href="#/criar-ova" className="btn btn-gh">
+            <Sparkles size={18} aria-hidden="true" />
+            {t("Criar módulo com IA", "Create module with AI")}
+          </a>
+        </div>
       </div>
+
+      {nova && roster && (
+        <NovaTurma
+          materias={roster.materias}
+          fechar={() => setNova(false)}
+          criada={(turma, materia) => { window.location.hash = `#/turma/${turma}/${materia}`; }}
+        />
+      )}
 
       {loading ? (
         <div className="flex min-h-[40vh] items-center justify-center">
@@ -79,7 +107,9 @@ export const MyClasses = () => {
                       <span className={`inline-flex h-[18px] w-[18px] shrink-0 [&>svg]:h-full [&>svg]:w-full ${item.em_risco > 0 ? "" : "text-mata"}`}>
                         <StatusIcon kind={item.em_risco > 0 ? "low" : "ok"} />
                       </span>
-                      {item.em_risco > 0
+                      {item.alunos === 0
+                        ? t("Ainda sem alunos", "No students yet")
+                        : item.em_risco > 0
                         ? plural(item.em_risco, lang, ["aluno precisa de atenção", "alunos precisam de atenção"], ["student needs attention", "students need attention"])
                         : t("Ninguém precisa de atenção", "No one needs attention")}
                     </span>

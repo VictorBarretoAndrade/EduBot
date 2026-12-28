@@ -8,7 +8,6 @@ import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   AlunoNaAtividade,
-  ApiError,
   Atividade,
   TutorScope,
   createAtividade,
@@ -21,7 +20,7 @@ import { formatDia, hojeLocal, plural } from "../../services/format";
 import { Aviso } from "../entrada/Aviso";
 import { useToast } from "../ui/Toast";
 import { Marca } from "../ui/Relevo";
-import { ErroDeCarga } from "./comum";
+import { ErroDeCarga, mensagemDoServidor } from "./comum";
 
 const rotulo = "mb-1.5 block text-sm font-medium text-ink";
 const feita = (a: AlunoNaAtividade) => a.situacao === "feita" || a.situacao === "feita_atrasada";
@@ -30,9 +29,8 @@ const feita = (a: AlunoNaAtividade) => a.situacao === "feita" || a.situacao === 
 const useErro = () => {
   const { t, lang } = useLanguage();
   return (err: unknown) =>
-    lang === "pt" && err instanceof ApiError && err.status >= 400 && err.status < 500 && err.message
-      ? err.message
-      : t("Não foi possível salvar agora. Confira o módulo e a data e tente de novo.", "Couldn't save right now. Check the module and the date, then try again.");
+    mensagemDoServidor(err, lang) ??
+      t("Não foi possível salvar agora. Confira o módulo e a data e tente de novo.", "Couldn't save right now. Check the module and the date, then try again.");
 };
 
 const Formulario = ({ modulos, atividade, salvar, fechar }: {

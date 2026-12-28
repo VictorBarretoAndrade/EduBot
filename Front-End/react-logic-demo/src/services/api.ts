@@ -68,6 +68,9 @@ const unexpectedReplyMessage = () =>
 const timeoutMessage = () =>
   currentLang() === "en" ? "The operation took too long. Please try again." : "A operação demorou demais. Tente de novo.";
 
+// Conta com senha temporária: o servidor só responde depois da troca (migration 036).
+export const PASSWORD_CHANGE_EVENT = "edubot:password-change";
+
 function expireSession(): ApiError {
   clearSession();
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
@@ -150,7 +153,11 @@ export async function request<T>(
   );
 
   if (response.status === 401 && token && !isCredentialPath(path)) throw expireSession();
-  if (!response.ok) throw await errorFromResponse(response);
+  if (!response.ok) {
+    const err = await errorFromResponse(response);
+    if (err.status === 403 && err.message === "password_change_required") window.dispatchEvent(new Event(PASSWORD_CHANGE_EVENT));
+    throw err;
+  }
   return parseJsonBody<T>(response);
 }
 
@@ -611,6 +618,36 @@ export const getTurma = (scope?: TutorScope) =>
   request<{ total: number; alunos: TurmaStudent[] }>(withTutorScope("/tutor/turma", scope));
 export const getTutorAlerts = (scope?: TutorScope) =>
   request<{ alertas: TutorAlert[] }>(withLang(withTutorScope("/tutor/alerts", scope, false)));
+
+// Migration 036 — cadastro pela coordenação.
+export const changePassword = (current: string, nova: string) =>
+  request<{ ok: boolean }>("/login/change-password", { method: "POST", body: { current, new: nova } });
+export interface RosterInfo {
+  pode_gerir: boolean;
+  materias: { subject_id: number; nome: string }[];
+  desativados: { student_id: number; nome: string; ra: string }[];
+}
+export interface LinhaDaPlanilha {
+  linha: number;
+  nome: string;
+  ra: string;
+  situacao: "novo" | "ja_na_turma" | "muda_de_turma" | "reativa" | "erro";
+  /** Turma de origem, ou o código do erro. */
+  detalhe: string | null;
+  /** Só na resposta que gravou, e só das contas novas. */
+  senha?: string;
+}
+export const getRoster = (classId?: number) =>
+  request<RosterInfo>(withLang(classId != null ? `/roster?class_id=${classId}` : "/roster"));
+export const importaAlunos = (classId: number, csv: string, conferir: boolean) =>
+  request<{ linhas: LinhaDaPlanilha[]; gravado: boolean }>("/roster/import", {
+    method: "POST",
+    body: { class_id: classId, csv, dry_run: conferir }
+  });
+export const createTurma = (nome: string, periodo: string, materias: number[]) =>
+  request<{ ok: boolean; class_id: number }>("/roster/classes", { method: "POST", body: { nome, periodo, materias } });
+export const setAlunoAtivo = (alunoId: number, ativo: boolean) =>
+  request<{ ok: boolean }>(`/roster/students/${alunoId}`, { method: "PUT", body: { ativo } });
 
 // Migration 035 — o que a equipe fez com o aluno.
 export interface AcaoComAluno {

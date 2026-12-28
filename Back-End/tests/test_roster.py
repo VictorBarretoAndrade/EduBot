@@ -154,3 +154,11 @@ def test_planilha_ruim(client, auth):
     for texto in ("", "nome;matricula\n", "nome;telefone\nAna;1", "\n".join(f"A{i};{i + 1000}" for i in range(201))):
         assert _importa(client, auth, texto).status_code == 400
     assert _importa(client, auth, None).status_code == 400
+
+
+def test_na_demonstracao_a_matricula_ganha_prefixo(client, auth):
+    """Um visitante da demo não pode ocupar a matrícula de um aluno de verdade."""
+    Courses.update(is_demo=True).where(Courses.course_id == 1).execute()
+    assert _sit(_importa(client, auth, "Ana;20261234", dry_run=False)) == [("d1-20261234", "novo")]
+    assert _sit(_importa(client, auth, "Ana;20261234\nBeto;d1-9")) == [("d1-20261234", "ja_na_turma"), ("d1-9", "novo")]
+    assert not Students.select().where(Students.ra == "20261234").exists()

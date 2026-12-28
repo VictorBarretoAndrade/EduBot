@@ -18,6 +18,7 @@ import { OndeOTempoFoi } from "./OndeOTempoFoi";
 import { classLabel } from "./SubjectBlock";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { ErroDeCarga, Numeros } from "./professor/comum";
+import { ContaDoAluno } from "./professor/ContaDoAluno";
 import { Contato } from "./professor/Contato";
 import { maiuscula, motivoDe, partesDoRisco, proximoPassoDe, situacaoDe, ultimoAcesso } from "./professor/situacao";
 import { IconeEstado, kindOf } from "./ui/Dominio";
@@ -181,6 +182,8 @@ export const TutorStudentDetail = ({ studentId, onBack }: TutorStudentDetailProp
         <h2 id="tempo" className="h-sec mb-4 text-ink">{t("Onde o tempo foi", "Where the time went")}</h2>
         <OndeOTempoFoi key={studentId} carrega={() => getAtividadeDoAluno(studentId)} ovas={profile.ovas} />
       </section>
+
+      <ContaDoAluno alunoId={studentId} nome={est.nome} desativado={onBack} />
     </div>
   );
 };

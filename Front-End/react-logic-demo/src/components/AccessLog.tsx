@@ -7,14 +7,9 @@ import { useEffect, useState } from "react";
 import { AccessPerson, getAccesses } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { plural } from "../services/format";
+import { baixaPlanilha } from "../services/planilha";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { ErroDeCarga } from "./professor/comum";
-
-// Planilha: aspas dobradas e apóstrofo no que começaria uma fórmula (o nome vem de fora).
-const csvCell = (value: string | number): string => {
-  const text = String(value);
-  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
-};
 
 export const AccessLog = () => {
   const t = useT();
@@ -47,14 +42,7 @@ export const AccessLog = () => {
 
   const download = () => {
     if (!people) return;
-    const csv = [headers, ...people.map(cells)].map((row) => row.map(csvCell).join(";")).join("\r\n");
-    // BOM: o Excel abre o UTF-8 com os acentos certos.
-    const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "acessos-learnia.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    baixaPlanilha("acessos-learnia.csv", [headers, ...people.map(cells)]);
   };
 
   return (

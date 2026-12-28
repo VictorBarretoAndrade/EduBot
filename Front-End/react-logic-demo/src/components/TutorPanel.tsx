@@ -34,6 +34,7 @@ import { ErroDeCarga, Numeros } from "./professor/comum";
 import { usePendencias } from "./professor/pendencias";
 import { errouEmOutra } from "./professor/situacao";
 import { AtividadesDaTurma } from "./professor/Atividades";
+import { ListaDaTurma } from "./professor/ListaDaTurma";
 import { TrilhaTurma } from "./professor/TrilhaTurma";
 import { classLabel } from "./SubjectBlock";
 
@@ -69,6 +70,9 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
   const [materiaDoErro, setMateriaDoErro] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [mastery, setMastery] = useState<{ competencias: MasteryColumn[]; matriz: MasteryRow[] } | null>(null);
   const [titulo, setTitulo] = useState<{ materia?: string; turma?: string; modulos?: number }>({});
+  /** Decide só ao abrir: se a lista mudasse de lugar depois do cadastro, ela remontaria e as
+      senhas temporárias, que aparecem uma vez, sumiriam da tela. */
+  const [vaziaAoAbrir, setVaziaAoAbrir] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [falhou, setFalhou] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -95,6 +99,7 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
       .then(([turma, al, fila, mast, cls]) => {
         if (reqId !== reqIdRef.current) return;
         setAlunos(turma.alunos);
+        if (showSpinner) setVaziaAoAbrir(turma.alunos.length === 0);
         pend.carrega(al.alertas, fila.fila);
         setMastery(mast);
         if (cls) {
@@ -189,6 +194,16 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
   const valores = (mastery?.matriz ?? []).flatMap((r) => r.celulas.flatMap((c) => (c.p_mastery != null ? [c.p_mastery] : [])));
   const dominio = valores.length ? Math.round((100 * valores.reduce((s, v) => s + v, 0)) / valores.length) : null;
 
+  const lista = (
+    <ListaDaTurma
+      scope={scope}
+      alunos={alunos}
+      matriz={mastery?.matriz ?? []}
+      nome={[titulo.materia, titulo.turma].filter(Boolean).join(" ")}
+      mudou={() => void load(false)}
+    />
+  );
+
   return (
     <div className="space-y-10">
       <header className="space-y-6">
@@ -247,11 +262,14 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
         />
       </header>
 
+      {/* Turma vazia: cadastrar vem primeiro. */}
+      {vaziaAoAbrir && lista}
       <StudentsOverview alunos={alunos} matriz={mastery?.matriz ?? []} pend={pend} materiaDoErro={materiaDoErro} />
       <OutrosAvisos alunos={alunos} pend={pend} />
       <AtividadesDaTurma scope={scope} />
       {alunos.length > 0 && <TrilhaTurma alunos={alunos} subjectId={scope.subjectId} modulos={titulo.modulos} />}
       <MasteryHeatmap mastery={mastery} alunos={alunos} />
+      {!vaziaAoAbrir && lista}
     </div>
   );
 };

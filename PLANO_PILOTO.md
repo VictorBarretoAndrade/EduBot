@@ -14,8 +14,8 @@ resultado numa planilha, sem ninguém mexer no banco.
 | 1 | Editar, retirar do ar e duplicar módulo publicado | Feito |
 | 2 | Atividade com prazo por turma | Feito |
 | 3 | Registrar a ação com o aluno | Feito |
-| 4 | Cadastro por planilha, turmas e desativação | A fazer |
-| 5 | Relatório em planilha | A fazer |
+| 4 | Cadastro por planilha, turmas e desativação | Feito |
+| 5 | Relatório em planilha | Feito |
 
 Primeiro o que protege o conteúdo (1), depois o que cria a rotina do professor (2 e 3), depois a porta de entrada (4), que é a
 maior e depende de decisões do Victor.

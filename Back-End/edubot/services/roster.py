@@ -75,6 +75,11 @@ def parse(text):
 def plan(course_id, class_id, text):
     """O que vai acontecer com cada linha: novo, ja_na_turma, muda_de_turma, reativa ou erro."""
     rows = parse(text)
+    if demo.is_demo_course(course_id):
+        # A matrícula vale para a plataforma inteira: sem o prefixo, um visitante da
+        # demonstração ocuparia a de um aluno de verdade.
+        prefix = f"d{course_id}-"
+        rows = [(n, name, ra if not ra or ra.lower().startswith(prefix) else prefix + ra) for n, name, ra in rows]
     wanted = {ra.lower() for _, _, ra in rows if ra}
     known = {s.ra.lower(): s for s in Students.select().where(fn.LOWER(Students.ra).in_(wanted))} if wanted else {}
     classes = dict(Classes.select(Classes.class_id, Classes.class_name)
