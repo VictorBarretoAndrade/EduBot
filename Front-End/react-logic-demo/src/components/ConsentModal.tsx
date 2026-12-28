@@ -101,8 +101,8 @@ export const ConsentModal = ({ equipe = false, onDone }: ConsentModalProps) => {
                     "We record your sign-ins and what you decide on alerts, messages, and modules, so every action has an owner."
                   )
                 : t(
-                    "Registramos os recursos que você usa e o seu desempenho para orientar seus estudos. É a base do serviço educacional.",
-                    "We track the resources you use and your performance to guide your studies. This is essential for the educational service."
+                    "Registramos o que você lê, assiste e responde, e por quanto tempo, para orientar seus estudos. Seu professor vê esses dados. É a base do serviço educacional.",
+                    "We record what you read, watch, and answer, and for how long, to guide your studies. Your teacher can see this data. It is essential for the educational service."
                   )}
             </p>
           </div>

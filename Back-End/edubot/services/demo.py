@@ -16,6 +16,7 @@
 # só enxerga o próprio curso-sandbox. Nada aqui chama LLM (consentimento de IA só
 # é concedido depois da avaliação inicial) — o login fica rápido e sem custo.
 import datetime
+import json
 import hashlib
 import os
 import random
@@ -376,9 +377,16 @@ def _seed_activity(student, course_id, prof, now):
         if res.ova_id_id not in touched_ids or rng.random() > prof["conclusao"] + 0.1:
             continue
         perc = 100 if rng.random() < prof["acerto"] + 0.1 else rng.randint(20, 80)
+        midia = {}
+        if res.resource_type in ("video", "podcast") and res.duration_seconds:
+            # Assistiu do começo até `perc`%, que é o que o player gravaria.
+            fim = round(res.duration_seconds * perc / 100)
+            midia = {"watched_seconds": fim, "segments": json.dumps([[0, fim]]),
+                     "coverage_bitmap": "1" * perc + "0" * (100 - perc), "coverage_perc": perc,
+                     "last_position_seconds": fim, "duration_seconds": res.duration_seconds}
         ResourceProgress.create(
             student_id=student, resource_id=res, perc_consumed=perc,
-            seconds_consumed=rng.randint(60, 420), completed=perc == 100,
+            seconds_consumed=rng.randint(60, 420), completed=perc == 100, **midia,
             last_access=last_seen - datetime.timedelta(days=rng.randint(0, 3)))
 
     # Quiz: as tentativas passam pelo BKT real, em ordem cronológica.

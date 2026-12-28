@@ -36,6 +36,8 @@ from edubot.data.models.courses import Courses
 from edubot.data.models.learning_events import LearningEvents
 from edubot.data.models.ova_progress import OVAProgress
 from edubot.data.models.ova_section_progress import OVASectionProgress
+from edubot.data.models.resource_progress import ResourceProgress
+from edubot.data.models.resources import Resources
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.questions import Questions
 from edubot.data.models.student_mastery import StudentMastery
@@ -350,6 +352,7 @@ def tracking_progress():
                 "ova_id": oid,
                 "read_time_seconds": p.read_time,
                 "perc_scrolled": p.perc_scrolled,
+                "words": p.words,
                 "completed": bool(p.completed),
                 "last_access": p.last_access,
             })
@@ -387,11 +390,49 @@ def tracking_sections():
                 "section_id": s.section_id,
                 "section_index": s.section_index,
                 "active_seconds": s.active_seconds,
+                "words": s.words,
                 "max_scroll_perc": s.max_scroll_perc,
                 "visits": s.visits,
                 "last_access": s.last_access,
             })
         return _ok(_paged(rows, "section_progress_id", limit))
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"error": "Erro interno", "status": 500}), 500
+
+
+@app_public_api.route("/tracking/media", methods=["GET"])
+@require_api_key("tracking:read")
+def tracking_media():
+    """Consumo de vídeo e áudio por aluno: tempo tocando na frente dele, cobertura e trechos."""
+    try:
+        limit = _limit()
+        P = ResourceProgress
+        query = (P.select(P, Resources.resource_type, Resources.ova_id)
+                 .join(Resources, on=(P.resource_id == Resources.resource_id))
+                 .where(P.student_id.in_(_real_students()) & Resources.resource_type.in_(("video", "podcast"))))
+        after_id = _int_arg("after_id")
+        if after_id is not None:
+            query = query.where(P.resource_progress_id > after_id)
+        ova_id = _int_arg("ova_id")
+        if ova_id is not None:
+            query = query.where(Resources.ova_id == ova_id)
+        rows = [{
+            "resource_progress_id": r["resource_progress_id"],
+            **_subject(r["student_id"]),
+            "ova_id": r["ova_id"],
+            "resource_id": r["resource_id"],
+            "resource_type": r["resource_type"],
+            "watched_seconds": r["watched_seconds"],
+            "background_seconds": r["background_seconds"],
+            "coverage_perc": r["coverage_perc"],
+            "duration_seconds": r["duration_seconds"],
+            "segments": json.loads(r["segments"]) if r["segments"] else [],
+            "last_position_seconds": r["last_position_seconds"],
+            "completed": bool(r["completed"]),
+            "last_access": r["last_access"],
+        } for r in query.order_by(P.resource_progress_id.asc()).limit(limit).dicts()]
+        return _ok(_paged(rows, "resource_progress_id", limit))
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"error": "Erro interno", "status": 500}), 500

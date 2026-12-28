@@ -5,11 +5,12 @@ Cada informação mora em um lugar só: revisão vencida aparece como camada for
 com o botão "Revisar" na própria linha.
 */
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
-import { MasteryTrendItem, StudentProfile, getMasteryTrend } from "../services/api";
+import { MasteryTrendItem, StudentProfile, getMasteryTrend, getMinhaAtividade } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { PerformanceCoach } from "./PerformanceCoach";
 import { GamificationSection } from "./Gamification";
 import { AtividadePorModulo } from "./DominioPorMateria";
+import { OndeOTempoFoi } from "./OndeOTempoFoi";
 import { noticeTypeLabel } from "../services/labels";
 import { formatDate, plural } from "../services/format";
 import { Maquete } from "./trilha/Maquete";
@@ -95,6 +96,11 @@ export const Evolution = ({ profile }: { profile: StudentProfile }) => {
             <section aria-labelledby="por-modulo">
               <h2 id="por-modulo" className="h-sec mb-3 text-ink">{t("Por módulo", "By module")}</h2>
               <AtividadePorModulo ovas={profile.ovas} />
+            </section>
+
+            <section aria-labelledby="tempo">
+              <h2 id="tempo" className="h-sec mb-4 text-ink">{t("Onde meu tempo foi", "Where my time went")}</h2>
+              <OndeOTempoFoi carrega={getMinhaAtividade} ovas={profile.ovas} />
             </section>
 
             {profile.historico_intervencoes.length > 0 && (

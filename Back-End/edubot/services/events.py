@@ -41,6 +41,9 @@ VERBS = {
     # Leitura por seção do OVA (Fase 2) — a linha do tempo que mostra ONDE o
     # aluno travou. O volume por sessão é baixo (transições, não amostragem).
     "section_enter", "section_exit",
+    # A mídia não tocou (link quebrado, incorporação proibida, bloqueador): sem isto,
+    # vídeo quebrado e aluno que não quis assistir ficavam iguais para o professor.
+    "failed",
 }
 OBJECT_TYPES = {"ova", "ova_section", "resource", "question", "intervention", "session"}
 
@@ -87,7 +90,7 @@ def emit(student, verb, object_type, object_id=None, occurred_at=None, **context
     return _emit_ctx(student, verb, object_type, object_id, occurred_at, context)
 
 
-def _emit_ctx(student, verb, object_type, object_id, occurred_at, context):
+def _emit_ctx(student, verb, object_type, object_id, occurred_at, context, client_id=None):
     """Núcleo do emit com `context` explícito (dict), sem desempacotar chaves
     externas em parâmetros nomeados (evita colisão com verb/student/etc.)."""
     try:
@@ -102,10 +105,17 @@ def _emit_ctx(student, verb, object_type, object_id, occurred_at, context):
             object_id=object_id,
             context=ctx,
             occurred_at=occurred_at or datetime.datetime.now(),
+            client_id=client_id,
         )
     except Exception:
         logger.exception("Falha ao gravar evento %s/%s", verb, object_type)
         return None
+
+
+def _ja_gravado(student, client_id):
+    return (LearningEvents.select()
+            .where((LearningEvents.student_id == _student_id(student)) & (LearningEvents.client_id == client_id))
+            .exists())
 
 
 def emit_batch(student, events):
@@ -142,9 +152,16 @@ def emit_batch(student, events):
         # Futuro além da tolerância (relógio errado/forjado): usa o agora.
         if occurred_at is not None and occurred_at > now + _MAX_FUTURE:
             occurred_at = None
+        # Lote reenviado (a resposta se perdeu): o que já está gravado conta como aceito.
+        client_id = ev.get("id")
+        client_id = client_id if isinstance(client_id, str) and 8 <= len(client_id) <= 40 else None
+        if client_id and _ja_gravado(student, client_id):
+            accepted += 1
+            continue
         row = _emit_ctx(student, verb, object_type, ev.get("object_id"),
-                        occurred_at, context)
-        if row is not None:
+                        occurred_at, context, client_id)
+        # Dois envios do mesmo lote ao mesmo tempo: quem perde a corrida acha o do outro.
+        if row is not None or (client_id and _ja_gravado(student, client_id)):
             accepted += 1
         else:
             errors += 1

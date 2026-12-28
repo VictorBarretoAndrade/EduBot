@@ -19,19 +19,20 @@ import {
   getExternalResources,
   getPersonalizedOVA,
   listPersonalizedOVAs,
+  saveResourceProgress,
   ExternalCourse,
   getExternalCourses,
 } from "../services/api";
 import { ExternalCourseCard } from "./ExternalCourseCard";
-import { saveMediaProgress } from "../services/mediaProgress";
 import { REFORCO_COMP_KEY } from "../services/reinforcementTarget";
 import { AudioPlayer } from "./players/AudioPlayer";
-import { MediaProgress, VideoPlayer } from "./players/VideoPlayer";
+import { VideoPlayer } from "./players/VideoPlayer";
 import { useToast } from "./ui/Toast";
 import { useLanguage, useT } from "../i18n";
 import { useSpeech } from "../hooks/useSpeech";
 import { CompanionAvatar } from "./brand/CompanionAvatar";
 import { RelevoLoader } from "./brand/RelevoLoader";
+import { abriuLeitura } from "../services/leituraExterna";
 import { safeGet, safeRemove } from "../services/storage";
 import { formatDate } from "../services/format";
 import { OvaQuiz } from "./ova/OvaQuiz";
@@ -161,14 +162,29 @@ export const Reforco = ({ profile, praticaId, onNavigate, onTracked }: ReforcoPr
     ? profile.competencias.find((c) => c.competency_id === active.competencia?.competency_id)
     : undefined;
 
-  const saveProgress = (resource: OvaResource, state: Partial<MediaProgress>): Promise<boolean> =>
-    saveMediaProgress(resource.resource_id, state).then(
-      () => true,
+  // Guarda o ponto novo na prática aberta: refazer a lista não pode devolver o player ao antigo.
+  const midiaSalva = (id: number) => (novo: Partial<OvaResource>, concluiu: boolean) => {
+    atualiza(id, novo);
+    if (concluiu) onTracked();
+  };
+
+  const atualiza = (id: number, novo: Partial<OvaResource>) =>
+    setActive((p) => p && { ...p, recursos: p.recursos.map((r) => (r.resource_id === id ? { ...r, ...novo } : r)) });
+
+  /** Conclusão dita pelo aluno (atividade feita, leitura de fora). */
+  const conclui = (resource: OvaResource): Promise<boolean> =>
+    saveResourceProgress({ resource_id: resource.resource_id, perc_consumed: 100, completed: true }).then(
+      () => {
+        atualiza(resource.resource_id, { completed: true });
+        return true;
+      },
       () => {
         toast.error(t("Não deu para salvar seu progresso. Verifique a conexão.", "Couldn't save your progress. Check your connection."));
         return false;
       }
     );
+  // Leituras abertas nesta visita: só então faz sentido perguntar se já leu.
+  const [abertas, setAbertas] = useState<ReadonlySet<number>>(new Set());
 
   // ----- Uma prática aberta --------------------------------------------------
   if (active) {
@@ -205,30 +221,12 @@ export const Reforco = ({ profile, praticaId, onNavigate, onTracked }: ReforcoPr
                 {active.recursos.map((resource) => {
                   if (resource.resource_type === "video") {
                     return (
-                      <VideoPlayer
-                        key={resource.resource_id}
-                        url={resource.resource_url}
-                        mediaType={resource.media_type}
-                        title={semPrefixo(resource.resource_title)}
-                        resourceId={resource.resource_id}
-                        initialCoverageBitmap={resource.coverage_bitmap}
-                        initialCoveragePerc={resource.coverage_perc}
-                        initialPositionSeconds={resource.last_position_seconds}
-                        onProgress={(state) => saveProgress(resource, state)}
-                      />
+                      <VideoPlayer key={resource.resource_id} recurso={resource} titulo={semPrefixo(resource.resource_title)} aoSalvar={midiaSalva(resource.resource_id)} />
                     );
                   }
                   if (resource.resource_type === "podcast") {
                     return (
-                      <AudioPlayer
-                        key={resource.resource_id}
-                        url={resource.resource_url}
-                        title={resource.resource_title}
-                        durationSeconds={resource.duration_seconds}
-                        initialSeconds={resource.seconds_consumed}
-                        resourceId={resource.resource_id}
-                        onProgress={(state) => saveProgress(resource, state)}
-                      />
+                      <AudioPlayer key={resource.resource_id} recurso={resource} titulo={semPrefixo(resource.resource_title)} aoSalvar={midiaSalva(resource.resource_id)} />
                     );
                   }
                   if (resource.resource_type === "texto") {
@@ -240,13 +238,21 @@ export const Reforco = ({ profile, praticaId, onNavigate, onTracked }: ReforcoPr
                           href={resource.resource_url ?? "#"}
                           target="_blank"
                           rel="noopener noreferrer"
-                          onClick={() => saveProgress(resource, { perc: 100, completed: true })}
+                          onClick={() => {
+                            setAbertas((a) => new Set(a).add(resource.resource_id));
+                            abriuLeitura(resource.resource_id, (lida) => lida && atualiza(resource.resource_id, { completed: true }));
+                          }}
                           className="btn btn-gh btn-sm"
                         >
                           {resource.completed ? t("Reler", "Read again") : t("Abrir a leitura", "Open the reading")}
                           <ExternalLink size={16} aria-hidden="true" />
                           <span className="sr-only">{t("(abre em outra aba)", "(opens in a new tab)")}</span>
                         </a>
+                        {!resource.completed && abertas.has(resource.resource_id) && (
+                          <button type="button" onClick={() => void conclui(resource)} className="btn btn-gh btn-sm">
+                            {t("Já li", "I've read it")}
+                          </button>
+                        )}
                       </div>
                     );
                   }
@@ -263,7 +269,7 @@ export const Reforco = ({ profile, praticaId, onNavigate, onTracked }: ReforcoPr
                       <ActivityCard
                         key={resource.resource_id}
                         resource={resource}
-                        onComplete={() => saveProgress(resource, { perc: 100, completed: true })}
+                        onComplete={() => conclui(resource)}
                       />
                     );
                   }

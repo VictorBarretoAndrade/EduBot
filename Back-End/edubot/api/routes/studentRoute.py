@@ -11,6 +11,7 @@ from edubot.data.models.students import Students
 from edubot.api.auth import require_auth, require_roles
 from edubot.api.http import get_lang, get_payload
 from edubot.services import access_log
+from edubot.services.atividade import atividade_do_aluno
 from edubot.services.student_context import build_student_profile
 from edubot.services.gamification import PERSONA_IDS
 
@@ -39,6 +40,17 @@ def student_me():
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500
+
+# Onde o tempo foi: leitura, vídeo, áudio, atividades e quiz, por módulo e por sessão.
+@app_student.route("/student/me/atividade", methods=["GET"])
+@require_auth
+def student_atividade():
+    try:
+        return json.dumps(atividade_do_aluno(g.student, get_lang()), default=str), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
+
 
 # AV.2 (Plano 3): grava a persona do companheiro de estudo do aluno logado. A
 # escolha antes vivia só no localStorage; agora é atributo do aluno (segue entre

@@ -11,6 +11,7 @@ app.run do Flask carregaria o .env se o python-dotenv estivesse instalado).
 import argparse
 import datetime
 import importlib
+import json
 import os
 import pkgutil
 import random
@@ -135,6 +136,28 @@ COMPETENCIAS = [  # (id, matéria, PT, EN)
     (10, 3, "Regiões e zonas", "Regions and zones"),
     (11, 3, "Elasticidade", "Elasticity"),
     (12, 3, "Contêineres e custo", "Containers and cost"),
+]
+
+# Vídeos e podcasts reais, os mesmos da migration 032.
+# (id, módulo, competência, tipo, título, título em inglês, URL, URL em inglês, duração em s)
+_YT = "https://www.youtube.com/watch?v="
+_RSS = "https://anchor.fm/s/{}/podcast/play/{}/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F{}.mp3"
+MIDIAS = [
+    (101, 1, 1, "video", "Vídeo: O qubit, o bit quântico (IF-USP)", "Video: What is a qubit?",
+     _YT + "Nc-xoGjkqPw", _YT + "90za6mazNps", 305),
+    (102, 1, 1, "podcast", "Podcast: Computação quântica, desafios e aplicações (PodCIn/UFPE)",
+     "Podcast: Quantum computing, challenges and applications (PodCIn/UFPE, in Portuguese)",
+     _RSS.format("65c4e568", "68283462", "2023-3-9%2F7a041434-a0f9-3300-8a55-0f54572ba5cf"), None, 2705),
+    (103, 2, 3, "video", "Vídeo: Introdução à Computação Quântica", "Video: Introduction to Quantum Computing",
+     _YT + "SUTKLyJ-5bo", _YT + "QuR969uMICM", 827),
+    (104, 3, 5, "video", "Vídeo: Entendendo limites de forma intuitiva", "Video: Understanding limits intuitively",
+     _YT + "8jaLYCGG7io", _YT + "riXcZT2ICjA", 763),
+    (105, 4, 6, "video", "Vídeo: O que é uma derivada", "Video: Derivatives from scratch (3Blue1Brown)",
+     _YT + "BtsDNUzUUZU", _YT + "9vKqVkMQHKk", 912),
+    (106, 5, 8, "video", "Vídeo: Integração e o teorema fundamental do Cálculo", "Video: Integration, the core idea",
+     _YT + "FUDzXCvh2Ec", _YT + "rfG8ce4nNh0", 594),
+    (107, 6, 9, "video", "Vídeo: Computação em nuvem explicada", "Video: Cloud computing explained",
+     _YT + "97l0Ahu2efE", _YT + "_a6us8kaq0g", 667),
 ]
 
 MODULOS = [
@@ -471,6 +494,12 @@ def semear():
             atividades.setdefault(ova, []).append(proximo_recurso)
             proximo_recurso += 1
 
+    for rid, ova, comp, tipo, pt, en, url, url_en, duracao in MIDIAS:
+        Resources.create(resource_id=rid, ova_id=ova, resource_type=tipo, resource_title=pt,
+                         resource_title_en=en, resource_url=url, resource_url_en=url_en,
+                         media_type="youtube" if tipo == "video" else "upload",
+                         duration_seconds=duracao, competency_id=comp)
+
     # Leitura: (módulo, % lido, concluído, dias atrás, segundos). O módulo 2 de
     # Quântica é o acesso mais recente; os módulos 4 e 5 ficam intocados.
     for ova, perc, feito, dias, segundos in (
@@ -578,8 +607,10 @@ def semear_turma():
     from edubot.services.consents import set_consent
     from edubot.services.gamification import award, check_achievements, update_streak
     from edubot.services.mastery import update_on_attempt
+    from edubot.services.media import bitmap_dos_trechos
 
     rng = random.Random(2026)
+    sorte = random.Random(32)  # à parte: o vídeo não muda o resto da turma
     agora = datetime.datetime.now()
     hoje = agora.date()
     utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
@@ -609,7 +640,8 @@ def semear_turma():
     questoes, atividades = {}, {}
     for item in Questions.select().order_by(Questions.question_id):
         questoes.setdefault(item.__data__["ova_id"], []).append(item)
-    for item in Resources.select().order_by(Resources.resource_id):
+    for item in (Resources.select().where(Resources.resource_type == "atividade")
+                 .order_by(Resources.resource_id)):
         atividades.setdefault(item.__data__["ova_id"], []).append(item.resource_id)
 
     erros_na_dificil = 0
@@ -637,12 +669,25 @@ def semear_turma():
                     student_id=ra, ova_id=ova, section_id=secao["id"], section_index=indice,
                     active_seconds=int(rng.uniform(50, 110) * (2.6 if dificil else 1)),
                     max_scroll_perc=100, visits=rng.randint(2, 3) if dificil else 1,
+                    words=len(str(secao["blocks"]).split()),
                     last_access=momento(dias, 18, 10))
             if perc == 100 and perfil != "risco":
                 for recurso in atividades.get(ova, []):
                     ResourceProgress.create(student_id=ra, resource_id=recurso, perc_consumed=100,
                                             seconds_consumed=rng.randint(180, 420), completed=True,
                                             last_access=momento(dias, 18, 40))
+            for rid, do_ova, _, tipo, _, _, url, _, duracao in MIDIAS:
+                if do_ova != ova or tipo != "video" or sorte.random() < 0.2:
+                    continue
+                # Uns veem tudo, outros largam no meio; alguns pulam um pedaço.
+                fim = duracao if perfil in ("topo", "bom") else int(duracao * sorte.uniform(0.15, 0.7))
+                trechos = [[0, fim]] if sorte.random() < 0.6 else [[0, fim * 0.5], [fim * 0.6, fim]]
+                bitmap = bitmap_dos_trechos(trechos, duracao)
+                ResourceProgress.create(
+                    student_id=ra, resource_id=rid, watched_seconds=int(sum(b - a for a, b in trechos)),
+                    segments=json.dumps(trechos), coverage_bitmap=bitmap, coverage_perc=bitmap.count("1"),
+                    completed=bitmap.count("1") >= 90, last_position_seconds=fim, duration_seconds=duracao,
+                    media_ref="yt:" + url[-11:], last_access=momento(dias, 18, 50))
             if perc < 60:  # quiz travado, como no app
                 continue
             for indice, item in enumerate(questoes[ova]):

@@ -117,7 +117,9 @@ def quiz_unlocked(student, ova):
     progress = OVAProgress.get_or_none(
         (OVAProgress.student_id == student) & (OVAProgress.ova_id == ova))
     perc = (progress.perc_scrolled or 0) if progress else 0
-    return perc >= gate, {"gate": gate, "perc": perc}
+    # Leitura já dada como concluída (ex.: material externo) não volta a trancar o quiz.
+    concluida = bool(progress and progress.completed)
+    return concluida or perc >= gate, {"gate": gate, "perc": perc}
 
 
 def in_practice_path(student, question_id):

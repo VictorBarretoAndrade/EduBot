@@ -391,7 +391,8 @@ a:focus-visible,
 
 /* A leitura: uma folha só, com as seções separadas por espaço. */
 .folha { position: relative; display: grid; gap: 44px; padding: 32px 36px 36px; border: 1px solid rgb(var(--line)); border-radius: var(--radius); background: rgb(var(--surface)); }
-.folha > section { min-width: 0; }
+.folha-texto { display: grid; gap: inherit; min-width: 0; }
+.folha > section, .folha-texto > section { min-width: 0; }
 .folha-lido { position: absolute; left: -1px; top: -1px; width: 4px; border-radius: var(--radius) 0 2px 0; background: rgb(var(--trail)); pointer-events: none; }
 .leitura { max-width: 68ch; font-size: 18px; line-height: 30px; color: rgb(var(--ink)); overflow-wrap: break-word; }
 @media (max-width: 639px) { .folha { gap: 36px; padding: 22px 18px 26px; } }

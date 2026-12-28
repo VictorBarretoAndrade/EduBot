@@ -40,8 +40,8 @@ Uma frase por peça:
   mouse mexeu, se o vídeo está tocando, se a seção está na tela.
 - **O servidor decide se acredita.** Ele confere quem está falando e recusa
   qualquer dado que não venha com identidade válida.
-- **O banco acumula.** Ele é a única fonte de verdade — nada de rastreamento fica
-  guardado no navegador.
+- **O banco acumula.** Ele é a única fonte de verdade. O navegador só guarda, por até
+  7 dias, o que ainda não conseguiu entregar.
 
 ---
 
@@ -144,51 +144,28 @@ tempo ficou ausente.
 > `{ passive: true }` avisa ao navegador que a função não vai bloquear a rolagem.
 > Sem isso, escutar `scroll` deixa a página perceptivelmente travada.
 
-### Sensor 4 — A posição na página: `IntersectionObserver`
+### Sensor 4 — A posição na página: `getBoundingClientRect`
 
-Essa é a API que responde **"qual parte do texto está na tela agora?"**.
+Uma vez por segundo, junto com o cronômetro, o código pergunta ao navegador onde estão
+o texto e cada seção em relação à tela. Daí saem duas medidas:
 
-```js
-new IntersectionObserver(callback, { threshold: 0.5 });
-```
+- **Quanto do texto apareceu.** O texto (sem o cabeçalho e os vídeos) é dividido em 100
+  faixas; a faixa acende depois de alguns segundos na tela com o aluno ativo. O mínimo dá
+  uns 20 s por módulo: apertar End ou atravessar o texto rolando não conclui a leitura.
+- **De qual seção é o segundo.** Ele é repartido entre as seções visíveis, pela área que
+  cada uma ocupa. Voltar a uma seção depois de 5 segundos fora dela é uma nova visita.
 
-Em vez de o programa ficar perguntando "onde está a seção 3?" mil vezes por
-segundo — o que travaria a página —, ele **registra um aviso**: "me chame quando
-metade da seção 3 entrar ou sair da tela". O navegador faz esse cálculo por
-conta própria, de forma otimizada, e só chama o código quando a situação muda.
-
-O `threshold: 0.5` é o "metade". E há uma segunda regra, essa escrita no código do
-EduBot: a seção precisa ficar visível por **pelo menos 1 segundo** para contar
-como lida — rolagem rápida atravessando a tela não é leitura.
+> Até dezembro de 2026 isto usava `IntersectionObserver` com "metade da seção visível".
+> Seção mais alta que duas telas nunca chegava à metade, e no celular quase todas são.
 
 ### Sensor 5 — Os players de mídia
 
-Aqui são duas tecnologias diferentes, porque há dois tipos de vídeo:
+O `<video>` e o `<audio>` do HTML dizem onde estão (`currentTime`). O YouTube fica num
+iframe de outro domínio, que o navegador **proíbe** ler; a saída é a **YouTube IFrame
+Player API**, um canal oficial para perguntar a posição, a duração e a velocidade.
 
-**Vídeo próprio (HTML5)** — o elemento `<video>` do HTML já emite eventos
-prontos, e o código só precisa escutá-los:
-
-```js
-video.addEventListener("play",       onPlay);
-video.addEventListener("pause",      onPause);
-video.addEventListener("ended",      onEnded);
-video.addEventListener("ratechange", () => onRate(video.playbackRate));
-video.addEventListener("timeupdate", () => positionRef.current = video.currentTime);
-video.addEventListener("seeking",    () => seekFrom = positionRef.current);
-video.addEventListener("seeked",     () => /* compara origem e destino */);
-```
-
-**YouTube** — o player está dentro de um iframe do YouTube, e o navegador
-**proíbe** ler o conteúdo de um iframe de outro domínio. A solução é a
-**YouTube IFrame Player API**: o código carrega dinamicamente um script do
-YouTube (`https://www.youtube.com/iframe_api`) que cria um canal de comunicação
-oficial com aquele player. Como essa API não oferece um evento contínuo de
-posição, o EduBot **consulta a posição uma vez por segundo**.
-
-> Por que `seeking` **e** `seeked`: na maioria dos navegadores o `seeking` dispara
-> *antes* de a posição saltar. O código guarda a posição de origem no `seeking` e
-> só compara com o destino no `seeked` — é assim que se sabe *de onde para onde*
-> o aluno arrastou a barra.
+Nos três casos o código só faz duas perguntas, duas vezes por segundo: *em que ponto está*
+e *está tocando*. A regra do que conta mora num lugar só (`medidorMidia.ts`, seção 7).
 
 ---
 
@@ -229,118 +206,92 @@ plano no celular) e é o recomendado atualmente.
 
 ## 5. Um segundo de leitura, do olho ao disco
 
-Agora juntando tudo. O aluno está lendo um OVA há 3 minutos.
+Agora juntando tudo. O aluno está lendo um módulo há 3 minutos.
 
 **No navegador, a cada segundo:**
 
-1. O `setInterval` dispara.
-2. Pergunta ao **sensor 2**: a aba está visível? Se não → descarta o segundo, fim.
-3. Pergunta ao **sensor 3**: houve interação nos últimos 180 s? Se não → registra
-   `idle_start`, descarta o segundo, fim.
-4. Passou nos dois portões: soma `+1` em dois contadores na memória —
-   `unsyncedRef` (o que ainda não foi enviado) e `sessionSecondsRef` (o total da
-   sessão).
-5. Chama `creditSecond()`, que pergunta ao **sensor 4** quais seções estão na tela
-   e credita aquele mesmo segundo a elas. Se duas seções estiverem visíveis ao
-   mesmo tempo, o segundo é **dividido** entre as duas — senão a soma das partes
-   ficaria maior que o todo.
+1. O `setInterval` dispara e mede quanto tempo **de verdade** passou desde a volta anterior.
+2. A aba está visível? Se não → descarta, fim.
+3. Houve interação nos últimos 180 s? Se não → registra `idle_start`, descarta, fim.
+4. Há um vídeo tocando? Então o tempo é do vídeo, não da leitura.
+5. O tempo entra no total do passo em que o aluno está: **leitura**, **atividades** ou
+   **quiz**. Só o primeiro é leitura. Se um podcast toca enquanto ele lê, o tempo vale
+   para os dois, e o servidor sabe quanto foi junto para não somar em dobro.
+6. O sensor 4 reparte esse tempo entre as seções na tela.
 
-**No navegador, a cada 15 segundos** (ou quando a aba é escondida, ou no
-`pagehide`):
-
-6. O código pega o valor acumulado — digamos 15 — **zera o contador** e envia:
+**A cada 15 segundos** (ou quando a aba é escondida, no `pagehide` e ao trocar de passo):
 
 ```http
 POST /progress/ova
 Authorization: Bearer eyJzaWQiOiA0Mi...
-Content-Type: application/json
 
-{"ova_id": 3, "seconds_delta": 15, "perc_scrolled": 47, "completed": false}
+{"ova_id": 3, "session_id": "d9c359f7-…", "read_total": 195, "quiz_total": 0,
+ "scroll_bitmap": "1111110000…", "words": 620}
 ```
 
-Repare que ele manda **15**, e não "estou em 195 segundos no total". Isso se chama
-enviar o **delta** — a diferença desde o último envio.
+Repare que ele manda **195, o total da sessão**, e não "mais 15".
 
 **No servidor:**
 
 7. O `@require_auth` confere a assinatura do token e descobre que é o aluno 42.
-8. A rota valida os números e monta uma instrução SQL através do **Peewee**, que é
-   o ORM (a biblioteca que traduz objetos Python em SQL):
-
-```sql
-UPDATE ova_progress
-   SET read_time = COALESCE(read_time, 0) + 15,
-       perc_scrolled = 47,
-       last_access = NOW()
- WHERE student_id = 42 AND ova_id = 3;
-```
-
-**No banco:**
-
-9. O MySQL executa a soma. E aqui está a parte mais sutil do sistema inteiro: **a
-   soma acontece dentro do banco, não no Python.**
-
-**Se der erro de rede** no passo 6, o código devolve os 15 segundos ao contador e
-tenta de novo no ciclo seguinte. Só o envio final de saída abre mão disso — não
-existe "próximo ciclo" depois que a aba fecha.
+8. A tabela `tracking_sessions` diz que esta sessão já tinha 180. A diferença, 15, é o que
+   é novo; ela é somada em `ova_progress.read_time` na mesma transação.
+9. O total não pode passar do tempo de relógio desde o começo da sessão (com folga de 10
+   minutos). O que passar é aparado.
 
 ---
 
-## 6. Por que o banco soma, e não o Python
+## 6. Por que mandar o total, e não a diferença
 
-Essa decisão parece um detalhe técnico e é, na verdade, o que torna a métrica
-correta. Compare:
+Antes o navegador mandava "mais 15". Funciona até a rede falhar:
 
-**Jeito ingênuo** (ler, somar em Python, gravar):
+| O que acontece | Mandando a diferença | Mandando o total |
+|---|---|---|
+| A resposta se perde e ele reenvia | soma 15 de novo | o servidor vê que já tem 195 |
+| Um envio não chega | os 15 s somem | o próximo, 210, cobre os dois |
+| A aba morre sem rede | o tempo some | o total fica guardado e vai na próxima visita |
 
-```
-Aba A lê: read_time = 100        Aba B lê: read_time = 100
-Aba A calcula: 100 + 15 = 115    Aba B calcula: 100 + 12 = 112
-Aba A grava: 115                 Aba B grava: 112   ← apagou os 15 da aba A
-```
+O que ainda não foi confirmado fica na **caixa de saída** (`envios.ts`, no
+`localStorage`), separada por aluno. Ela é esvaziada ao abrir o app e quando a rede volta.
 
-**Jeito do EduBot** (mandar a instrução de somar para o banco):
-
-```
-Aba A manda: "some 15"           Aba B manda: "some 12"
-O MySQL serializa as duas operações → resultado final: 127. Nada se perde.
-```
-
-O mesmo raciocínio vale para o `watched_seconds` do vídeo e o `active_seconds` de
-cada seção. Já valores como `perc_scrolled` ou `coverage_perc` seguem outra
-regra — **marca d'água**: só sobem, nunca descem. Se duas abas competirem, o pior
-que acontece é a marca demorar um ciclo para subir, e o envio seguinte corrige.
+A soma continua acontecendo **dentro do banco** (`read_time = read_time + 15`), com a linha
+travada: duas abas do mesmo aluno são duas sessões, e as duas somam.
 
 ---
 
-## 7. O caso do vídeo: por que uma sequência de 100 zeros e uns
+## 7. O caso do vídeo: trechos, não cronômetro
 
-Medir vídeo é mais difícil que medir texto, porque o aluno pode **pular**. Se o
-sistema só guardasse "a maior posição alcançada", arrastar a barra até o fim
-marcaria 100% sem o aluno ver nada.
+Medir vídeo é mais difícil que medir texto, porque o aluno pode **pular**, acelerar,
+esperar carregar ou deixar tocando noutra aba.
 
-A solução é uma string de **100 caracteres**, um por 1% da duração do vídeo:
+A cada meio segundo o medidor compara **quanto a posição andou** com **quanto podia ter
+andado** no tempo real que passou, na velocidade escolhida:
 
-```
-1111111111111111111111111111111111111111111110000000000000001111111111111111110000000000000000000000
-└──── assistiu 0–45% ────────────────────────┘└─ pulou ────┘└── assistiu 60–78% ┘└── arrastou até o fim ┘
-```
+| Situação | O que se vê | O que conta |
+|---|---|---|
+| Tocando | andou o esperado | trecho e tempo |
+| A 2x | 10 min de vídeo em 5 min | trecho de 10 min, tempo de 5 min |
+| Pulou | andou demais, ou voltou | nada; vira evento `seeked` |
+| Carregando, anúncio | a posição não anda | nada |
+| Aba escondida | tocou sem o aluno ver | só "com a aba escondida", à parte |
 
-A regra que faz isso ser honesto é de uma linha só: **a função que acende um
-balde só é chamada de dentro do cronômetro de reprodução.** O evento de "pular"
-não acende balde nenhum. Como o cronômetro só roda quando o vídeo está tocando
-*e* a aba está visível, cada `1` significa literalmente "esse pedaço passou pela
-tela do aluno".
+O resultado são **trechos em segundos**, `[[0, 41.5], [90, 120]]`, o mesmo formato do
+perfil de vídeo do xAPI. Deles sai a sequência de **100 zeros e uns** usada nas telas: um
+pedaço de 1% acende com pelo menos metade dele assistida. O vídeo só é concluído com
+**90% de cobertura**; arrastar a barra até o fim não conclui.
 
-O navegador manda a sequência **inteira e acumulada** a cada 10 segundos
-assistidos, e o servidor combina com a que já estava salva usando um **OU lógico**
-(se qualquer um dos dois tem `1`, o resultado é `1`). Isso dá uma propriedade
-valiosa: se um envio se perder na rede, o próximo reenvia tudo e a cobertura se
-reconstrói sozinha.
+O servidor une os trechos novos com os guardados. Se o recurso tem um vídeo em português e
+outro em inglês, cada um guarda os seus (`media_ref`).
 
-> **Exceção deliberada**: o **podcast** não tem o portão de visibilidade. Ouvir em
-> segundo plano é escuta legítima — quem escuta podcast não fica olhando para a
-> tela. Ele mede tempo real de escuta, 1 segundo por segundo tocando.
+> **Exceção deliberada**: o **podcast** conta com a aba escondida. Quem escuta podcast não
+> fica olhando para a tela.
+
+### Folheou ou leu?
+
+O tempo de leitura é comparado com o de uma leitura corrida do mesmo texto, a 238 palavras
+por minuto (média de adultos em leitura silenciosa, Brysbaert, 2019). Abaixo de 30% a tela
+diz "passou rápido pelo texto"; acima de 70%, "leu o texto". É um sinal para conversar com
+o aluno, não uma nota, e não bloqueia nada.
 
 ---
 
@@ -362,14 +313,15 @@ Além dos números que se acumulam (segundos, porcentagens), o sistema registra
 
 Quatro decisões de projeto explicam esse formato:
 
-**O vocabulário é fechado.** Existem exatamente 20 verbos e 6 tipos de objeto
-aceitos, definidos numa lista única no servidor. Um verbo fora da lista é
+**O vocabulário é fechado.** Existe uma lista única de verbos e 6 tipos de objeto
+aceitos, definidos no servidor. Um verbo fora da lista é
 recusado. Parece burocracia, mas é o que permite perguntar "quantas vezes a turma
 pausou vídeos esta semana" — com texto livre em português, como era antes, essa
 pergunta não tem resposta.
 
-**Os eventos viajam em lote.** Eles se acumulam na memória e partem juntos a cada
-15 segundos, no máximo 50 por vez. Sem isso, um aluno mexendo na barra do vídeo
+**Os eventos viajam em lote.** Eles se acumulam no navegador e partem juntos a cada
+15 segundos, no máximo 50 por vez. Cada um leva um `id`: se o lote for reenviado, o
+servidor reconhece os repetidos. Sem isso, um aluno mexendo na barra do vídeo
 geraria dezenas de requisições por minuto.
 
 **Cada aba tem uma identidade própria.** Um identificador aleatório (UUID v4) é
@@ -406,16 +358,25 @@ acertada antes e, em caso positivo, não gera nova tentativa nem novo evento.
 
 | Quero entender… | Arquivo |
 |---|---|
-| O cronômetro, os portões, o envio por delta | [OvaReader.tsx:224–344](Front-End/react-logic-demo/src/components/ova/OvaReader.tsx#L224-L344) |
-| O `IntersectionObserver` das seções | [useSectionTracking.ts](Front-End/react-logic-demo/src/hooks/useSectionTracking.ts) |
-| Os 100 baldes do vídeo, YouTube e HTML5 | [VideoPlayer.tsx](Front-End/react-logic-demo/src/components/players/VideoPlayer.tsx) |
-| A fila de eventos e o `session_id` | [events.ts](Front-End/react-logic-demo/src/services/events.ts) |
-| O `fetch` com token e `keepalive` | [api.ts:50–80](Front-End/react-logic-demo/src/services/api.ts#L50-L80) |
-| O token HMAC e o `@require_auth` | [auth.py:70–120](Back-End/edubot/api/auth.py#L70-L120) |
+| O cronômetro da leitura, os portões e as seções | [useLeitura.ts](Front-End/react-logic-demo/src/hooks/useLeitura.ts) |
+| O que conta como vídeo assistido | [medidorMidia.ts](Front-End/react-logic-demo/src/services/medidorMidia.ts) |
+| O envio do progresso de mídia | [acompanhaMidia.ts](Front-End/react-logic-demo/src/services/acompanhaMidia.ts) |
+| A sessão e os totais | [sessaoRastreio.ts](Front-End/react-logic-demo/src/services/sessaoRastreio.ts) |
+| A caixa de saída | [envios.ts](Front-End/react-logic-demo/src/services/envios.ts) |
+| A fila de eventos | [events.ts](Front-End/react-logic-demo/src/services/events.ts) |
+| O token HMAC e o `@require_auth` | [auth.py](Back-End/edubot/api/auth.py) |
 | As rotas que gravam progresso | [progressRoute.py](Back-End/edubot/api/routes/progressRoute.py) |
-| O vocabulário de 20 verbos | [events.py:33–46](Back-End/edubot/services/events.py#L33-L46) |
-| O OU lógico do bitmap | [media.py](Back-End/edubot/services/media.py) |
-| A correção do quiz no servidor | [questionRoute.py:194–273](Back-End/edubot/api/routes/questionRoute.py#L194-L273) |
+| Total por sessão e ritmo de leitura | [rastreio.py](Back-End/edubot/services/rastreio.py) |
+| Trechos, cobertura e versões do vídeo | [media.py](Back-End/edubot/services/media.py) |
+| "Onde o tempo foi", para o aluno e o professor | [atividade.py](Back-End/edubot/services/atividade.py) |
+| O vocabulário de verbos | [events.py](Back-End/edubot/services/events.py) |
+| A correção do quiz no servidor | [questionRoute.py](Back-End/edubot/api/routes/questionRoute.py) |
+
+### O que não dá para medir
+
+- Se o aluno **prestou atenção**: só que a página estava à vista e em uso.
+- O que acontece **num site de fora**. Sabe-se por quanto tempo ele ficou longe daqui.
+- O vídeo do YouTube em **janela flutuante**: com a aba escondida, conta como escondido.
 
 ---
 
@@ -430,8 +391,8 @@ tratado como o dono dele. Vai num cabeçalho HTTP a cada requisição.
 **Cabeçalho HTTP** — informação que acompanha a requisição sem fazer parte do
 conteúdo, como o remetente num envelope.
 
-**Delta** — a diferença desde a última vez, em vez do valor total. "Mais 15
-segundos", não "195 segundos ao todo".
+**Delta** — a diferença desde a última vez, em vez do valor total. O navegador manda o
+total; quem calcula o delta é o servidor.
 
 **Decorador (`@require_auth`)** — em Python, uma função que embrulha outra e roda
 antes dela. Aqui, o porteiro que confere o crachá antes de a rota executar.
@@ -458,6 +419,5 @@ repetir por acaso.
 
 ---
 
-*Documento gerado em 18/09/2026 a partir de leitura direta do código de captura.
-Todos os nomes de função, constantes e cabeçalhos citados existem nos arquivos
-listados na seção 10.*
+*Gerado em 18/09/2026 e refeito em 28/12/2026 (migration 032), a partir de leitura direta do
+código de captura.*

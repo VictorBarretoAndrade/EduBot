@@ -22,6 +22,7 @@ from edubot.data.models.attempts import Attempts
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.interventions import Interventions
 from edubot.data.models.ova_progress import OVAProgress
+from edubot.data.models.resource_progress import ResourceProgress
 from edubot.data.models.students import Students
 from edubot.services.student_context import build_student_profile
 from edubot.services.decisions import record_decision, budget_exceeded
@@ -224,7 +225,7 @@ def trigger_evaluation(student, lang="pt", trigger_type="event"):
 
 
 def active_student_ids():
-    """IDs de alunos com ALGUMA atividade (interação, leitura ou tentativa).
+    """IDs de alunos com ALGUMA atividade (interação, leitura, mídia ou tentativa).
     Fonte única usada pela varredura agendada e pelo painel do tutor — evita
     varrer os 500 alunos do seed e mantém a lógica em um só lugar (A15)."""
     ids = set()
@@ -232,6 +233,8 @@ def active_student_ids():
         Interactions.select(Interactions.student_id).distinct().tuples(),
         OVAProgress.select(OVAProgress.student_id).distinct().tuples(),
         Attempts.select(Attempts.student_id).distinct().tuples(),
+        # Quem só assistiu ou ouviu também estudou, e não aparecia na turma do professor.
+        ResourceProgress.select(ResourceProgress.student_id).distinct().tuples(),
     ):
         for row in query:
             if row[0] is not None:

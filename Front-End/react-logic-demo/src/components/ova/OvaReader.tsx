@@ -27,14 +27,12 @@ import {
   getExternalCourses,
   getOVAResources,
   registerInteraction,
-  saveOVAProgress,
   saveResourceProgress
 } from "../../services/api";
 import { OvaContent, OvaSection, loadOvaContent, ovaContextText } from "../../services/ovaContent";
 import { track } from "../../services/events";
-import { saveMediaProgress } from "../../services/mediaProgress";
 import { AudioPlayer } from "../players/AudioPlayer";
-import { MediaProgress, VideoPlayer } from "../players/VideoPlayer";
+import { VideoPlayer } from "../players/VideoPlayer";
 import { useToast } from "../ui/Toast";
 import { useLanguage, useT } from "../../i18n";
 import { useSpeech } from "../../hooks/useSpeech";
@@ -42,7 +40,7 @@ import { useCompanionScript } from "../../hooks/useCompanionScript";
 import { useTutorChat } from "../../hooks/useTutorChat";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useMedia } from "../../hooks/useMedia";
-import { useSectionTracking } from "../../hooks/useSectionTracking";
+import { useLeitura } from "../../hooks/useLeitura";
 import { OvaBlockView } from "./OvaBlocks";
 import { OvaQuiz } from "./OvaQuiz";
 import { TutorChat } from "./TutorChat";
@@ -57,15 +55,6 @@ import { nomeDaEtapa, situacaoDaEtapa } from "../trilha/textos";
 import { Voltar } from "../ui/Voltar";
 
 const COMPLETED_PERC = 90;
-const SYNC_INTERVAL_MS = 15000;
-// Página que cabe na viewport (não rola) conta como lida após um tempo mínimo
-// de permanência (A6) — sem isso, um OVA curto nunca completava (scroll ficava 0).
-const SHORT_PAGE_MIN_SECONDS = 20;
-// A.5: tempo de leitura HONESTO. O ticker antes somava 1s/segundo enquanto o
-// componente estivesse montado — aba em segundo plano ou aluno ausente contavam
-// como leitura (a métrica central superavaliava). Agora um segundo só conta se a
-// aba está visível E houve atividade (scroll/mouse/teclado) nos últimos N seg.
-const IDLE_LIMIT_SECONDS = 180;
 
 type ModuleStep = "conteudo" | "atividades" | "quiz";
 
@@ -128,12 +117,6 @@ export const OvaReader = ({
   const activeStep: ModuleStep = isPreview ? "conteudo" : step;
   const trackedOvaId = isPreview ? 0 : ova.ova_id;
 
-  // O efeito de rastreio lê o passo por ref (não reinicia o cronômetro a cada troca).
-  const stepRef = useRef<ModuleStep>(activeStep);
-  stepRef.current = activeStep;
-  // Se o CONTEÚDO rola ou não — medido só no passo Conteúdo, para o painel curto
-  // do quiz não ser confundido com "página curta" (que completa por tempo).
-  const contentScrollableRef = useRef<boolean | null>(null);
   const [content, setContent] = useState<OvaContent | null>(() => preview ?? null);
   const [error, setError] = useState(false);
   const [tentativa, setTentativa] = useState(0);
@@ -149,13 +132,19 @@ export const OvaReader = ({
   // modal (foco preso + Esc). Em desktop é um painel lado a lado (sem trap).
   const isDesktop = useMedia("(min-width: 1280px)");
   const asideRef = useRef<HTMLElement>(null);
-  const [progress, setProgress] = useState(0);
-  // Elemento do artigo — o scroll de leitura é medido POR CONTEÚDO, não pela
-  // janela (A6), para não confundir altura de tela com consumo do texto.
-  const contentRef = useRef<HTMLDivElement>(null);
-  // Fase 2 — leitura por seção. O hook não tem cronômetro próprio: o ticker
-  // abaixo (que já filtra aba oculta/ociosidade) é quem credita os segundos.
-  const { observeSection, creditSecond, flushSections } = useSectionTracking(trackedOvaId);
+  // Só o texto: com o cabeçalho e os vídeos dentro, quem lia tudo sem descer até o último
+  // vídeo não chegava a 90%.
+  const textoRef = useRef<HTMLDivElement>(null);
+  // Tempo de leitura, % lido e tempo por seção: a regra toda está no hook.
+  const { perc: progress, concluida: terminouAgora, secaoRef, passoSalvo } = useLeitura({
+    ovaId: trackedOvaId,
+    ligado: !isPreview,
+    passo: activeStep,
+    conteudo: content,
+    inicial: ova.perc_scrolled ?? 0,
+    textoRef,
+    aoSalvar: onTracked
+  });
   const toast = useToast();
   const t = useT();
   const { lang } = useLanguage();
@@ -289,142 +278,8 @@ export const OvaReader = ({
     track("opened", "ova", ova.ova_id);
   }, [isPreview, ova.ova_id]);
 
-  // Rastreio de leitura (A1/A6/B3).
-  //   - Tempo por DELTA: acumula os segundos não sincronizados e os envia como
-  //     `seconds_delta`; o servidor SOMA (antes mandava o absoluto e o backend
-  //     fazia max(), então dias distintos não somavam).
-  //   - Scroll POR CONTEÚDO: mede o avanço dentro do artigo, não da janela.
-  //   - Página curta (não rola): completa por tempo mínimo de permanência.
-  //   - Flush final com keepalive no unload para não perder os últimos segundos.
-  useEffect(() => {
-    if (isPreview) return;
-    const unsyncedRef = { current: 0 };   // segundos ainda não enviados (delta)
-    const sessionSecondsRef = { current: 0 }; // segundos desta sessão (p/ página curta)
-    const maxScrollRef = { current: 0 };
-    // A.5: marca a última atividade do aluno (agora); o ticker só conta se a
-    // permanência foi recente e a aba está visível.
-    const lastActivityRef = { current: Date.now() };
-    // Fase 2 (§2.3): janelas de ociosidade viram eventos, para o professor
-    // distinguir "ficou 40 min na página" de "leu 40 min".
-    const idleRef = { current: false };
-    const markActivity = () => {
-      // Voltou a interagir depois de um período ocioso: fecha a janela de idle.
-      if (idleRef.current) {
-        idleRef.current = false;
-        track("idle_end", "session", null, {
-          ova_id: ova.ova_id,
-          idle_seconds: Math.round((Date.now() - lastActivityRef.current) / 1000)
-        });
-      }
-      lastActivityRef.current = Date.now();
-    };
-
-    const contentScrollable = () => {
-      const el = contentRef.current;
-      const h = el ? el.scrollHeight : document.documentElement.scrollHeight;
-      return h > window.innerHeight + 8;
-    };
-
-    const readingPerc = () => {
-      const el = contentRef.current;
-      if (!el) return 0;
-      const total = el.scrollHeight;
-      if (total <= 0) return 0;
-      const seen = window.scrollY + window.innerHeight - el.offsetTop;
-      return Math.max(0, Math.min(100, Math.round((seen / total) * 100)));
-    };
-
-    const bumpProgress = (perc: number) => {
-      if (perc > maxScrollRef.current) {
-        maxScrollRef.current = perc;
-        setProgress(perc);
-      }
-    };
-
-    const isCompleted = () =>
-      contentScrollableRef.current !== false
-        ? maxScrollRef.current >= COMPLETED_PERC
-        : sessionSecondsRef.current >= SHORT_PAGE_MIN_SECONDS;
-
-    const persist = (refreshProfile: boolean, keepalive = false) => {
-      // Fase 2: as seções viajam no MESMO momento de sync do OVA (mesma janela
-      // de 15 s / pagehide) — nenhum canal ou cadência nova.
-      flushSections(keepalive);
-      const delta = unsyncedRef.current;
-      unsyncedRef.current = 0;
-      saveOVAProgress(
-        {
-          ova_id: ova.ova_id,
-          seconds_delta: delta,
-          perc_scrolled: maxScrollRef.current,
-          completed: isCompleted()
-        },
-        { keepalive }
-      )
-        .then(() => refreshProfile && onTracked())
-        // Se falhar (e não for o flush final), devolve o delta para reenviar depois
-        .catch(() => {
-          if (!keepalive) unsyncedRef.current += delta;
-        });
-    };
-
-    const onScroll = () => {
-      markActivity();
-      // Plano 6: só o passo Conteúdo mede leitura.
-      if (stepRef.current !== "conteudo") return;
-      contentScrollableRef.current = contentScrollable();
-      if (contentScrollableRef.current) bumpProgress(readingPerc());
-    };
-
-    const ticker = window.setInterval(() => {
-      // A.5: só conta o segundo se a aba está visível E o aluno esteve ativo
-      // recentemente (não conta aba em background nem ausência prolongada).
-      const hiddenTab = document.visibilityState === "hidden";
-      const idle = (Date.now() - lastActivityRef.current) / 1000 > IDLE_LIMIT_SECONDS;
-      if (idle && !idleRef.current) {
-        idleRef.current = true;
-        track("idle_start", "session", null, { ova_id: ova.ova_id });
-      }
-      if (hiddenTab || idle) return;
-      sessionSecondsRef.current += 1;
-      unsyncedRef.current += 1;
-      // Fase 2: o MESMO segundo (já filtrado) é creditado à seção visível.
-      creditSecond();
-      // Em página curta o progresso é por tempo (não há scroll a medir)
-      if (stepRef.current === "conteudo" && !contentScrollable()) {
-        contentScrollableRef.current = false;
-        bumpProgress(Math.min(100, Math.round((sessionSecondsRef.current / SHORT_PAGE_MIN_SECONDS) * 100)));
-      }
-    }, 1000);
-    const syncer = window.setInterval(() => persist(false), SYNC_INTERVAL_MS);
-    const onPageHide = () => persist(false, true);
-    // A.5: ao voltar a ficar visível, considera atividade e faz flush; ao ocultar,
-    // sincroniza o que já foi lido (não perde delta ao trocar de aba).
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") markActivity();
-      else persist(false);
-    };
-    const activityEvents = ["mousemove", "keydown", "pointerdown"];
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("pagehide", onPageHide);
-    document.addEventListener("visibilitychange", onVisibility);
-    activityEvents.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
-    onScroll();
-
-    return () => {
-      window.clearInterval(ticker);
-      window.clearInterval(syncer);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("pagehide", onPageHide);
-      document.removeEventListener("visibilitychange", onVisibility);
-      activityEvents.forEach((ev) => window.removeEventListener(ev, markActivity));
-      persist(true, true);
-    };
-  }, [isPreview, ova.ova_id, onTracked, creditSecond, flushSections]);
-
   // CP.2: a única fala espontânea é o fim da leitura. Ela aparece junto do botão do próximo
   // passo, no fim do texto: num balão flutuante, cobria a leitura no celular.
-  const terminouAgora = progress >= COMPLETED_PERC;
   useEffect(() => {
     if (!activeCompanion || !terminouAgora || activeStep !== "conteudo") return;
     companion.say({
@@ -440,11 +295,11 @@ export const OvaReader = ({
     registerInteraction(ova.ova_id, label).catch(() => undefined);
   };
 
-  const trackMedia = (resource: OvaResource) => (state: MediaProgress) => {
-    if (isPreview) return;
-    saveMediaProgress(resource.resource_id, state)
-      .then(onTracked)
-      .catch(() => toast.error(t("Não deu para salvar até onde você viu.", "Couldn't save how far you got.")));
+  // O player já salvou; aqui a lista guarda o ponto novo, para ele não recomeçar do antigo ao
+  // sair do passo e voltar. O perfil só é relido quando a mídia termina.
+  const midiaSalva = (id: number) => (novo: Partial<OvaResource>, concluiu: boolean) => {
+    setResources((antes) => antes.map((r) => (r.resource_id === id ? { ...r, ...novo } : r)));
+    if (concluiu) onTracked();
   };
 
   const completeActivity = (resource: OvaResource) => {
@@ -499,9 +354,9 @@ export const OvaReader = ({
   // Volta ao ponto da última leitura (só faz sentido com texto que rola).
   const parou = ova.completed ? 0 : ova.perc_scrolled ?? 0;
   // O ponto salvo fica no pé da tela: passar dele contaria como lido o que não foi lido.
-  const alturaDoPonto = (el: HTMLElement) => el.offsetTop + (el.scrollHeight * parou) / 100 - window.innerHeight;
+  const alturaDoPonto = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY + (el.scrollHeight * parou) / 100 - window.innerHeight;
   const voltarAoPonto = () => {
-    const el = contentRef.current;
+    const el = textoRef.current;
     if (!el) return;
     const calmo = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: Math.max(0, alturaDoPonto(el)), behavior: calmo ? "auto" : "smooth" });
@@ -513,7 +368,7 @@ export const OvaReader = ({
   // Em tela grande o ponto pode já estar visível: aí o botão não teria para onde rolar.
   const [temParaOnde, setTemParaOnde] = useState(false);
   useLayoutEffect(() => {
-    const el = contentRef.current;
+    const el = textoRef.current;
     const folha = folhaRef.current;
     if (!el || !folha || isPreview) return;
     const mede = () => {
@@ -531,7 +386,7 @@ export const OvaReader = ({
   return (
     <div className="flex gap-6">
       {/* Folga no fim: o botão do tutor flutua no canto de baixo. */}
-      <div ref={contentRef} className={`min-w-0 flex-1 ${isPreview || showTutor ? "" : "pb-20"}`}>
+      <div className={`min-w-0 flex-1 ${isPreview || showTutor ? "" : "pb-20"}`}>
         {isPreview && (
           <p role="status" className="mb-6 rounded border border-line bg-surface-2 px-4 py-3 text-ink">
             <b className="font-semibold">{t("Pré-visualização.", "Preview.")}</b>{" "}
@@ -581,14 +436,13 @@ export const OvaReader = ({
           <article ref={folhaRef} className="folha" lang={content.lang === "pt" ? "pt-BR" : content.lang}>
             {!isPreview && lido > 0 && <i className="folha-lido" style={{ height: lido }} aria-hidden="true" />}
             {lang === "en" && content.lang === "pt" && <p lang="en" className="text-muted">This module is only available in Portuguese.</p>}
+            <div ref={textoRef} className="folha-texto">
             {content.intro && <p className="max-w-[70ch] text-lg text-ink">{content.intro}</p>}
 
-            {content.sections.map((section, sectionIndex) => (
+            {content.sections.map((section) => (
               <section
                 key={section.id}
-                // Fase 2: o observer usa este nó para saber quando a seção está
-                // sendo lida de fato (metade visível por pelo menos 1 s).
-                ref={isPreview ? undefined : observeSection(section.id, sectionIndex)}
+                ref={isPreview ? undefined : secaoRef(section.id)}
               >
                 {(section.heading || activeCompanion) && (
                   <div className="mb-3 flex flex-col justify-between gap-x-4 sm:flex-row sm:items-center">
@@ -631,35 +485,18 @@ export const OvaReader = ({
                 </div>
               </section>
             ))}
+            </div>
 
-            {/* Vídeos e áudios (mídias do banco): fazem parte da leitura. */}
+            {/* Vídeos e áudios: cada um tem a própria medição. */}
             {hasMedia && (
               <section>
                 <h2 className="h-sec mb-4 text-ink">{t("Vídeos e áudios", "Videos and audio")}</h2>
                 <div className="space-y-5">
                   {videoResources.map((resource) => (
-                    <VideoPlayer
-                      key={resource.resource_id}
-                      url={resource.resource_url}
-                      mediaType={resource.media_type}
-                      title={resource.resource_title}
-                      resourceId={resource.resource_id}
-                      initialCoverageBitmap={resource.coverage_bitmap}
-                      initialCoveragePerc={resource.coverage_perc}
-                      initialPositionSeconds={resource.last_position_seconds}
-                      onProgress={trackMedia(resource)}
-                    />
+                    <VideoPlayer key={resource.resource_id} recurso={resource} titulo={resource.resource_title} aoSalvar={midiaSalva(resource.resource_id)} />
                   ))}
                   {podcastResources.map((resource) => (
-                    <AudioPlayer
-                      key={resource.resource_id}
-                      url={resource.resource_url}
-                      title={resource.resource_title}
-                      durationSeconds={resource.duration_seconds}
-                      initialSeconds={resource.seconds_consumed}
-                      resourceId={resource.resource_id}
-                      onProgress={trackMedia(resource)}
-                    />
+                    <AudioPlayer key={resource.resource_id} recurso={resource} titulo={resource.resource_title} aoSalvar={midiaSalva(resource.resource_id)} />
                   ))}
                 </div>
               </section>
@@ -706,7 +543,7 @@ export const OvaReader = ({
         )}
 
         {/* Passo 3: quiz do módulo (com o modo desafio que morava na aba Quiz) */}
-        {!isPreview && activeStep === "quiz" && (
+        {!isPreview && activeStep === "quiz" && passoSalvo === "quiz" && (
           <section>
             <h2 className="sr-only">Quiz</h2>
             <OvaQuiz

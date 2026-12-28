@@ -48,3 +48,20 @@ export const juntaConta = (texto: string): string => {
   }
   return saida;
 };
+
+/** Tempo gasto: "45 s", "12 min", "1 h 5 min". */
+export const duracao = (segundos: number): string => {
+  const s = Math.max(0, Math.round(segundos || 0));
+  if (s < 60) return `${s} s`;
+  const min = Math.round(s / 60);
+  if (min < 60) return `${min} min`;
+  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
+};
+
+/** Ponto de um vídeo: "4:07", "1:02:30". */
+export const relogio = (segundos: number): string => {
+  const s = Math.max(0, Math.round(segundos || 0));
+  const dois = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  return h ? `${h}:${dois(Math.floor((s % 3600) / 60))}:${dois(s % 60)}` : `${Math.floor(s / 60)}:${dois(s % 60)}`;
+};

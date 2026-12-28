@@ -205,6 +205,31 @@ export async function loadOvaContent(
   return fetchOvaContent(ova.link, ova.ova_name, lang);
 }
 
+/** Texto corrido dos blocos de uma seção (contexto do tutor e contagem de palavras). */
+export function textoDaSecao(section: OvaSection): string {
+  return section.blocks
+    .flatMap((block): string[] => {
+      switch (block.kind) {
+        case "paragraph":
+        case "code":
+          return [block.text];
+        case "carousel":
+          return block.items.map((item) => (item.title ? `${item.title}: ${item.text}` : item.text));
+        case "accordion":
+          return block.items.map((item) => `${item.title}: ${item.body}`);
+        case "list":
+          return block.items;
+        case "callout":
+          return [block.title ? `${block.title}: ${block.text}` : block.text];
+        case "formula":
+          return [block.latex];
+        default:
+          return [];
+      }
+    })
+    .join("\n");
+}
+
 // Serializa o conteúdo do OVA no formato que o Tutor IA espera como contexto:
 //   # <título>
 //   ## <seção>
@@ -215,26 +240,7 @@ export function ovaContextText(content: OvaContent): string {
     lines.push("## Introdução", content.intro);
   }
   content.sections.forEach((section) => {
-    lines.push(`## ${section.heading ?? section.id}`);
-    section.blocks.forEach((block) => {
-      if (block.kind === "paragraph") {
-        lines.push(block.text);
-      } else if (block.kind === "carousel") {
-        block.items.forEach((item) =>
-          lines.push(item.title ? `${item.title}: ${item.text}` : item.text)
-        );
-      } else if (block.kind === "accordion") {
-        block.items.forEach((item) => lines.push(`${item.title}: ${item.body}`));
-      } else if (block.kind === "list") {
-        block.items.forEach((item) => lines.push(item));
-      } else if (block.kind === "callout") {
-        lines.push(block.title ? `${block.title}: ${block.text}` : block.text);
-      } else if (block.kind === "code") {
-        lines.push(block.text);
-      } else if (block.kind === "formula") {
-        lines.push(block.latex);
-      }
-    });
+    lines.push(`## ${section.heading ?? section.id}`, textoDaSecao(section));
   });
   return lines.join("\n");
 }

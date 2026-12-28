@@ -18,6 +18,7 @@ class OVASectionProgress(BaseModel):
     active_seconds = IntegerField(default=0)   # tempo ativo (mesmo gate da leitura)
     max_scroll_perc = IntegerField(default=0)  # marca d'água
     visits = IntegerField(default=0)           # > 1 => releitura
+    words = IntegerField(null=True)            # palavras da seção (migration 032): tempo esperado
     last_access = DateTimeField(default=datetime.datetime.now)
 
     class Meta:

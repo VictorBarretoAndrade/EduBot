@@ -34,6 +34,9 @@ for vez in 1 2; do
 done
 
 echo "4/4 resultado"
+# Conferência própria da migration, se houver: Database/confere/<mesmo nome>.
+CONFERE="$(dirname "$(dirname "$MIG")")/confere/$(basename "$MIG")"
+if [ -f "$CONFERE" ]; then sql -t "$ENSAIO" < "$CONFERE"; fi
 sql -t "$ENSAIO" <<'SQL'
 SELECT CASE WHEN c.course_id IS NULL THEN 'todos os cursos'
             WHEN k.is_demo THEN 'curso da demo' ELSE 'curso real' END AS escopo, COUNT(*) AS competencias

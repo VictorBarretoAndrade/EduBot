@@ -27,6 +27,7 @@ from edubot.data.models.questions import Questions
 from edubot.data.models.interactions import Interactions
 from edubot.data.models.learning_events import LearningEvents
 from edubot.data.models.resource_progress import ResourceProgress
+from edubot.data.models.tracking_sessions import TrackingSessions
 from edubot.data.models.ova_section_progress import OVASectionProgress
 from edubot.data.models.resources import Resources
 from edubot.data.models.ovas import OVAs
@@ -38,6 +39,8 @@ from edubot.i18n import tr
 from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
 from edubot.services import classes as classes_service
+from edubot.services import rastreio
+from edubot.services.atividade import atividade_do_aluno, videos_da_turma
 from edubot.services.ova_content import competency_in_course, visible_in_course
 from edubot.services.risk import compute_risk
 from edubot.services.mastery import (status_from_mastery, mastery_trend,
@@ -898,6 +901,20 @@ def tutor_student_detail(student_id):
     filtro é feito no SQL (não confia no front que só mostra o link para staff)."""
     if not _is_tutor():
         return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    return _sobre_aluno(student_id, build_student_profile)
+
+
+@app_tutor.route("/tutor/student/<int:student_id>/atividade", methods=["GET"])
+@require_auth
+def tutor_student_atividade(student_id):
+    """Onde o tempo do aluno foi (services/atividade.py). Mesmo escopo da ficha."""
+    if not _is_tutor():
+        return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    return _sobre_aluno(student_id, atividade_do_aluno)
+
+
+def _sobre_aluno(student_id, monta):
+    """Resposta de `monta(aluno, lang=...)` para um aluno do curso do professor, ou 404."""
     try:
         student = (Students
                    .select()
@@ -907,7 +924,7 @@ def tutor_student_detail(student_id):
                    .first())
         if student is None:
             return json.dumps({"Error": "Aluno não encontrado nesta turma."}), 404
-        return json.dumps(build_student_profile(student, lang=get_lang()), default=str), 200
+        return json.dumps(monta(student, lang=get_lang()), default=str), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500
@@ -928,7 +945,8 @@ def _hard_sections(sids, lang="pt"):
     rows = (OVASectionProgress
             .select(OVASectionProgress.ova_id,
                     OVASectionProgress.section_id,
-                    OVASectionProgress.section_index,
+                    fn.MAX(OVASectionProgress.section_index).alias("section_index"),
+                    fn.MAX(OVASectionProgress.words).alias("palavras"),
                     OVAs.ova_name.alias("ova_nome"),
                     fn.MAX(OVAs.ova_name_en).alias("ova_nome_en"),
                     fn.COUNT(OVASectionProgress.section_progress_id).alias("alunos"),
@@ -936,8 +954,7 @@ def _hard_sections(sids, lang="pt"):
                     fn.SUM(OVASectionProgress.visits).alias("visitas"))
             .join(OVAs, on=(OVASectionProgress.ova_id == OVAs.ova_id))
             .where(OVASectionProgress.student_id.in_(sids))
-            .group_by(OVASectionProgress.ova_id, OVASectionProgress.section_id,
-                      OVASectionProgress.section_index, OVAs.ova_name)
+            .group_by(OVASectionProgress.ova_id, OVASectionProgress.section_id, OVAs.ova_name)
             .dicts())
 
     secoes = []
@@ -951,30 +968,29 @@ def _hard_sections(sids, lang="pt"):
             "section_index": r["section_index"],
             "alunos": alunos,
             "segundos_medios": int(r["segundos_medios"] or 0),
+            # Tempo de uma leitura corrida; None nos dados de antes da migration 032.
+            "segundos_esperados": rastreio.segundos_esperados(r["palavras"]) if r["palavras"] else None,
             # > 1 significa que, em média, os alunos voltaram à seção.
             "releituras_por_aluno": round(visitas / alunos, 2) if alunos else 0,
         })
-    secoes.sort(key=lambda s: (s["segundos_medios"], s["releituras_por_aluno"]), reverse=True)
+    # Demora em relação ao tamanho do texto: por segundos absolutos, seção longa sempre ganhava.
+    secoes.sort(key=lambda s: (s["segundos_medios"] / max(s["segundos_esperados"] or 60, 15),
+                               s["releituras_por_aluno"]), reverse=True)
     return secoes[:HARD_SECTIONS_LIMIT]
 
 
-def _video_stats(sids):
-    """Fase 1 — consumo REAL de vídeo da turma.
-
-    `cobertura_media` é a fração da linha do tempo efetivamente percorrida (não a
-    posição alcançada) e `ponto_abandono_medio` diz onde a turma larga o vídeo."""
-    row = (ResourceProgress
-           .select(fn.AVG(ResourceProgress.coverage_perc).alias("cobertura"),
-                   fn.SUM(ResourceProgress.watched_seconds).alias("segundos"),
-                   fn.AVG(ResourceProgress.last_position_seconds).alias("abandono"))
-           .join(Resources, on=(ResourceProgress.resource_id == Resources.resource_id))
-           .where((ResourceProgress.student_id.in_(sids)) &
-                  (Resources.resource_type == "video"))
-           .dicts().get())
+def _video_stats(sids, lang="pt"):
+    """Consumo de vídeo da turma: os totais e um item por vídeo (services/atividade.py)."""
+    videos = videos_da_turma(sids, lang)
+    vistos = sum(v["alunos"] for v in videos)
+    param = sum(v["param_alunos"] for v in videos)
     return {
-        "cobertura_media": int(row["cobertura"] or 0),
-        "segundos_assistidos": int(row["segundos"] or 0),
-        "ponto_abandono_medio": int(row["abandono"]) if row["abandono"] is not None else None,
+        "cobertura_media": round(sum(v["assistido_perc"] * v["alunos"] for v in videos) / vistos) if vistos else 0,
+        "segundos_assistidos": sum(v["segundos"] for v in videos),
+        # Média entre vídeos de durações diferentes: fica só para o painel antigo.
+        "ponto_abandono_medio": round(sum((v["param_em"] or 0) * v["param_alunos"] for v in videos) / param)
+        if param else None,
+        "videos": videos,
     }
 
 
@@ -1248,6 +1264,7 @@ def tutor_overview():
             "linhas_mastery": _count(StudentMastery, StudentMastery.student_id),
             # Fase 2 — leitura por seção do OVA (o "onde travou").
             "leitura_por_secao": _count(OVASectionProgress, OVASectionProgress.section_progress_id),
+            "sessoes_estudo": _count(TrackingSessions, TrackingSessions.session_id.distinct()),
         }
 
         return json.dumps({
@@ -1256,7 +1273,7 @@ def tutor_overview():
             "consumo": {"percentual_medio": consumo_medio},
             "por_assunto": por_assunto,
             "secoes_dificeis": _hard_sections(sids, lang),
-            "video": _video_stats(sids),
+            "video": _video_stats(sids, lang),
             # Fase 4 (§6.2): competências que o reforço NÃO consegue atender bem
             # (poucas questões ou formato único). É lacuna de conteúdo, e o
             # gestor é quem pode resolvê-la.

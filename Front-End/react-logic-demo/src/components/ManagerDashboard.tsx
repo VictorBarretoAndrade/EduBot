@@ -9,11 +9,11 @@ sempre à vista; o resto se divide em três abas, uma pergunta em cada:
 */
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { ContentGap, HardSection, MasteryColumn, SubjectRollup, TutorOverview, getTutorMastery, getTutorOverview } from "../services/api";
-import { fetchOvaContentFromApi } from "../services/ovaContent";
+import { ContentGap, HardSection, MasteryColumn, SubjectRollup, TutorOverview, VideoDaTurma, getTutorMastery, getTutorOverview } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { resourceTypeLabel } from "../services/labels";
-import { formatNumber, plural } from "../services/format";
+import { duracao, formatNumber, plural, relogio } from "../services/format";
+import { useTitulosDeSecao } from "../hooks/useTitulosDeSecao";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { EngagementPanel } from "./EngagementPanel";
 import { OutcomesOverview } from "./OutcomesOverview";
@@ -34,13 +34,13 @@ const CATALOGO: { key: string; pt: string; en: string }[] = [
   { key: "eventos_aprendizado", pt: "Eventos de estudo (entrada, tutor, mídia)", en: "Study events (sign-in, tutor, media)" },
   { key: "linhas_mastery", pt: "Domínio estimado por competência", en: "Estimated mastery per learning outcome" },
   { key: "leitura_por_secao", pt: "Leitura por seção do módulo", en: "Reading by module section" },
+  { key: "sessoes_estudo", pt: "Sessões de estudo com tempo medido", en: "Study sessions with measured time" },
   { key: "consentimentos", pt: "Consentimentos de privacidade", en: "Privacy consents" }
 ];
 
 type Aba = "aprendizagem" | "conteudo" | "engajamento";
 
 const acertoDe = (acertos: number, erros: number) => (acertos + erros > 0 ? Math.round((100 * acertos) / (acertos + erros)) : null);
-const minSeg = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
 const naMeta = (c: MasteryColumn) => c.media != null && Math.round(c.media * 100) >= META;
 const competenciasDaMateria = (s: SubjectRollup, competencias: MasteryColumn[]) =>
   competencias.filter((c) => c.n > 0 && (c.subject_id != null ? c.subject_id === s.subject_id : c.subject_nome?.trim().toLowerCase() === s.subject_nome.trim().toLowerCase()));
@@ -92,35 +92,16 @@ const PorMateria = ({ materias, competencias }: { materias: SubjectRollup[]; com
   );
 };
 
-/** Título da seção no conteúdo do módulo; o painel só devolve o identificador ("regra-da-cadeia"). */
-const useTitulosDeSecao = (secoes: HardSection[]) => {
-  const { lang } = useLanguage();
-  const [titulos, setTitulos] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let ativo = true;
-    const ovas = new Map(secoes.map((s) => [s.ova_id, s.ova_nome]));
-    Promise.all(
-      [...ovas].map(([id, nome]) =>
-        fetchOvaContentFromApi(id, nome, lang)
-          .then((c) => c.sections.flatMap((s) => (s.heading ? [[`${id}/${s.id}`, s.heading] as const] : [])))
-          .catch(() => [])
-      )
-    ).then((r) => ativo && setTitulos(Object.fromEntries(r.flat())));
-    return () => { ativo = false; };
-  }, [secoes, lang]);
-  return (s: HardSection) => titulos[`${s.ova_id}/${s.section_id}`] ?? maiuscula(s.section_id.replace(/[-_]+/g, " "));
-};
-
 const SecoesDificeis = ({ secoes }: { secoes: HardSection[] }) => {
   const t = useT();
   const { lang } = useLanguage();
   const titulo = useTitulosDeSecao(secoes);
   const [visiveis, mais] = useCorte(secoes, 5, (n) => t(`Mostrar as outras ${n}`, `Show the other ${n}`));
-  const col = { tempo: t("Tempo médio", "Avg. time"), vezes: t("Leituras por aluno", "Reads per student"), alunos: t("Alunos", "Students") };
+  const col = { tempo: t("Tempo médio", "Avg. time"), corrida: t("Leitura corrida", "Straight read"), vezes: t("Leituras por aluno", "Reads per student"), alunos: t("Alunos", "Students") };
   return (
     <section aria-labelledby="secoes">
       <h2 id="secoes" className="h-sec text-ink">{t("Onde a leitura demora mais", "Where reading takes longest")}</h2>
-      <p className="mb-5 mt-1 text-muted">{t("Muito tempo e várias leituras da mesma seção costumam indicar um texto difícil.", "A long time and repeated reads of the same section usually point to a hard text.")}</p>
+      <p className="mb-5 mt-1 text-muted">{t("Compara o tempo da turma com o de uma leitura corrida. Demorar bem mais e voltar várias vezes costuma indicar um texto difícil.", "Compares class time with a straight read. Taking much longer and coming back often usually points to a hard text.")}</p>
       <table className="tab-lista prof-uma">
         <thead>
           <tr>
@@ -135,9 +116,60 @@ const SecoesDificeis = ({ secoes }: { secoes: HardSection[] }) => {
                 {titulo(s)}
                 <span className="block text-sm font-normal text-muted">{s.ova_nome}</span>
               </th>
-              <td className="dir" data-col={col.tempo}>{minSeg(s.segundos_medios)}</td>
+              <td className="dir" data-col={col.tempo}>{duracao(s.segundos_medios)}</td>
+              <td className="dir" data-col={col.corrida}>{s.segundos_esperados != null ? duracao(s.segundos_esperados) : <span className="text-muted">{t("sem dado", "no data")}</span>}</td>
               <td className="dir" data-col={col.vezes}>{formatNumber(s.releituras_por_aluno, lang, 1)}</td>
               <td className="dir" data-col={col.alunos}>{s.alunos}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {mais}
+    </section>
+  );
+};
+
+const Videos = ({ videos }: { videos: VideoDaTurma[] }) => {
+  const t = useT();
+  const { lang } = useLanguage();
+  const [visiveis, mais] = useCorte(videos, 8, (n) => t(`Mostrar os outros ${n}`, `Show the other ${n}`));
+  const col = { visto: t("Assistido", "Watched"), param: t("Onde param", "Where they stop"), alunos: t("Alunos", "Students") };
+  const quebrados = videos.filter((v) => v.nao_abriu > 0).length;
+  return (
+    <section aria-labelledby="videos">
+      <h2 id="videos" className="h-sec text-ink">{t("Vídeos", "Videos")}</h2>
+      <p className="mb-5 mt-1 text-muted">{t("Conta só o que tocou com a página à vista; pular para a frente não conta. A barra mostra que partes a turma viu: quanto mais escura, mais alunos.", "Counts only what played with the page visible; skipping ahead doesn't count. The bar shows which parts the class watched: the darker, the more students.")}</p>
+      {quebrados > 0 && (
+        <p className="mb-4 font-semibold text-ink">{plural(quebrados, lang, ["vídeo não abriu para algum aluno: confira o link", "vídeos não abriram para algum aluno: confira os links"], ["video failed to open for a student: check the link", "videos failed to open for a student: check the links"])}</p>
+      )}
+      <table className="tab-lista prof-uma">
+        <thead>
+          <tr>
+            <th scope="col">{t("Vídeo", "Video")}</th>
+            {Object.values(col).map((c) => <th key={c} scope="col" className="dir">{c}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {visiveis.map((v) => (
+            <tr key={v.resource_id}>
+              <th scope="row">
+                {v.titulo}
+                <span className="block text-sm font-normal text-muted">
+                  {v.ova_nome}{v.nao_abriu > 0 && `, ${t("não abriu para", "failed to open for")} ${plural(v.nao_abriu, lang, ["aluno", "alunos"], ["student", "students"])}`}
+                </span>
+                {v.retencao.length > 0 && (
+                  <span role="img" aria-label={t(`Alunos que viram cada parte, do começo ao fim: ${v.retencao.filter((_, i) => i % 5 === 0).join("%, ")}%`, `Students who watched each part, start to end: ${v.retencao.filter((_, i) => i % 5 === 0).join("%, ")}%`)} className="mt-2 flex h-2 max-w-sm overflow-hidden rounded-sm bg-surface-2">
+                    {v.retencao.map((p, i) => <span key={i} className="h-full flex-1 bg-ink" style={{ opacity: p / 100 }} />)}
+                  </span>
+                )}
+              </th>
+              <td className="dir" data-col={col.visto}>{v.alunos ? `${v.assistido_perc}%` : <span className="text-muted">{t("ninguém", "no one")}</span>}</td>
+              <td className="dir" data-col={col.param}>
+                {v.param_em != null
+                  ? <>{relogio(v.param_em)}{v.duracao && <span className="text-muted">{t(` de ${relogio(v.duracao)}`, ` of ${relogio(v.duracao)}`)}</span>}</>
+                  : v.alunos ? t("vão até o fim", "they finish it") : <span className="text-muted">{t("sem dado", "no data")}</span>}
+              </td>
+              <td className="dir" data-col={col.alunos}>{v.alunos}</td>
             </tr>
           ))}
         </tbody>
@@ -244,7 +276,7 @@ export const ManagerDashboard = () => {
 
   const acerto = acertoDe(data.quiz.acertos, data.quiz.erros);
   const { alunos_ativos: ativos, em_risco: emRisco } = data.turma;
-  const video = data.video && data.video.segundos_assistidos > 0 ? data.video : null;
+  const videos = data.video?.videos ?? [];
 
   return (
     <div className="space-y-8">
@@ -286,19 +318,7 @@ export const ManagerDashboard = () => {
             {data.secoes_dificeis && data.secoes_dificeis.length > 0 && <SecoesDificeis secoes={data.secoes_dificeis} />}
             <QuestionHealth />
             {data.lacunas_conteudo && data.lacunas_conteudo.length > 0 && <Lacunas lacunas={data.lacunas_conteudo} />}
-            {video && (
-              <section aria-labelledby="videos">
-                <h2 id="videos" className="h-sec text-ink">{t("Vídeos", "Videos")}</h2>
-                <p className="mb-5 mt-1 text-muted">{t("Conta só o que foi assistido de verdade; pular para a frente não conta.", "Counts only what was actually watched; skipping ahead doesn't count.")}</p>
-                <Numeros
-                  itens={[
-                    { valor: `${video.cobertura_media}%`, rotulo: t("do vídeo assistido, em média", "of each video watched on average") },
-                    { valor: `${Math.round(video.segundos_assistidos / 60)} min`, rotulo: t("assistidos no total", "watched in total") },
-                    video.ponto_abandono_medio != null && { valor: minSeg(video.ponto_abandono_medio), rotulo: t("onde costumam parar", "where students usually stop") }
-                  ]}
-                />
-              </section>
-            )}
+            {videos.length > 0 && <Videos videos={videos} />}
           </>
         )}
 

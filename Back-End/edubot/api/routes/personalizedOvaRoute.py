@@ -26,6 +26,7 @@ from edubot.data.models.questions import Questions
 from edubot.data.models.answers import Answers
 from edubot.data.models.resources import Resources
 from edubot.data.models.resource_progress import ResourceProgress
+from edubot.api.routes.progressRoute import rastreio_da_midia
 from edubot.data.models.interventions import Interventions
 from edubot.data.models.personalized_ova import PersonalizedOVA, PersonalizedOVAItem
 
@@ -210,7 +211,7 @@ def get_personalized_ova(pova_id):
                     "resource_title": tr(resource.resource_title, resource.resource_title_en, lang),
                     "resource_url": tr(resource.resource_url, resource.resource_url_en, lang),
                     "media_type": resource.media_type,
-                    "duration_seconds": resource.duration_seconds,
+                    "duration_seconds": (rp and rp.duration_seconds) or resource.duration_seconds,
                     "perc_consumed": rp.perc_consumed if rp else 0,
                     "seconds_consumed": rp.seconds_consumed if rp else 0,
                     "completed": bool(rp.completed) if rp else False,
@@ -221,6 +222,7 @@ def get_personalized_ova(pova_id):
                     # C7 — mesmo formato do /ova/<id>/resources: retomada do vídeo.
                     "watched_seconds": rp.watched_seconds if rp else 0,
                     "last_position_seconds": rp.last_position_seconds if rp else None,
+                    **rastreio_da_midia(rp),
                 })
             elif item.item_kind == "question" and item.question_id is not None:
                 question = Questions.get_or_none(Questions.question_id == item.question_id)

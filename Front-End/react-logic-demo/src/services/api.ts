@@ -326,6 +326,11 @@ export interface OvaResource {
   coverage_perc?: number;
   coverage_bitmap?: string | null;
   last_position_seconds?: number | null;
+  // Migration 032: trechos assistidos, em segundos, e a mídia em que foram medidos.
+  segments?: [number, number][] | null;
+  media_ref?: string | null;
+  /** O que foi visto das outras versões (vídeo em inglês), pela mesma referência. */
+  other_media?: Record<string, { segments?: [number, number][]; bitmap?: string | null; perc?: number; duration?: number | null; position?: number | null }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -510,58 +515,11 @@ export const getPersonalizedOVA = (id: number) =>
 export const getOVAResources = (ovaId: number) =>
   request<OvaResource[]>(withLang(`/ova/${ovaId}/resources`));
 
-// Fase 1 do Plano de Rastreabilidade: além dos campos legados, o player de vídeo
-// manda o consumo REAL — `watched_seconds_delta` (o servidor SOMA) e o
-// `coverage_bitmap` acumulado da sessão (o servidor faz OR). Todos opcionais:
-// áudio e atividade seguem usando só os campos antigos.
-export const saveResourceProgress = (
-  data: {
-    resource_id: number;
-    perc_consumed?: number;
-    seconds_consumed?: number;
-    completed?: boolean;
-    watched_seconds_delta?: number;
-    coverage_bitmap?: string;
-    last_position_s?: number;
-    playback_rate?: number;
-  },
-  opts: { keepalive?: boolean } = {}
-) => request<string>("/progress/resource", { method: "POST", body: data, keepalive: opts.keepalive });
-
-// Contrato novo (A1): o tempo de leitura vai como `seconds_delta` (segundos
-// desde o último sync) e o servidor ACUMULA. `keepalive` é usado no flush final
-// (unload) para não perder os últimos segundos ao fechar a aba.
-export const saveOVAProgress = (
-  data: {
-    ova_id: number;
-    seconds_delta?: number;
-    perc_scrolled?: number;
-    completed?: boolean;
-  },
-  opts: { keepalive?: boolean } = {}
-) => request<string>(withLang("/progress/ova"), { method: "POST", body: data, keepalive: opts.keepalive });
-
-// Fase 2 do Plano de Rastreabilidade: tempo de leitura POR SEÇÃO do OVA (o que
-// responde "onde o aluno travou"). Vai em lote, com a mesma semântica de delta
-// do /progress/ova — o servidor SOMA.
-export interface SectionProgressInput {
-  section_id: string;
-  section_index: number;
-  seconds_delta: number;
-  max_scroll_perc: number;
-  visits_delta: number;
-}
-
-export const saveSectionProgress = (
-  ovaId: number,
-  sections: SectionProgressInput[],
-  opts: { keepalive?: boolean } = {}
-) =>
-  request<{ saved: number }>("/progress/ova-section", {
-    method: "POST",
-    body: { ova_id: ovaId, sections },
-    keepalive: opts.keepalive
-  });
+// Conclusão declarada pelo aluno (atividade, leitura externa). O consumo medido de vídeo,
+// áudio e leitura não passa por aqui: vai pela caixa de saída (services/envios.ts), com
+// totais por sessão.
+export const saveResourceProgress = (data: { resource_id: number; perc_consumed?: number; completed?: boolean }) =>
+  request<string>("/progress/resource", { method: "POST", body: data });
 
 // A.6: o aluno é resolvido pelo token no backend (g.student). Não enviamos mais
 // student_id no corpo — o backend já o ignorava, mas o contrato mentia.
@@ -667,6 +625,40 @@ export const createTutorStudent = (nome: string, perfil: DemoProfile | null, cla
 export const getTutorStudent = (studentId: number) =>
   request<StudentProfile>(withLang(`/tutor/student/${studentId}`));
 
+// Onde o tempo foi (Back-End/edubot/services/atividade.py). Tempos em segundos.
+export interface MidiaVista {
+  resource_id: number;
+  tipo: "video" | "podcast" | "texto";
+  titulo: string;
+  segundos: number;
+  /** Vídeo com a aba escondida; na leitura externa, o tempo fora daqui (estimativa). */
+  escondido_segundos: number;
+  duracao: number | null;
+  /** null = registro antigo, que só sabia a posição alcançada. */
+  assistido_perc: number | null;
+  trechos: [number, number][];
+  parou_em: number | null;
+  concluido: boolean;
+}
+export interface ModuloEstudado {
+  ova_id: number;
+  ova_nome: string;
+  subject_nome: string;
+  leitura: { segundos: number; perc: number; esperado: number | null; efetiva: number | null; ritmo: "folheou" | "parcial" | "leu" | null; com_audio?: number };
+  atividades_segundos: number;
+  quiz_segundos: number;
+  secoes: { section_id: string; segundos: number; esperado: number | null; visitas: number }[];
+  midias: MidiaVista[];
+}
+export interface AtividadeDoAluno {
+  totais: { leitura: number; video: number; video_escondido: number; audio: number; leitura_externa: number; atividades: number; quiz: number };
+  modulos: ModuloEstudado[];
+  sessoes: { inicio: string; fim: string; segundos: number; modulos: string[] }[];
+}
+export const getMinhaAtividade = () => request<AtividadeDoAluno>(withLang("/student/me/atividade"));
+export const getAtividadeDoAluno = (studentId: number) =>
+  request<AtividadeDoAluno>(withLang(`/tutor/student/${studentId}/atividade`));
+
 // Plano 5 (20.1) — rollup da turma para o painel do GESTOR.
 export interface SubjectRollup {
   subject_id: number;
@@ -688,9 +680,26 @@ export interface TutorOverview {
   // Fase 2 — onde a turma trava (maior tempo médio + releitura por seção).
   secoes_dificeis?: HardSection[];
   // Fase 1 — consumo REAL de vídeo (cobertura, não posição alcançada).
-  video?: { cobertura_media: number; segundos_assistidos: number; ponto_abandono_medio: number | null };
+  video?: { cobertura_media: number; segundos_assistidos: number; ponto_abandono_medio: number | null; videos?: VideoDaTurma[] };
   // Fase 4 — competências que o reforço não consegue atender (lacuna editorial).
   lacunas_conteudo?: ContentGap[];
+}
+
+export interface VideoDaTurma {
+  resource_id: number;
+  titulo: string;
+  ova_nome: string;
+  alunos: number;
+  assistido_perc: number;
+  segundos: number;
+  duracao: number | null;
+  /** Média de onde pararam os que não terminaram. */
+  param_em: number | null;
+  param_alunos: number;
+  /** % dos alunos que viram cada vigésimo do vídeo. */
+  retencao: number[];
+  /** Alunos para quem o vídeo não abriu. */
+  nao_abriu: number;
 }
 
 export interface HardSection {
@@ -701,6 +710,8 @@ export interface HardSection {
   alunos: number;
   segundos_medios: number;
   releituras_por_aluno: number;
+  /** Tempo de uma leitura corrida (null em registro antigo). */
+  segundos_esperados?: number | null;
 }
 
 export interface ContentGap {
@@ -827,6 +838,7 @@ export const tutorChat = (ovaId: number, context: string, messages: TutorMessage
 // em lote (services/events.ts); esta é a chamada crua para POST /events.
 // ---------------------------------------------------------------------------
 export interface LearningEventInput {
+  id?: string;
   verb: string;
   object_type: string;
   object_id?: number | null;

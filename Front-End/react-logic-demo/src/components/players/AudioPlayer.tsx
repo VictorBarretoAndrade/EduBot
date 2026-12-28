@@ -1,119 +1,61 @@
 /*
-INTEGRAÇÃO (4.1) — Player de ÁUDIO/PODCAST em React (espelho do componente
-vanilla Front-End/files/js/components/audio-player.js).
-
-Rastreia o tempo REAL de escuta (segundos com o áudio tocando, acumulados
-mesmo com pause/seek) e a conclusão. Reporta a cada 10s de escuta, no pause
-e no fim.
+Player de áudio (podcast). Mede como o vídeo, com uma diferença: ouvir com a aba escondida
+é escuta legítima e conta.
 */
-import { useEffect, useRef, useState } from "react";
-import { useT } from "../../i18n";
-import { MediaProgress } from "./VideoPlayer";
-import { track } from "../../services/events";
+import { useRef } from "react";
+import { MidiaIndisponivel, PlayerProps, Progresso, chaveDaMidia, retomaEm, useAoMontar, useMidia } from "./comum";
 
-const COMPLETED_PERC = 90;
-const REPORT_EVERY_S = 10;
-
-interface AudioPlayerProps {
-  url: string | null;
-  title: string;
-  durationSeconds: number | null;
-  initialSeconds: number;
-  // Fase 0 (E0.3): id do recurso para as transições (play/pause/fim) virarem
-  // eventos xAPI-lite, como no vídeo.
-  resourceId?: number;
-  onProgress: (progress: MediaProgress) => void;
-}
-
-// NOTA (Plano de Rastreabilidade §3.1): diferente do vídeo, o áudio NÃO tem gate
-// de visibilidade — ouvir podcast com a aba em segundo plano é escuta legítima.
-// O tempo aqui já era medido corretamente (1s por segundo tocando); a Fase 1 só
-// acrescentou as transições como eventos.
-export const AudioPlayer = ({ url, title, durationSeconds, initialSeconds, resourceId, onProgress }: AudioPlayerProps) => {
+const Audio = (props: PlayerProps) => {
+  const { recurso, titulo } = props;
   const audioRef = useRef<HTMLAudioElement>(null);
-  const listenedRef = useRef(initialSeconds);
-  const lastReportedRef = useRef(initialSeconds);
-  const tickerRef = useRef<number | null>(null);
-  const [listened, setListened] = useState(initialSeconds);
-  const t = useT();
+  const { salvo, estado, falhou, falha, acompanha } = useMidia(props, "audio");
 
-  useEffect(() => {
+  useAoMontar(() => {
     const audio = audioRef.current;
     if (!audio) return;
-
-    const totalDuration = () =>
-      audio.duration && isFinite(audio.duration) ? audio.duration : durationSeconds ?? 0;
-
-    const currentPerc = () => {
-      const total = totalDuration();
-      return total ? Math.min(100, Math.round((100 * listenedRef.current) / total)) : 0;
+    const aoCarregar = () => {
+      const de = retomaEm(salvo.posicao, audio.duration);
+      if (de) audio.currentTime = de;
     };
-
-    const report = (completed = false) => {
-      lastReportedRef.current = listenedRef.current;
-      onProgress({
-        seconds: Math.round(listenedRef.current),
-        perc: currentPerc(),
-        completed: completed || currentPerc() >= COMPLETED_PERC
-      });
+    if (!recurso.resource_url) return falha("sem_url"); // sem endereço o navegador nem avisa erro
+    const medicao = acompanha({
+      posicao: () => audio.currentTime,
+      duracao: () => (Number.isFinite(audio.duration) ? audio.duration : recurso.duration_seconds ?? 0),
+      velocidade: () => audio.playbackRate,
+      tocando: () => !audio.paused && !audio.ended
+    });
+    const aoFalhar = () => {
+      medicao.para();
+      falha(`arquivo_${audio.error?.code ?? 0}`);
     };
-
-    const stopTicker = () => {
-      if (tickerRef.current) {
-        window.clearInterval(tickerRef.current);
-        tickerRef.current = null;
-      }
-    };
-
-    const position = () => Math.round(audio.currentTime || 0);
-
-    const onPlay = () => {
-      track("played", "resource", resourceId, { position_s: position() });
-      if (tickerRef.current) return;
-      tickerRef.current = window.setInterval(() => {
-        listenedRef.current += 1;
-        setListened(listenedRef.current);
-        if (listenedRef.current - lastReportedRef.current >= REPORT_EVERY_S) report();
-      }, 1000);
-    };
-    const onPause = () => {
-      stopTicker();
-      track("paused", "resource", resourceId, { position_s: position() });
-      report();
-    };
-    const onEnded = () => {
-      stopTicker();
-      track("completed", "resource", resourceId, { position_s: position() });
-      report(true);
-    };
-    const onRateChange = () => {
-      track("rate_changed", "resource", resourceId, { rate: audio.playbackRate });
-    };
-
-    audio.addEventListener("play", onPlay);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("ended", onEnded);
-    audio.addEventListener("ratechange", onRateChange);
+    const eventos = ["play", "pause", "ended", "seeked", "ratechange"];
+    audio.addEventListener("loadedmetadata", aoCarregar);
+    audio.addEventListener("error", aoFalhar);
+    eventos.forEach((e) => audio.addEventListener(e, medicao.agora));
+    // Carregou ou falhou antes de o efeito rodar: o aviso não vem de novo.
+    if (audio.error) aoFalhar();
+    else if (audio.readyState >= 1) aoCarregar();
     return () => {
-      stopTicker();
-      audio.removeEventListener("play", onPlay);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("ended", onEnded);
-      audio.removeEventListener("ratechange", onRateChange);
+      medicao.para();
+      audio.removeEventListener("loadedmetadata", aoCarregar);
+      audio.removeEventListener("error", aoFalhar);
+      eventos.forEach((e) => audio.removeEventListener(e, medicao.agora));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, durationSeconds, resourceId]);
-
-  const total = durationSeconds ?? 0;
-  const perc = total ? Math.min(100, Math.round((100 * listened) / total)) : 0;
+  });
 
   return (
     <div>
-      <h3 className="mb-3 font-semibold text-ink">{title}</h3>
-      <audio ref={audioRef} controls preload="metadata" src={url ?? undefined} className="w-full" />
-      <p className="mt-1.5 text-sm text-muted">
-        {perc > 0 ? t(`${perc}% ouvido`, `${perc}% listened`) : t("Você ainda não ouviu", "You haven't listened yet")}
-      </p>
+      <h3 className="mb-3 font-semibold text-ink">{titulo}</h3>
+      {falhou ? (
+        <MidiaIndisponivel url={recurso.resource_url} tipo="audio" />
+      ) : (
+        <>
+          <audio ref={audioRef} controls preload="metadata" src={recurso.resource_url ?? undefined} aria-label={titulo} className="w-full" />
+          <Progresso estado={estado} concluido={recurso.completed} tipo="audio" />
+        </>
+      )}
     </div>
   );
 };
+
+export const AudioPlayer = (props: PlayerProps) => <Audio key={chaveDaMidia(props.recurso)} {...props} />;

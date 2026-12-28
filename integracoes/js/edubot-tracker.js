@@ -400,6 +400,11 @@
     if (cfg.trackTime) {
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('pagehide', onPageHide);
+      // Voltar pelo histórico traz a página da memória, sem recarregar o script: é outra
+      // saída a registrar.
+      window.addEventListener('pageshow', function (e) {
+        if (e.persisted) { exitSent = false; }
+      });
     }
     if (cfg.autoPageView) {
       enqueue('page_view', null, {

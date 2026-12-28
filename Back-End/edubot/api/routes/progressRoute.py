@@ -14,7 +14,7 @@
 import logging
 from flask import Blueprint, request, g
 from edubot.api.http import get_payload
-from peewee import PeeweeException, fn
+from peewee import PeeweeException
 import json
 import datetime
 
@@ -29,7 +29,9 @@ from edubot.api.http import get_lang
 from edubot.i18n import tr
 from edubot.services.proactivity import trigger_evaluation
 from edubot.services.events import emit as emit_event
-from edubot.services.media import merge_bitmap, COVERAGE_COMPLETED_PERC
+from edubot.services import rastreio
+from edubot.services.media import (COVERAGE_COMPLETED_PERC, bitmap_dos_trechos, guarda_midia, merge_bitmap,
+                                   normaliza_duracao, outras_midias, une_trechos)
 from edubot.services.reinforcement import suggest_for_ova
 from edubot.services.ova_content import ova_visible_to
 from edubot.data.models.base import db
@@ -58,6 +60,16 @@ def _scoped_ova(ova_id):
     return ova, None
 
 
+def rastreio_da_midia(rp):
+    """Campos da migration 032 que o player usa para continuar de onde parou."""
+    try:
+        trechos = json.loads(rp.segments) if rp and rp.segments else None
+    except ValueError:
+        trechos = None
+    return {"segments": trechos, "media_ref": rp.media_ref if rp else None,
+            "other_media": outras_midias(rp.other_media) if rp else {}}
+
+
 # Lists every resource of an OVA along with the logged student's progress.
 # The frontend uses this to render the media section (video/audio players).
 @app_progress.route("/ova/<int:ova_id>/resources", methods=["GET"])
@@ -79,7 +91,8 @@ def ova_resources(ova_id):
                 "resource_title": tr(resource.resource_title, resource.resource_title_en, lang),
                 "resource_url": tr(resource.resource_url, resource.resource_url_en, lang),
                 "media_type": resource.media_type,
-                "duration_seconds": resource.duration_seconds,
+                # A duração que o player viu vale mais que a cadastrada (a versão em inglês é outra).
+                "duration_seconds": (rp and rp.duration_seconds) or resource.duration_seconds,
                 "perc_consumed": rp.perc_consumed if rp else 0,
                 "seconds_consumed": rp.seconds_consumed if rp else 0,
                 "completed": bool(rp.completed) if rp else False,
@@ -89,7 +102,8 @@ def ova_resources(ova_id):
                 "watched_seconds": rp.watched_seconds if rp else 0,
                 "coverage_perc": rp.coverage_perc if rp else 0,
                 "coverage_bitmap": (rp.coverage_bitmap if rp else None),
-                "last_position_seconds": (rp.last_position_seconds if rp else None)
+                "last_position_seconds": (rp.last_position_seconds if rp else None),
+                **rastreio_da_midia(rp)
             })
         return json.dumps(resource_list), 200
     except PeeweeException:
@@ -99,7 +113,11 @@ def ova_resources(ova_id):
 
 # Upserts the per-OVA reading progress.
 #
-# CONTRATO NOVO (A1) — tempo de leitura por DELTA, acumulado no servidor:
+# CONTRATO ATUAL (migration 032): `session_id` + totais da sessão (`read_total`,
+# `activities_total`, `quiz_total`); ver services/rastreio.py. O que segue abaixo é o
+# contrato anterior, ainda aceito para abas abertas antes do deploy.
+#
+# CONTRATO A1 — tempo de leitura por DELTA, acumulado no servidor:
 #   seconds_delta : segundos lidos DESDE o último sync (o servidor SOMA).
 # O front envia o delta a cada ~15s e um último no unload. Antes o front
 # mandava o tempo ABSOLUTO da sessão e o backend fazia max(): ler 10min hoje e
@@ -120,44 +138,61 @@ def save_ova_progress():
         if err_resp:
             return err_resp
 
-        progress = OVAProgress.get_or_none(
-            (OVAProgress.student_id == g.student) & (OVAProgress.ova_id == ova))
-        was_completed = bool(progress.completed) if progress else False
-        # delta é o caminho novo; read_time absoluto é o legado
+        session_id = data.get("session_id")
+        por_sessao = rastreio.sessao_valida(session_id)
         try:
             seconds_delta = data.get("seconds_delta")
             # Teto por sincronização: corta em vez de recusar. Depois de uma queda de
             # rede o front reenvia o delta acumulado; recusar travaria o progresso
             # (e o perc_scrolled que destrava o quiz) pelo resto da sessão.
             seconds_delta = min(MAX_SECONDS_DELTA, max(0, int(seconds_delta))) if seconds_delta is not None else None
-            read_time_abs = int(data.get("read_time", 0) or 0)
-            perc_scrolled = min(100, int(data.get("perc_scrolled", 0) or 0))
+            read_time_abs = max(0, int(data.get("read_time", 0) or 0))
+            perc_scrolled = max(0, min(100, int(data.get("perc_scrolled", 0) or 0)))
+            # Migration 032: total da sessão em cada passo do módulo. Só o passo
+            # Conteúdo é leitura; antes o tempo do quiz e das atividades entrava junto.
+            totais = {kind: rastreio.inteiro(data.get(campo), rastreio.MAX_SESSAO_S)
+                      for kind, campo in ((rastreio.LEITURA, "read_total"),
+                                          (rastreio.ATIVIDADES, "activities_total"),
+                                          (rastreio.QUIZ, "quiz_total"))}
+            # Parte da leitura feita com um podcast tocando: o mesmo minuto está nos dois.
+            com_audio = rastreio.inteiro(data.get("read_with_audio_total"), rastreio.MAX_SESSAO_S)
+            words = rastreio.inteiro(data.get("words"), 1_000_000) or None
         except (TypeError, ValueError, OverflowError):
             return json.dumps({"Error": "Campos numéricos inválidos"}), 400
-        completed = bool(data.get("completed", False))
+        faixas = data.get("scroll_bitmap") if por_sessao else None
+        completed = bool(data.get("completed", False)) and not por_sessao
 
-        if progress is None:
-            initial_read = seconds_delta if seconds_delta is not None else read_time_abs
-            OVAProgress.create(
-                student_id=g.student, ova_id=ova,
-                read_time=initial_read, perc_scrolled=perc_scrolled,
-                completed=completed, last_access=datetime.datetime.now())
-        else:
-            # A.6: a acumulação de read_time é feita NO BANCO
-            # (COALESCE(read_time,0) + delta), não em Python. Antes era
-            # read-modify-write: dois syncs concorrentes (ex.: duas abas do mesmo
-            # aluno) liam o mesmo valor e um sobrescrevia o outro, perdendo um
-            # delta. COALESCE mantém a portabilidade SQLite/MySQL (evita NULL+n).
-            # perc_scrolled/completed seguem por max do pré-read: uma corrida só
-            # atrasa a marca d'água, que o próximo sync corrige (auto-heal).
+        now = datetime.datetime.now()
+        with db.atomic():
+            progress, _ = rastreio.pega_ou_cria(
+                OVAProgress, {OVAProgress.student_id: g.student.student_id, OVAProgress.ova_id: ova.ova_id},
+                {"read_time": 0, "perc_scrolled": 0, "completed": False, "last_access": now})
+            was_completed = bool(progress.completed)
+            faixas_unidas = progress.scroll_bitmap
+            if faixas is not None:
+                # Quem leu antes da 032 só tem a marca da rolagem: ela vira o começo do texto.
+                antes = progress.scroll_bitmap or "1" * min(100, progress.perc_scrolled or 0)
+                faixas_unidas, perc_scrolled = merge_bitmap(antes, faixas)
+            completed = completed or max(perc_scrolled, progress.perc_scrolled or 0) >= 90
             updates = {
+                OVAProgress.scroll_bitmap: faixas_unidas,
+                OVAProgress.words: words or progress.words,
                 OVAProgress.perc_scrolled: max(progress.perc_scrolled or 0, perc_scrolled),
-                OVAProgress.completed: bool(progress.completed) or completed,
-                OVAProgress.last_access: datetime.datetime.now(),
+                OVAProgress.completed: was_completed or completed,
+                OVAProgress.last_access: now,
             }
-            if seconds_delta is not None:
-                # acumula (contrato novo) — atômico
-                updates[OVAProgress.read_time] = fn.COALESCE(OVAProgress.read_time, 0) + seconds_delta
+            if por_sessao:
+                for kind, total in totais.items():
+                    if not total:
+                        continue
+                    novos, _, _ = rastreio.aplica_total(
+                        g.student.student_id, session_id, kind, ova.ova_id, ativos=total,
+                        fundo=com_audio if kind == rastreio.LEITURA else 0, agora=now)
+                    if kind == rastreio.LEITURA:
+                        updates[OVAProgress.read_time] = rastreio.soma(OVAProgress.read_time, novos)
+            elif seconds_delta is not None:
+                # Front anterior à 032 (aba aberta desde antes do deploy): soma o delta no banco.
+                updates[OVAProgress.read_time] = rastreio.soma(OVAProgress.read_time, seconds_delta)
             else:
                 # legado: valor absoluto, nunca retrocede
                 updates[OVAProgress.read_time] = max(progress.read_time or 0, read_time_abs)
@@ -170,8 +205,7 @@ def save_ova_progress():
         # reavalia o aluno e pode empurrar o próximo passo (ex.: quiz pendente,
         # trilha mínima) sem esperar clique. Só na transição, não a cada delta,
         # para não repetir a montagem cara do perfil (A9).
-        now_completed = completed or perc_scrolled >= 90
-        if now_completed and not was_completed:
+        if completed and not was_completed:
             # D.1 — `completed` na transição de conclusão: alimenta a contagem
             # por verbo e a janela de engajamento do outcome (B.6).
             emit_event(g.student, "completed", "ova", ova.ova_id,
@@ -196,7 +230,8 @@ def save_ova_progress():
             register_daily_activity(g.student.student_id)
         except Exception:
             pass
-        return json.dumps("Progress saved"), 200
+        return json.dumps({"saved": True, "completed": completed or was_completed,
+                           "perc_scrolled": updates[OVAProgress.perc_scrolled]}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500
@@ -216,6 +251,10 @@ def save_ova_progress():
 #   last_position_s       : onde o player parou (retomada + ponto de abandono).
 #   playback_rate         : velocidade de reprodução corrente.
 #
+# CONTRATO ATUAL (migration 032): `session_id`, `watched_total`, `background_total`,
+# `segments` ([[ini, fim], ...] em segundos), `duration_s` e `media_ref`. O servidor
+# une os trechos, deriva deles o bitmap e é ele quem decide a conclusão.
+#
 # `perc_consumed` continua sendo aceito e guardado como POSIÇÃO máxima (legado):
 # quem quer saber consumo de verdade lê coverage_perc/watched_seconds.
 @app_progress.route("/progress/resource", methods=["POST"])
@@ -233,13 +272,14 @@ def save_resource_progress():
                 g.student, OVAs.get_or_none(OVAs.ova_id == resource.__data__["ova_id"])):
             return json.dumps({"Error": "Recurso não encontrado"}), 404
 
-        rp = ResourceProgress.get_or_none(
-            (ResourceProgress.student_id == g.student) &
-            (ResourceProgress.resource_id == resource))
+        session_id = data.get("session_id")
+        por_sessao = rastreio.sessao_valida(session_id)
         try:
-            perc = min(100, int(data.get("perc_consumed", 0) or 0))
-            seconds = int(data.get("seconds_consumed", 0) or 0)
+            perc = max(0, min(100, int(data.get("perc_consumed", 0) or 0)))
+            seconds = max(0, int(data.get("seconds_consumed", 0) or 0))
             watched_delta = min(MAX_SECONDS_DELTA, max(0, int(data.get("watched_seconds_delta", 0) or 0)))
+            watched_total = rastreio.inteiro(data.get("watched_total"), rastreio.MAX_SESSAO_S)
+            background_total = rastreio.inteiro(data.get("background_total"), rastreio.MAX_SESSAO_S)
             last_position = data.get("last_position_s")
             last_position = max(0, int(last_position)) if last_position is not None else None
             playback_rate = data.get("playback_rate")
@@ -251,44 +291,75 @@ def save_resource_progress():
         except (TypeError, ValueError, OverflowError):
             return json.dumps({"Error": "Campos numéricos inválidos"}), 400
         completed = bool(data.get("completed", False))
-
-        merged_bitmap, coverage_perc = merge_bitmap(
-            rp.coverage_bitmap if rp else None, data.get("coverage_bitmap"))
-        # Cobertura real manda na conclusão de vídeo/podcast; a flag explícita do
-        # cliente (ex.: botão "concluir atividade", evento `ended`) segue valendo.
-        completed = completed or coverage_perc >= COVERAGE_COMPLETED_PERC
+        media_ref = str(data.get("media_ref") or "")[:64] or None
 
         now = datetime.datetime.now()
-        if rp is None:
-            ResourceProgress.create(
-                student_id=g.student, resource_id=resource,
-                perc_consumed=perc, seconds_consumed=seconds,
-                completed=completed, last_access=now,
-                watched_seconds=watched_delta, coverage_bitmap=merged_bitmap,
-                coverage_perc=coverage_perc,
-                last_position_seconds=last_position,
-                max_position_seconds=last_position,
-                playback_rate_last=playback_rate)
-        else:
-            # watched_seconds acumula NO BANCO (COALESCE + delta), como o
-            # read_time do OVA: dois syncs concorrentes (duas abas) não se
-            # sobrescrevem. As demais colunas são marca d'água/último valor,
-            # cuja pior consequência numa corrida é atrasar um sync (auto-heal).
+        with db.atomic():
+            rp, _ = rastreio.pega_ou_cria(
+                ResourceProgress, {ResourceProgress.student_id: g.student.student_id,
+                                   ResourceProgress.resource_id: resource.resource_id},
+                {"last_access": now})
+            # Trechos em segundos só valem para a mídia em que foram medidos: o recurso pode
+            # ter outro vídeo em inglês, ou o vídeo pode ter sido trocado.
+            try:
+                guardados = json.loads(rp.segments) if rp.segments else []
+            except ValueError:
+                guardados = []
+            principal = {"segments": guardados, "bitmap": rp.coverage_bitmap, "perc": rp.coverage_perc or 0,
+                         "duration": rp.duration_seconds, "position": rp.last_position_seconds}
+            outras = outras_midias(rp.other_media)
+            ref = media_ref or rp.media_ref
+            desta = principal if rp.media_ref in (None, ref) else outras.get(ref, {})
+            # A duração cadastrada é a da versão principal; a da outra só o player sabe.
+            duracao = (normaliza_duracao(data.get("duration_s")) or normaliza_duracao(desta.get("duration"))
+                       or (normaliza_duracao(resource.duration_seconds) if desta is principal else None))
+            trechos = une_trechos(desta.get("segments"), data.get("segments"))
+            bitmap_novo = bitmap_dos_trechos(trechos, duracao) or data.get("coverage_bitmap")
+            merged_bitmap, coverage_perc = merge_bitmap(desta.get("bitmap"), bitmap_novo)
+            if desta is principal or trechos:
+                # (Só abrir a outra versão, sem assistir, não registra nada dela.)
+                desta = {"segments": trechos, "bitmap": merged_bitmap, "perc": coverage_perc,
+                         "duration": round(duracao) if duracao else desta.get("duration"),
+                         "position": last_position if last_position is not None else desta.get("position")}
+                ref, principal, outras = guarda_midia(rp.media_ref, principal, outras, ref, desta)
+            else:
+                ref = rp.media_ref
+            if resource.resource_type in ("video", "podcast") and (por_sessao or bitmap_novo is not None):
+                # Chegar ao fim não é assistir: arrastar a barra até o último segundo dispara
+                # "terminou" no player. Com a cobertura medida, é ela que conclui.
+                completed = False
+                perc = coverage_perc if por_sessao else perc
+            completed = completed or coverage_perc >= COVERAGE_COMPLETED_PERC
+
             updates = {
                 ResourceProgress.perc_consumed: max(rp.perc_consumed or 0, perc),
                 ResourceProgress.seconds_consumed: max(rp.seconds_consumed or 0, seconds),
                 ResourceProgress.completed: bool(rp.completed) or completed,
                 ResourceProgress.last_access: now,
-                ResourceProgress.coverage_bitmap: merged_bitmap,
-                ResourceProgress.coverage_perc: max(rp.coverage_perc or 0, coverage_perc),
+                ResourceProgress.media_ref: ref,
+                ResourceProgress.coverage_bitmap: principal["bitmap"],
+                ResourceProgress.coverage_perc: principal["perc"],
+                ResourceProgress.segments: (json.dumps(principal["segments"], separators=(",", ":"))
+                                            if principal["segments"] else None),
+                ResourceProgress.duration_seconds: principal["duration"],
+                ResourceProgress.last_position_seconds: principal["position"],
+                ResourceProgress.max_position_seconds: (
+                    max(rp.max_position_seconds or 0 if ref == rp.media_ref or rp.media_ref is None else 0,
+                        principal["position"]) if principal["position"] is not None else rp.max_position_seconds),
+                ResourceProgress.other_media: json.dumps(outras, separators=(",", ":")) if outras else None,
             }
-            if watched_delta:
-                updates[ResourceProgress.watched_seconds] = (
-                    fn.COALESCE(ResourceProgress.watched_seconds, 0) + watched_delta)
-            if last_position is not None:
-                updates[ResourceProgress.last_position_seconds] = last_position
-                updates[ResourceProgress.max_position_seconds] = max(
-                    rp.max_position_seconds or 0, last_position)
+            if por_sessao:
+                if watched_total or background_total:
+                    novos, fundo, _ = rastreio.aplica_total(
+                        g.student.student_id, session_id, rastreio.RECURSO, resource.resource_id,
+                        ativos=watched_total, fundo=background_total, agora=now)
+                    updates[ResourceProgress.watched_seconds] = rastreio.soma(
+                        ResourceProgress.watched_seconds, novos)
+                    updates[ResourceProgress.background_seconds] = rastreio.soma(
+                        ResourceProgress.background_seconds, fundo)
+            elif watched_delta:
+                updates[ResourceProgress.watched_seconds] = rastreio.soma(
+                    ResourceProgress.watched_seconds, watched_delta)
             if playback_rate is not None:
                 updates[ResourceProgress.playback_rate_last] = playback_rate
             (ResourceProgress
@@ -329,13 +400,16 @@ def save_ova_section_progress():
         if not isinstance(sections, list):
             return json.dumps({"Error": "Campo 'sections' deve ser uma lista"}), 400
 
+        session_id = data.get("session_id")
+        por_sessao = rastreio.sessao_valida(session_id)
         now = datetime.datetime.now()
         saved = 0
         # B7: o lote inteiro grava junto ou nada (várias linhas em ova_section_progress).
+        # Sempre na mesma ordem: duas abas travando as linhas em ordens diferentes dão deadlock.
+        lote = sorted((s for s in sections[:MAX_SECTIONS_PER_BATCH] if isinstance(s, dict)),
+                      key=lambda s: str(s.get("section_id") or ""))
         with db.atomic():
-            for item in sections[:MAX_SECTIONS_PER_BATCH]:
-                if not isinstance(item, dict):
-                    continue
+            for item in lote:
                 section_id = str(item.get("section_id") or "").strip()[:120]
                 if not section_id:
                     continue
@@ -343,41 +417,34 @@ def save_ova_section_progress():
                     seconds_delta = min(MAX_SECONDS_DELTA,
                                         max(0, int(item.get("seconds_delta", 0) or 0)))
                     visits_delta = max(0, int(item.get("visits_delta", 0) or 0))
-                    section_index = int(item.get("section_index", 0) or 0)
+                    seconds_total = rastreio.inteiro(item.get("seconds_total"), rastreio.MAX_SESSAO_S)
+                    visits_total = rastreio.inteiro(item.get("visits_total"), rastreio.MAX_VISITAS)
+                    words = rastreio.inteiro(item.get("words"), 100_000) or None
+                    section_index = max(0, int(item.get("section_index", 0) or 0))
                     scroll_perc = min(100, max(0, int(item.get("max_scroll_perc", 0) or 0)))
                 except (TypeError, ValueError, OverflowError):
                     continue  # item ruim não derruba o lote (mesma política de /events)
 
-                row = OVASectionProgress.get_or_none(
-                    (OVASectionProgress.student_id == g.student) &
-                    (OVASectionProgress.ova_id == ova) &
-                    (OVASectionProgress.section_id == section_id))
-                if row is None:
-                    OVASectionProgress.create(
-                        student_id=g.student, ova_id=ova, section_id=section_id,
-                        section_index=section_index, active_seconds=seconds_delta,
-                        max_scroll_perc=scroll_perc, visits=visits_delta,
-                        last_access=now)
-                else:
-                    # Acumulação NO BANCO (COALESCE + delta): duas abas do mesmo OVA
-                    # somam em vez de se sobrescrever — igual ao read_time (A.6).
-                    (OVASectionProgress
-                     .update({
-                         OVASectionProgress.active_seconds:
-                             fn.COALESCE(OVASectionProgress.active_seconds, 0) + seconds_delta,
-                         OVASectionProgress.visits:
-                             fn.COALESCE(OVASectionProgress.visits, 0) + visits_delta,
-                         OVASectionProgress.max_scroll_perc:
-                             max(row.max_scroll_perc or 0, scroll_perc),
-                         OVASectionProgress.section_index: section_index,
-                         OVASectionProgress.last_access: now,
-                     })
-                     .where((OVASectionProgress.student_id == g.student) &
-                            (OVASectionProgress.ova_id == ova) &
-                            (OVASectionProgress.section_id == section_id))
-                     .execute())
+                S = OVASectionProgress
+                row, _ = rastreio.pega_ou_cria(
+                    S, {S.student_id: g.student.student_id, S.ova_id: ova.ova_id, S.section_id: section_id},
+                    {"section_index": section_index, "last_access": now})
+                if por_sessao:
+                    seconds_delta, _, visits_delta = rastreio.aplica_total(
+                        g.student.student_id, session_id, rastreio.SECAO, ova.ova_id,
+                        section_id=section_id, ativos=seconds_total, visitas=visits_total, agora=now)
+                # Acumulação NO BANCO: duas abas do mesmo OVA somam em vez de se sobrescrever.
+                (S.update({
+                    S.active_seconds: rastreio.soma(S.active_seconds, seconds_delta),
+                    S.visits: rastreio.soma(S.visits, visits_delta),
+                    S.max_scroll_perc: max(row.max_scroll_perc or 0, scroll_perc),
+                    S.section_index: section_index,
+                    S.words: words or row.words,
+                    S.last_access: now,
+                 })
+                 .where(S.section_progress_id == row.section_progress_id)
+                 .execute())
                 saved += 1
-
 
         return json.dumps({"saved": saved}), 200
     except PeeweeException:

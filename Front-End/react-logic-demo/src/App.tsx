@@ -9,6 +9,9 @@ Plano 6 (B.1) — navegação no modelo Canvas: Minhas matérias → Matéria �
 (conteúdo → atividades → quiz). As abas Dashboard, Conteúdos, Atividades, Quiz e
 Professor Mediador foram fundidas; os links antigos são redirecionados.
 */
+import { reenviaPendentes } from "./services/envios";
+import { SAINDO } from "./services/sessaoRastreio";
+import { flush as flushEventos } from "./services/events";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar, STAFF_VIEWS, Topbar } from "./components/Sidebar";
 import { Login } from "./components/Login";
@@ -149,6 +152,13 @@ const App = () => {
     if (session) refreshProfile();
   }, [session, refreshProfile, lang]);
 
+  // Rastreio que ficou no navegador (queda de rede, aba morta pelo celular): vai agora.
+  useEffect(() => {
+    if (!session) return;
+    void reenviaPendentes();
+    void flushEventos();
+  }, [session]);
+
   // Fase 0 (E0.5) do Plano de Rastreabilidade: a flag local é só cache — quem
   // manda é o backend. Ao autenticar, conferimos se existe consentimento
   // GRAVADO: se não existe (navegador novo, POST que falhou), o modal volta;
@@ -239,6 +249,7 @@ const App = () => {
   }, [routeKey]);
 
   const logout = () => {
+    window.dispatchEvent(new Event(SAINDO));
     clearSession();
     setSession(null);
     setProfile(null);

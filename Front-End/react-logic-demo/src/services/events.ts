@@ -1,6 +1,8 @@
 /*
 D.1 — Fila de eventos de aprendizado (xAPI-lite) no cliente.
 
+A fila mora no navegador até o servidor confirmar (ver `flush`).
+
 Mesmo padrão do sync de progresso do OvaReader: os eventos são acumulados em
 memória e enviados em LOTE a cada 15 s (e no `pagehide`, com keepalive, para não
 perder os últimos ao fechar a aba). Assim um play/pause/seek ou uma resposta de
@@ -11,7 +13,9 @@ Uso:
   track("opened", "ova", ovaId, { perc: 0 });
   track("answered", "question", questionId, { correct, response_ms });
 */
-import { LearningEventInput, postEvents, getToken } from "./api";
+import { type LearningEventInput, getSession, getToken, postEvents } from "./api";
+import { definitivo } from "./envios";
+import { novoId } from "./ids";
 import { safeGet, safeSet } from "./storage";
 
 const FLUSH_INTERVAL_MS = 15_000;
@@ -24,24 +28,35 @@ const MAX_QUEUE = 50; // igual ao limite do backend por requisição
 // pessoa — o aluno já vem do token no backend.
 const SESSION_ID_KEY = "edubot.sessionId";
 
-const newId = (): string =>
-  typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-
 export function sessionId(): string {
   // O `typeof sessionStorage === "undefined"` que existia aqui NAO protegia o
   // caso real do iframe: o objeto existe, o acesso e que e negado. safeGet
   // cobre os dois (ver services/storage.ts).
   let id = safeGet("session", SESSION_ID_KEY);
   if (!id) {
-    id = newId();
+    id = novoId();
     safeSet("session", SESSION_ID_KEY, id);
   }
   return id;
 }
 
-let queue: LearningEventInput[] = [];
+// Eventos ainda não confirmados sobrevivem ao fechamento da aba. Cada um leva um `id`, e o
+// servidor ignora o repetido: reenviar não duplica. Separados por aluno.
+const FILA_KEY = "edubot.eventos";
+const MAX_GUARDADOS = 500;
+const chaveDaFila = () => `${FILA_KEY}.${getSession()?.student_id ?? 0}`;
+const guardados = (fila = chaveDaFila()): LearningEventInput[] => {
+  try {
+    const lista = JSON.parse(safeGet("local", fila) ?? "[]");
+    return Array.isArray(lista) ? lista : [];
+  } catch {
+    return [];
+  }
+};
+const guarda = (lista: LearningEventInput[], fila = chaveDaFila()) => safeSet("local", fila, JSON.stringify(lista.slice(-MAX_GUARDADOS)));
+
+let naFila = 0;
+let enviando = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
 
@@ -67,27 +82,57 @@ export function track(
 ) {
   // Sem sessão não há para quem atribuir o evento (o aluno vem do token).
   if (!getToken()) return;
-  queue.push({
-    verb,
-    object_type: objectType,
-    object_id: objectId ?? null,
-    // §2.1: o session_id acompanha TODO evento — quem chama não precisa lembrar.
-    context: { ...(context ?? {}), session_id: sessionId() },
-    occurred_at: new Date().toISOString()
-  });
+  guarda([
+    ...guardados(),
+    {
+      id: novoId(),
+      verb,
+      object_type: objectType,
+      object_id: objectId ?? null,
+      // §2.1: o session_id acompanha TODO evento — quem chama não precisa lembrar.
+      context: { ...(context ?? {}), session_id: sessionId() },
+      occurred_at: new Date().toISOString()
+    }
+  ]);
+  naFila += 1;
   ensureRunning();
   // Se encheu o lote, faz flush imediato para não estourar o limite do backend.
-  if (queue.length >= MAX_QUEUE) void flush();
+  if (naFila >= MAX_QUEUE) void flush();
 }
 
-export async function flush(keepalive = false): Promise<void> {
-  if (queue.length === 0 || !getToken()) return;
-  const batch = queue.splice(0, MAX_QUEUE);
+/** Envia o que está guardado, em lotes. `saindo`: a página pode morrer; não espera resposta. */
+export async function flush(saindo = false): Promise<void> {
+  if (!getToken() || (enviando && !saindo)) return;
+  naFila = 0;
+  const lotes: LearningEventInput[][] = [];
+  const fila = chaveDaFila();
+  const todos = guardados(fila);
+  for (let i = 0; i < todos.length; i += MAX_QUEUE) lotes.push(todos.slice(i, i + MAX_QUEUE));
+  if (lotes.length === 0) return;
+  const manda = async (lote: LearningEventInput[], keepalive: boolean) => {
+    // Trocou de aluno no meio: o resto é da fila de quem saiu, e o token já é de outro.
+    if (chaveDaFila() !== fila) throw new Error("outro aluno");
+    try {
+      await postEvents(lote, { keepalive });
+    } catch (erro) {
+      // O servidor leu e recusou o lote: insistir só travaria a fila.
+      if (!definitivo(erro)) throw erro;
+    }
+    const idos = new Set(lote.map((e) => e.id));
+    guarda(guardados(fila).filter((e) => !idos.has(e.id)), fila);
+  };
+  if (saindo) {
+    // O navegador limita o keepalive a 64 KB em voo: o lote mais novo vai agora e o resto
+    // fica guardado para a próxima visita.
+    void manda(lotes[lotes.length - 1], true).catch(() => undefined);
+    return;
+  }
+  enviando = true;
   try {
-    await postEvents(batch, { keepalive });
+    for (const lote of lotes) await manda(lote, false);
   } catch {
-    // Best-effort: em falha, devolve o lote à fila para tentar no próximo ciclo
-    // (a menos que seja o flush final de unload, quando não há próximo ciclo).
-    if (!keepalive) queue = batch.concat(queue);
+    /* sem rede: continua guardado para o próximo ciclo */
+  } finally {
+    enviando = false;
   }
 }

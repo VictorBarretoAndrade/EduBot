@@ -17,7 +17,10 @@ class LearningEvents(BaseModel):
     object_type = CharField(max_length=20)   # ova|resource|question|intervention|session
     object_id = IntegerField(null=True)
     context = JSONField(null=True)           # {perc, seconds, correct, response_ms, text...}
+    # Identidade dada pelo navegador (migration 032): reenviar um lote não duplica.
+    client_id = CharField(max_length=40, null=True)
     occurred_at = DateTimeField(default=datetime.datetime.now)
 
     class Meta:
         table_name = "learning_events"
+        indexes = ((("student_id", "client_id"), True),)

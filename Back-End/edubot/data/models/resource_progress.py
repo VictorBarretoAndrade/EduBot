@@ -30,6 +30,15 @@ class ResourceProgress(BaseModel):
     max_position_seconds = IntegerField(null=True)     # ponto mais avançado
     playback_rate_last = FloatField(null=True)         # última velocidade
 
+    # Migration 032 — medição por trechos.
+    segments = TextField(null=True)                    # JSON [[ini, fim], ...] em segundos
+    media_ref = CharField(max_length=64, null=True)    # a qual mídia os trechos pertencem
+    duration_seconds = IntegerField(null=True)         # duração vista pelo player
+    background_seconds = IntegerField(default=0)       # tocou com a aba escondida
+    # O recurso pode ter outro vídeo em inglês. As colunas acima são da mídia mais vista; o
+    # que foi visto das demais fica aqui: {ref: {segments, bitmap, perc, duration, position}}.
+    other_media = TextField(null=True)
+
     class Meta:
         # Nome explícito: o default do Peewee seria "resourceprogress", mas o
         # DDL (ddl_extra.sql) cria "resource_progress"

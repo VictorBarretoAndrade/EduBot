@@ -259,6 +259,13 @@ def _resource_state(res_row, ova_prog, has_quiz_attempt, lang="pt"):
         if res_row["rp_exists"]:
             perc = res_row["rp_perc"] or 0
             seconds = res_row["rp_seconds"] or 0
+            if rtype in ("video", "podcast"):
+                # Vídeo antigo guardava a POSIÇÃO em seconds_consumed; o assistido de verdade
+                # é watched_seconds. No áudio antigo, seconds_consumed já era tempo ouvido.
+                assistido = res_row.get("rp_watched") or 0
+                medido = assistido > 0 or bool(res_row.get("rp_coverage"))
+                seconds = assistido if medido and rtype == "video" else max(assistido, seconds)
+                perc = (res_row.get("rp_coverage") or 0) if medido else perc
             completed = bool(res_row["rp_completed"]) or perc >= MEDIA_COMPLETED_PERC
             consumed = completed or perc > 0 or seconds > 0
     elif rtype == "texto":
@@ -266,7 +273,7 @@ def _resource_state(res_row, ova_prog, has_quiz_attempt, lang="pt"):
         if ova_prog and ova_prog["exists"]:
             perc = ova_prog["perc_scrolled"] or 0
             seconds = ova_prog["read_time"] or 0
-            completed = perc >= TEXT_CONSUMED_PERC
+            completed = perc >= TEXT_CONSUMED_PERC or bool(ova_prog.get("completed"))
             consumed = perc > 0 or seconds > 0
     elif rtype == "quiz":
         consumed = has_quiz_attempt
@@ -339,6 +346,7 @@ def build_student_profile(student, lang="pt"):
             "exists": has,
             "read_time": r["read_time"] if has else 0,
             "perc_scrolled": r["perc_scrolled"] if has else 0,
+            "completed": bool(r["completed"]) if has else False,
         }
 
     # --- Recursos do curso + progresso do aluno (1 query, LEFT JOIN) --------
@@ -351,6 +359,8 @@ def build_student_profile(student, lang="pt"):
                         ResourceProgress.resource_progress_id.alias("rp_id"),
                         ResourceProgress.perc_consumed.alias("rp_perc"),
                         ResourceProgress.seconds_consumed.alias("rp_seconds"),
+                        ResourceProgress.watched_seconds.alias("rp_watched"),
+                        ResourceProgress.coverage_perc.alias("rp_coverage"),
                         ResourceProgress.completed.alias("rp_completed"))
                 .join(OVAs, on=(Resources.ova_id == OVAs.ova_id))
                 .join(Subjects, on=(OVAs.subject_id == Subjects.subject_id))
@@ -441,7 +451,7 @@ def build_student_profile(student, lang="pt"):
         if quiz:
             gate = ova["quiz_gate_perc"] or 0
             ovas_data[-1]["quiz"] = {**quiz, "leitura_minima": gate,
-                                     "liberado": (prog["perc_scrolled"] or 0) >= gate}
+                                     "liberado": bool(prog["completed"]) or (prog["perc_scrolled"] or 0) >= gate}
 
     perc_consumed = round(100 * consumed_resources / total_resources) if total_resources else 0
 

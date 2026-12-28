@@ -10,6 +10,10 @@ class OVAProgress(BaseModel):
     ova_id = ForeignKeyField(OVAs, backref="ova_progress", on_delete="cascade", on_update="cascade")
     read_time = IntegerField(null=True)  # seconds
     perc_scrolled = IntegerField(null=True)  # 0-100
+    # Migration 032: faixas de 1% do texto que ficaram na tela ('0'/'1'). perc_scrolled é a
+    # contagem delas; antes era o ponto mais baixo da rolagem (apertar End marcava 100%).
+    scroll_bitmap = CharField(max_length=100, null=True)
+    words = IntegerField(null=True)            # palavras do módulo: tempo esperado de leitura
     completed = BooleanField(default=False)
     last_access = DateTimeField(null=True)
 

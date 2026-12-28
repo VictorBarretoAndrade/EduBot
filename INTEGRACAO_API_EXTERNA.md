@@ -490,6 +490,7 @@ Todos exigem chave e ficam sob `/api/v1/`. Todos são `GET`, exceto o `POST /col
 | `/tracking/events` | `?recurso=eventos` | `tracking:read` | Eventos (`?since=`, `?verb=`, `?after_id=`) |
 | `/tracking/progress` | `?recurso=progresso` | `tracking:read` | Progresso por OVA |
 | `/tracking/sections` | `?recurso=secoes` | `tracking:read` | Leitura por seção |
+| `/tracking/media` | (não tem) | `tracking:read` | Vídeo e áudio: tempo, cobertura e trechos assistidos (`?ova_id=`, `?after_id=`) |
 | `/metrics/mastery` | `?recurso=dominio` | `metrics:read` | Domínio médio por competência |
 | `/metrics/questions` | `?recurso=questoes_desempenho` | `metrics:read` | Taxa de acerto por questão |
 | `/metrics/coverage` | — | `metrics:read` | Cobertura de conteúdo |

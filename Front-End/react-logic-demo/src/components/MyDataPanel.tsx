@@ -20,8 +20,8 @@ const PURPOSE_LABEL: Record<Consent["purpose"], { pt: string; en: string; desc_p
   tracking_pedagogico: {
     pt: "Acompanhamento pedagógico",
     en: "Learning progress tracking",
-    desc_pt: "Registra os recursos que você usa e o seu desempenho para orientar seus estudos. É a base do serviço: informado, não opcional.",
-    desc_en: "Tracks the resources you use and your performance to guide your studies. Essential for the service: required, not optional."
+    desc_pt: "Registra o que você lê, assiste e responde, e por quanto tempo, para orientar seus estudos. Seu professor vê esses dados, e você os vê em “Meu progresso”. É a base do serviço: informado, não opcional.",
+    desc_en: "Records what you read, watch, and answer, and for how long, to guide your studies. Your teacher can see this data, and you can see it under “My progress”. Essential for the service: required, not optional."
   },
   ia_sobre_dados: {
     pt: "IA sobre os seus dados",

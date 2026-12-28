@@ -11,9 +11,10 @@ Segurança: o front libera a rota só para professor e coordenação, mas quem g
 escopo (aluno do mesmo curso) é o backend (404 fora dele).
 */
 import { useEffect, useRef, useState } from "react";
-import { StudentProfile, TurmaStudent, getTurma, getTutorStudent } from "../services/api";
+import { StudentProfile, TurmaStudent, getAtividadeDoAluno, getTurma, getTutorStudent } from "../services/api";
 import { useLanguage, useT } from "../i18n";
 import { AtividadePorModulo, DominioPorMateria } from "./DominioPorMateria";
+import { OndeOTempoFoi } from "./OndeOTempoFoi";
 import { classLabel } from "./SubjectBlock";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { ErroDeCarga, Numeros } from "./professor/comum";
@@ -155,6 +156,11 @@ export const TutorStudentDetail = ({ studentId, onBack }: TutorStudentDetailProp
       <section aria-labelledby="fez">
         <h2 id="fez" className="h-sec mb-4 text-ink">{t("O que já fez", "What they've done")}</h2>
         <AtividadePorModulo ovas={profile.ovas} />
+      </section>
+
+      <section aria-labelledby="tempo">
+        <h2 id="tempo" className="h-sec mb-4 text-ink">{t("Onde o tempo foi", "Where the time went")}</h2>
+        <OndeOTempoFoi key={studentId} carrega={() => getAtividadeDoAluno(studentId)} ovas={profile.ovas} />
       </section>
     </div>
   );
