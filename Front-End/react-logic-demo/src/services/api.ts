@@ -558,6 +558,8 @@ export interface TurmaStudent {
   // intervenção do professor. Opcional: backend antigo não envia.
   revisoes_vencidas?: number;
   risco?: StudentRisk;
+  /** Migration 035: última vez que alguém da equipe falou com o aluno. */
+  ultimo_contato?: { tipo: string; autor: string | null; quando: string };
 }
 
 export interface StudentRisk {
@@ -609,6 +611,23 @@ export const getTurma = (scope?: TutorScope) =>
   request<{ total: number; alunos: TurmaStudent[] }>(withTutorScope("/tutor/turma", scope));
 export const getTutorAlerts = (scope?: TutorScope) =>
   request<{ alertas: TutorAlert[] }>(withLang(withTutorScope("/tutor/alerts", scope, false)));
+
+// Migration 035 — o que a equipe fez com o aluno.
+export interface AcaoComAluno {
+  action_id: number;
+  tipo: string;
+  texto: string | null;
+  resultado: "acompanhar" | "resolvido" | null;
+  autor: string | null;
+  quando: string;
+  /** Só em recado ao aluno: se ele já abriu ou dispensou. */
+  visto: boolean | null;
+}
+export const getAcoes = (alunoId: number) => request<{ acoes: AcaoComAluno[] }>(`/tutor/student/${alunoId}/actions`);
+export const postAcao = (alunoId: number, kind: "mensagem" | "conversa", text: string, outcome?: "acompanhar" | "resolvido") =>
+  request<{ acoes: AcaoComAluno[] }>(`/tutor/student/${alunoId}/actions`, { method: "POST", body: { kind, text, outcome } });
+export const putResultado = (acaoId: number, outcome: "acompanhar" | "resolvido") =>
+  request<{ ok: boolean }>(`/tutor/actions/${acaoId}`, { method: "PUT", body: { outcome } });
 
 // Migration 034 — atividade com prazo: um módulo passado a uma turma.
 export type SituacaoAtividade = "feita" | "feita_atrasada" | "atrasada" | "fazendo" | "nao_comecou";

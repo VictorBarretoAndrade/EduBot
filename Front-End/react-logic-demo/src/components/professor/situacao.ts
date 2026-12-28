@@ -106,6 +106,18 @@ export const proximoPassoDe = (a: TurmaStudent, t: T): string => {
   return t("Ver o alerta aberto", "Check the open alert");
 };
 
+const NOME_ACAO: Record<string, [string, string]> = {
+  mensagem: ["Mensagem enviada", "Message sent"],
+  conversa: ["Conversa registrada", "Conversation logged"],
+  outro: ["Anotação", "Note"],
+  alerta_tratado: ["Alerta tratado", "Alert handled"],
+  recado_aprovado: ["Recado da Learnia aprovado", "Learnia message approved"],
+  recado_recusado: ["Recado da Learnia recusado, nada foi enviado", "Learnia message declined, nothing was sent"],
+  senha_redefinida: ["Senha temporária gerada", "Temporary password created"]
+};
+/** Nome do que a equipe fez com o aluno (tipos de services/student_actions.py). */
+export const nomeDaAcao = (tipo: string, t: T): string => (NOME_ACAO[tipo] ? t(...NOME_ACAO[tipo]) : tipo.replace(/_/g, " "));
+
 const NOME_SINAL: Record<string, [string, string]> = {
   inatividade: ["ausência", "time away"],
   erro_quiz: ["erros no quiz", "quiz mistakes"],

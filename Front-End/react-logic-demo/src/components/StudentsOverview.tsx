@@ -14,7 +14,7 @@ import { META } from "./ui/Dominio";
 import { StatusIcon, StatusKind } from "./ui/Relevo";
 import { useCorte } from "./professor/comum";
 import { ItemAlerta, ItemRecado, textoDoAlerta, urgencia, type Pendencias } from "./professor/pendencias";
-import { maiuscula, motivoDe, proximoPassoDe, riscoEmDetalhe, sinaisDe, situacaoDe, ultimoAcesso, type Situacao } from "./professor/situacao";
+import { maiuscula, motivoDe, nomeDaAcao, proximoPassoDe, riscoEmDetalhe, sinaisDe, situacaoDe, ultimoAcesso, type Situacao } from "./professor/situacao";
 
 interface Linha {
   aluno: TurmaStudent;
@@ -129,8 +129,20 @@ export const StudentsOverview = ({ alunos, matriz, pend, materiaDoErro }: {
         <div title={riscoEmDetalhe(aluno, t)}>
           {principal.map((m, i) => <p key={i} className="text-ink">{m}</p>)}
           {!semSinal && outros.map((m, i) => <p key={i} className="text-sm text-muted">{m}</p>)}
+          {aluno.ultimo_contato && (
+            <p className="text-sm text-muted">
+              {[nomeDaAcao(aluno.ultimo_contato.tipo, t), formatDate(aluno.ultimo_contato.quando, lang), aluno.ultimo_contato.autor].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </div>
-        {passo ? <span className="passo text-ink" data-rotulo={t("Próximo passo: ", "Next step: ")}>{passo}</span> : <span />}
+        {passo ? (
+          <span className="passo text-ink" data-rotulo={t("Próximo passo: ", "Next step: ")}>
+            {/* Passo que é falar com o aluno abre a ficha com a mensagem pronta para escrever. */}
+            {!rotina && !semSinal && passo === proximoPassoDe(aluno, t)
+              ? <a href={`#/aluno/${id}/mensagem`} className="underline underline-offset-4">{passo}<span className="sr-only">: {aluno.nome}</span></a>
+              : passo}
+          </span>
+        ) : <span />}
         <div className="acoes">
           {n > 0 && (
             <button

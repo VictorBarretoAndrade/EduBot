@@ -13,7 +13,7 @@ resultado numa planilha, sem ninguém mexer no banco.
 | 0 | Consertos rápidos de texto, risco explicado, consentimentos da demonstração | Feito |
 | 1 | Editar, retirar do ar e duplicar módulo publicado | Feito |
 | 2 | Atividade com prazo por turma | Feito |
-| 3 | Registrar a ação com o aluno | A fazer |
+| 3 | Registrar a ação com o aluno | Feito |
 | 4 | Cadastro por planilha, turmas e desativação | A fazer |
 | 5 | Relatório em planilha | A fazer |
 

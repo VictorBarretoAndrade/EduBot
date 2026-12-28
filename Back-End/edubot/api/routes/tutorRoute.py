@@ -13,6 +13,7 @@ from peewee import Case, JOIN, PeeweeException, fn
 import json
 
 from edubot.data.models.students import Students
+from edubot.data.models.student_actions import StudentActions
 from edubot.data.models.base import db
 from edubot.data.models.ova_progress import OVAProgress
 from edubot.data.models.attempts import Attempts
@@ -40,6 +41,7 @@ from edubot.data.models.review_schedule import ReviewSchedule
 from edubot.services.coverage import coverage_gaps
 from edubot.services import classes as classes_service
 from edubot.services import rastreio
+from edubot.services import student_actions
 from edubot.services.atividade import atividade_do_aluno, videos_da_turma
 from edubot.services.ova_content import competency_in_course, visible_in_course
 from edubot.services.risk import compute_risk
@@ -312,6 +314,11 @@ def tutor_turma():
         alunos = _student_summaries(_turma_students(_class_arg()))
         if subject_id is not None:
             alunos = _apply_subject(alunos, subject_id)
+        # Último contato da equipe, para dois professores não chamarem o mesmo aluno.
+        contatos = student_actions.last_contacts([a["student_id"] for a in alunos])
+        for a in alunos:
+            if a["student_id"] in contatos:
+                a["ultimo_contato"] = contatos[a["student_id"]]
         # ordena por mais críticos primeiro (mais alertas, depois menos consumo)
         alunos.sort(key=lambda a: (-a["alertas_abertos"], a["consumo_percentual"]))
         return json.dumps({"total": len(alunos), "alunos": alunos}, default=str), 200
@@ -376,8 +383,12 @@ def tutor_alert_ack():
                  .first())
         if alert is None:
             return json.dumps({"Error": "Alerta não encontrado"}), 404
-        alert.read = True
-        alert.save()
+        with db.atomic():
+            # Só a primeira vez registra: dois cliques não viram duas ações.
+            if (Alerts.update(read=True)
+                    .where((Alerts.alert_id == alert.alert_id) & (Alerts.read == False)).execute()):
+                student_actions.record(alert.__data__["student_id"], g.student, "alerta_tratado",
+                                       alert.message, alert_id=alert.alert_id)
         return json.dumps({"ok": True, "alert_id": alert_id}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
@@ -425,6 +436,8 @@ def tutor_reset_password():
             if claimed:
                 (Students.update(student_password=hashed)
                  .where(Students.student_id == student.student_id).execute())
+                student_actions.record(student.student_id, g.student, "senha_redefinida",
+                                       alert_id=alert.alert_id)
         if not claimed:
             return json.dumps({"Error": "Este pedido já foi atendido. Peça ao aluno para solicitar de novo."}), 409
         return json.dumps({"ok": True, "aluno": student.student_name, "ra": student.ra,
@@ -648,6 +661,9 @@ def tutor_queue_approve():
             alert.read = True
             alert.save()
             _set_decision_outcome(alert.decision_id, "aceita")
+            student_actions.record(alert.__data__["student_id"], g.student, "recado_aprovado",
+                                   (alert.proposed_action or {}).get("mensagem_aluno") or alert.message,
+                                   alert_id=alert.alert_id, intervention_id=done.get("intervention_id"))
         return json.dumps({"ok": True, "alert_id": alert.alert_id, "executado": done}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
@@ -668,6 +684,9 @@ def tutor_queue_reject():
             alert.read = True
             alert.save()
             _set_decision_outcome(alert.decision_id, "dispensada")
+            student_actions.record(alert.__data__["student_id"], g.student, "recado_recusado",
+                                   (alert.proposed_action or {}).get("mensagem_aluno") or alert.message,
+                                   alert_id=alert.alert_id)
         return json.dumps({"ok": True, "alert_id": alert.alert_id}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
@@ -928,6 +947,58 @@ def _sobre_aluno(student_id, monta):
         if student is None:
             return json.dumps({"Error": "Aluno não encontrado nesta turma."}), 404
         return json.dumps(monta(student, lang=get_lang()), default=str), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
+
+
+@app_tutor.route("/tutor/student/<int:student_id>/actions", methods=["GET", "POST"])
+@require_auth
+def tutor_student_actions(student_id):
+    """Migration 035 — o que a equipe fez com o aluno. POST {kind, text, outcome?}:
+    `mensagem` chega ao aluno; `conversa` e `outro` ficam só para a equipe."""
+    if not _is_tutor():
+        return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    if request.method == "GET":
+        return _sobre_aluno(student_id, student_actions.history)
+    data = get_payload()
+    kind, text, outcome = data.get("kind"), data.get("text"), data.get("outcome")
+    text = text.strip() if isinstance(text, str) else ""
+    if kind not in student_actions.MANUAL:
+        return json.dumps({"Error": "Tipo de ação inválido."}), 400
+    if not text or len(text) > student_actions.TEXT_MAX:
+        return json.dumps({"Error": f"Escreva de 1 a {student_actions.TEXT_MAX} caracteres."}), 400
+    if outcome not in (None, *student_actions.OUTCOMES):
+        return json.dumps({"Error": "Resultado inválido."}), 400
+
+    def grava(student, lang):
+        if kind == "mensagem":
+            student_actions.send_message(student, g.student, text)
+        else:
+            student_actions.record(student.student_id, g.student, kind, text, outcome=outcome)
+        return student_actions.history(student, lang)
+    return _sobre_aluno(student_id, grava)
+
+
+@app_tutor.route("/tutor/actions/<int:action_id>", methods=["PUT"])
+@require_auth
+def tutor_action_outcome(action_id):
+    """Marca uma conversa como resolvida (ou volta a acompanhar)."""
+    if not _is_tutor():
+        return json.dumps({"Error": "Acesso restrito a tutores."}), 403
+    outcome = get_payload().get("outcome")
+    if outcome not in student_actions.OUTCOMES:
+        return json.dumps({"Error": "Resultado inválido."}), 400
+    try:
+        do_curso = Students.select(Students.student_id).where(Students.course_id == g.student.course_id)
+        mudou = (StudentActions.update(outcome=outcome)
+                 .where((StudentActions.action_id == action_id) & StudentActions.kind.in_(("conversa", "outro")) &
+                        StudentActions.student_id.in_(do_curso)).execute())
+        if not mudou and not StudentActions.select().where(
+                (StudentActions.action_id == action_id) & (StudentActions.outcome == outcome) &
+                StudentActions.student_id.in_(do_curso)).exists():
+            return json.dumps({"Error": "Registro não encontrado"}), 404
+        return json.dumps({"ok": True}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500

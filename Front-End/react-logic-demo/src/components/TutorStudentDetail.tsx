@@ -18,6 +18,7 @@ import { OndeOTempoFoi } from "./OndeOTempoFoi";
 import { classLabel } from "./SubjectBlock";
 import { RelevoLoader } from "./brand/RelevoLoader";
 import { ErroDeCarga, Numeros } from "./professor/comum";
+import { Contato } from "./professor/Contato";
 import { maiuscula, motivoDe, partesDoRisco, proximoPassoDe, situacaoDe, ultimoAcesso } from "./professor/situacao";
 import { IconeEstado, kindOf } from "./ui/Dominio";
 import { StatusIcon } from "./ui/Relevo";
@@ -153,6 +154,8 @@ export const TutorStudentDetail = ({ studentId, onBack }: TutorStudentDetailProp
           ]}
         />
       </header>
+
+      <Contato key={studentId} alunoId={studentId} nome={est.nome} />
 
       <section aria-labelledby="sabe">
         <h2 id="sabe" className="h-sec mb-4 text-ink">{t("O que já sabe", "What they already know")}</h2>
