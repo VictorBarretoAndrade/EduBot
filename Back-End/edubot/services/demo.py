@@ -53,6 +53,10 @@ KIND_TEST_STUDENT = "aluno_teste"
 KIND_SAMPLE = "exemplo"
 KIND_CREATED = "criado"
 
+# Tetos do curso de demonstração.
+MAX_STUDENTS = 60
+MAX_CLASSES = 8
+
 CONSENT_PURPOSES = ("tracking_pedagogico", "ia_sobre_dados", "imagem_voz", "ranking_turma")
 # Quem entra na demonstração é uma pessoa de verdade: só o que a política de privacidade
 # avisa que já vem ligado. Voz na nuvem e ranking ficam para ela escolher.

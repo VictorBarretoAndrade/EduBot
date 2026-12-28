@@ -38,3 +38,6 @@ class Students(BaseModel):
     # Migration 028: turma do aluno (tabela classes). NULL = sem turma: vê todas as
     # matérias do curso. Sem FK pelo mesmo motivo do demo_owner_id.
     class_id = IntegerField(null=True)
+    # Migration 036: senha temporária (troca antes de usar) e conta desativada.
+    must_change_password = BooleanField(default=False)
+    deactivated_at = DateTimeField(null=True)

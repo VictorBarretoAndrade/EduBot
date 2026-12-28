@@ -44,6 +44,7 @@ from edubot.api.routes.demoRoute import app_demo
 # Geração de OVAs por IA: autoria do professor (rascunho -> publicação).
 from edubot.api.routes.authoringRoute import app_authoring
 from edubot.api.routes.assignmentRoute import app_assignment
+from edubot.api.routes.rosterRoute import app_roster
 
 # Create the Flask app and configure CORS
 # A.3: CORS restrito à(s) origem(ns) do frontend por env (antes liberava
@@ -143,6 +144,7 @@ app.register_blueprint(app_certificate)
 app.register_blueprint(app_demo)
 app.register_blueprint(app_authoring)
 app.register_blueprint(app_assignment)
+app.register_blueprint(app_roster)
 
 def check_secret(secret, default, proxy_hops):
     """Na nuvem (atrás do proxy) o servidor não sobe com o segredo público: com ele,

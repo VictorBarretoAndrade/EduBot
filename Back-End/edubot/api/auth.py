@@ -119,7 +119,19 @@ def get_current_student():
     student_id = verify_token(header[len("Bearer "):].strip())
     if student_id is None:
         return None
-    return Students.get_or_none(Students.student_id == student_id)
+    # Conta desativada (migration_036): o token antigo deixa de valer na hora.
+    return Students.get_or_none((Students.student_id == student_id) & Students.deactivated_at.is_null())
+
+
+# Com senha temporária, só a troca de senha responde.
+CHANGE_PASSWORD_PATH = "/login/change-password"
+
+
+def _blocked_by_password(student):
+    if student.must_change_password and request.path != CHANGE_PASSWORD_PATH:
+        return json.dumps({"error": "password_change_required",
+                           "Error": "Troque a senha temporária para continuar."}), 403
+    return None
 
 
 def require_auth(view):
@@ -134,7 +146,7 @@ def require_auth(view):
         if student is None:
             return json.dumps({"Error": "Não autenticado"}), 401
         g.student = student
-        return view(*args, **kwargs)
+        return _blocked_by_password(student) or view(*args, **kwargs)
     return wrapper
 
 
@@ -159,6 +171,9 @@ def require_roles(*allowed):
             if student is None:
                 return json.dumps({"Error": "Não autenticado"}), 401
             g.student = student
+            blocked = _blocked_by_password(student)
+            if blocked:
+                return blocked
             role = getattr(student, "role", "aluno") or "aluno"
             if role in allowed or bool(getattr(student, "is_admin", False)):
                 return view(*args, **kwargs)

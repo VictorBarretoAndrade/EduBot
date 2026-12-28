@@ -125,7 +125,8 @@ def _subject_arg():
 
 def _turma_students(class_id=None):
     course_id = g.student.course_id
-    cond = (Students.course_id == course_id) & (Students.role == "aluno") & _class_cond(class_id)
+    cond = ((Students.course_id == course_id) & (Students.role == "aluno") & _class_cond(class_id) &
+            Students.deactivated_at.is_null())
     # Migration 026: no curso-sandbox do modo DEMO a turma é pequena e criada pelo
     # próprio coordenador — lista todo mundo, inclusive quem ainda não estudou.
     if getattr(course_id, "is_demo", False):
@@ -434,7 +435,7 @@ def tutor_reset_password():
                        .where((Alerts.alert_id == alert.alert_id) & (Alerts.read == False))
                        .execute())
             if claimed:
-                (Students.update(student_password=hashed)
+                (Students.update(student_password=hashed, must_change_password=True)
                  .where(Students.student_id == student.student_id).execute())
                 student_actions.record(student.student_id, g.student, "senha_redefinida",
                                        alert_id=alert.alert_id)

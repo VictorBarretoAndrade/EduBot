@@ -2,9 +2,9 @@
 
 # Import necessary libraries
 import logging
-from flask import Blueprint, request
+from flask import Blueprint, g, request
 from edubot.api.http import get_payload
-from peewee import PeeweeException # ORM library
+from peewee import PeeweeException, fn # ORM library
 import json
 
 # Import ORM classes used in the routes
@@ -16,12 +16,22 @@ from edubot.data.models.courses import Courses
 # A.3: rate-limit contra força bruta (RA enumerável, senha do seed = RA)
 from edubot.api.auth import (MAX_LOGIN_ID_CHARS, generate_token, hash_password, is_hashed,
                              login_throttled, password_login_enabled,
-                             record_login_failure, verify_password)
+                             record_login_failure, require_auth, verify_password)
 
 from edubot.services import access_log
 
 # Create a route blueprint as a reusable component
 app_login = Blueprint('login', __name__)
+
+def _find_account(login):
+    """Conta ativa pelo RA; se não houver, pelo nome, desde que seja de uma pessoa só."""
+    active = Students.deactivated_at.is_null()
+    by_ra = Students.select().where((fn.LOWER(Students.ra) == login.lower()) & active).first()
+    if by_ra is not None:
+        return by_ra
+    by_name = list(Students.select().where((fn.LOWER(Students.student_name) == login.lower()) & active).limit(2))
+    return by_name[0] if len(by_name) == 1 else None
+
 
 # Define a route to verify if a user is in the database
 @app_login.route("/login", methods=["POST"])
@@ -43,12 +53,7 @@ def login():
                 return json.dumps({"Error": "Muitas tentativas. Tente novamente em instantes."}), 429, {"Retry-After": "60"}
 
             # Retrieve the student trying to log in (aceita RA ou nome de usuário)
-            from peewee import fn
-            student = (Students
-                       .select()
-                       .where((fn.LOWER(Students.ra) == ra.lower()) |
-                              (fn.LOWER(Students.student_name) == ra.lower()))
-                       .first())
+            student = _find_account(ra)
 
             # Fase 4d (A5): a comparação em texto plano virou verificação por
             # hash. Senhas legadas do seed (texto plano) ainda são aceitas UMA
@@ -91,6 +96,8 @@ def login():
                 "role": getattr(student, "role", "aluno") or "aluno",
                 "token": generate_token(student.student_id)
             }
+            if student.must_change_password:
+                body["must_change_password"] = True
             # Campo opcional: só aparece para contas de demo (como no demoRoute).
             demo_kind = getattr(student, "demo_kind", None)
             if demo_kind:
@@ -105,6 +112,35 @@ def login():
         return "Wrong Request Methods. Only POST Allowed", 405
 
 
+MIN_PASSWORD = 8
+
+
+@app_login.route("/login/change-password", methods=["POST"])
+@require_auth
+def change_password():
+    """Troca a própria senha (obrigatória no primeiro acesso com senha temporária)."""
+    if not password_login_enabled():
+        return json.dumps({"Error": "A entrada por RA e senha está desligada."}), 403
+    data = get_payload()
+    current, new = data.get("current"), data.get("new")
+    if not isinstance(current, str) or not isinstance(new, str) or len(current) > 200:
+        return json.dumps({"Error": "Informe a senha atual e a nova."}), 400
+    if login_throttled(f"change:{g.student.student_id}", request.remote_addr or "?"):
+        return json.dumps({"Error": "Muitas tentativas. Tente novamente em instantes."}), 429, {"Retry-After": "60"}
+    if not verify_password(current, g.student.student_password):
+        record_login_failure(request.remote_addr or "?")
+        return json.dumps({"error": "wrong_password", "Error": "A senha atual não confere."}), 400
+    if not MIN_PASSWORD <= len(new) <= 200 or new.strip().lower() == str(g.student.ra).lower() or new == current:
+        return json.dumps({"error": "weak_password", "Error": "A nova senha precisa ter 8 caracteres ou mais e ser diferente da atual e da matrícula."}), 400
+    try:
+        Students.update(student_password=hash_password(new), must_change_password=False).where(
+            Students.student_id == g.student.student_id).execute()
+        return json.dumps({"ok": True}), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
+
+
 # Plano 6 — "Esqueci minha senha". Não há e-mail cadastrado nem envio de e-mail
 # na plataforma: o pedido vira um alerta para a coordenação/professor da turma
 # (Minha turma), que gera uma senha temporária e a entrega ao aluno.
@@ -115,7 +151,6 @@ FORGOT_TYPE = "redefinir_senha"
 @app_login.route("/login/forgot-password", methods=["POST"])
 def forgot_password():
     import datetime
-    from peewee import fn
     from edubot.data.models.alerts import Alerts
 
     if not password_login_enabled():
@@ -132,11 +167,7 @@ def forgot_password():
             return json.dumps({"Error": "Muitas tentativas. Tente novamente em instantes."}), 429, {"Retry-After": "60"}
         record_login_failure(request.remote_addr or "?")
 
-        student = (Students
-                   .select()
-                   .where((fn.LOWER(Students.ra) == ra.lower()) |
-                          (fn.LOWER(Students.student_name) == ra.lower()))
-                   .first())
+        student = _find_account(ra)
         if student is None:
             return generic
         pending = (Alerts

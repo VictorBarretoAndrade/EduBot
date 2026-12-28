@@ -239,7 +239,9 @@ def active_student_ids():
         for row in query:
             if row[0] is not None:
                 ids.add(row[0])
-    return ids
+    # Conta desativada (migration_036) não recebe aviso nem gera alerta.
+    return ids - {sid for (sid,) in Students.select(Students.student_id)
+                  .where(Students.deactivated_at.is_null(False)).tuples()}
 
 
 ALERT_EXPIRY_DAYS = 14

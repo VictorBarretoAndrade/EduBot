@@ -35,7 +35,7 @@ def class_in_course(class_id, course_id):
 def students_of(course_id, class_id):
     """Todos os alunos da turma, inclusive quem nunca entrou (é quem o professor mais precisa ver)."""
     return list(Students.select().where((Students.course_id == course_id) & (Students.role == "aluno") &
-                                        (Students.class_id == class_id))
+                                        (Students.class_id == class_id) & Students.deactivated_at.is_null())
                 .order_by(Students.student_name, Students.student_id).limit(MAX_CLASS))
 
 
