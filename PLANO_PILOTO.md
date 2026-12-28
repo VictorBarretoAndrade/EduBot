@@ -30,7 +30,7 @@ maior e depende de decisões do Victor.
 
 ## 2. Atividade com prazo (migration 034)
 - Tabela `assignments`: módulo, turma, prazo, recado e quem passou. Uma atividade por módulo e turma.
-- "Feita" = leitura concluída e quiz respondido (se houver quiz). Guarda o momento em que ficou pronta, para separar "no prazo"
+- "Feita" = leitura concluída e ao menos uma questão certa (se houver quiz), a mesma regra da bandeira do aluno. Guarda o momento em que ficou pronta, para separar "no prazo"
   de "depois do prazo".
 - Professor: na página da turma, "Passar atividade" e a lista com quantos fizeram, e quem ainda não.
 - Aluno: o que vence primeiro aparece no início, com a data por extenso.
@@ -42,9 +42,13 @@ maior e depende de decisões do Victor.
 - Alerta tratado e recado aprovado passam a gravar quem e quando.
 
 ## 4. Cadastro (migration 036)
-- Importar planilha CSV: nome, matrícula, turma. Mostra o que vai acontecer antes de gravar; repetir a mesma planilha não duplica.
+- Na página da turma, colar ou escolher um CSV com nome e matrícula. Mostra o que vai acontecer antes de gravar; repetir a mesma planilha não duplica.
 - Criar turma e escolher as matérias dela. Desativar aluno sem apagar o histórico.
 - Só a coordenação. Curso real e demonstração, com limite na demonstração.
+- Conta nova recebe senha temporária, mostrada uma vez, e a pessoa cria a dela no primeiro acesso. Depois pode trocar em
+  "Privacidade e dados".
+- Na demonstração a matrícula ganha um prefixo (`d2-1234`), para um visitante não ocupar a de um aluno de verdade.
+- A coluna da matrícula passa de 10 para 50 caracteres.
 - **Falta decidir (Victor):** senha entregue pelo professor ou login Google da instituição; se o professor só vê as turmas dele.
 
 ## 5. Relatório
@@ -56,4 +60,7 @@ Nota mínima e certificado (empresa), LTI e login institucional (faculdade), pá
 questão e exportação do módulo (professor), exclusão de dados com fila própria e responsável por menor de idade (antes de aluno real).
 
 ## Para publicar um dia
+**Antes de tudo: as migrations 033 a 036 ainda não rodaram num MySQL de verdade** (nesta máquina não há Docker nem MySQL; os testes
+usam SQLite). Ensaie numa cópia do banco, duas vezes, como foi feito com a 032.
+
 Migrations 033 em diante **antes** de recriar o Flask (`bash deploy.sh migrar <arquivo>`), depois `imagens`, `trocar` e `front`.
