@@ -123,7 +123,8 @@ def listar_competencias_fracas(ctx, **_):
     pm = mastery_map(student.student_id)
     rows = []
     for comp in _course_competencies(student):
-        total = Questions.select().where(Questions.competency_id == comp.competency_id).count()
+        total = Questions.select().where((Questions.competency_id == comp.competency_id) &
+                                         (Questions.retired == False)).count()
         correct = (Answers
                    .select()
                    .join(Questions, on=(Answers.question_id == Questions.question_id))
@@ -237,7 +238,9 @@ def listar_questoes_reforco(ctx, competency_id=None, **_):
         "question_id": q.question_id,
         "enunciado": q.statement,
     } for q in _visible_rows(ctx.get("student"),
-                             Questions.select().where(Questions.competency_id == competency_id))]
+                             Questions.select().where(
+                                 (Questions.competency_id == competency_id) &
+                                 (Questions.retired == False)))]
     return {"competency_id": competency_id, "questoes": questoes}
 
 
@@ -258,7 +261,7 @@ def criar_ova_personalizada(ctx, target_competency_id=None, titulo="OVA de refor
     ] if resource_ids else []
     valid_questions = [
         q.question_id for q in _visible_rows(student, Questions.select(Questions.question_id, Questions.ova_id).where(
-            (Questions.question_id.in_(question_ids)) &
+            (Questions.question_id.in_(question_ids)) & (Questions.retired == False) &
             (Questions.competency_id == target_competency_id)))
     ] if question_ids else []
 

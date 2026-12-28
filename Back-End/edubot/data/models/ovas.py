@@ -31,3 +31,5 @@ class OVAs(BaseModel):
     # foi criado (a matéria é compartilhada entre cursos via Offerings, e a demo
     # tem curso-sandbox próprio). NULL = todos os cursos que oferecem a matéria.
     course_id = IntegerField(null=True)
+    # Migration 033: preenchido = fora do ar (ninguém vê; o progresso dos alunos fica).
+    unpublished_at = DateTimeField(null=True)

@@ -91,6 +91,8 @@ export interface DraftQuestion {
   rationale?: string;
   judge?: QuestionJudge | null;
   accepted: boolean;
+  /** Questão que já está no ar (módulo reaberto): republicar mantém as respostas dos alunos. */
+  question_id?: number;
 }
 
 export interface DraftMedia {
@@ -136,6 +138,10 @@ export interface Draft {
   /** Presente (true) quando o plano mudou depois de gerado o esboço. */
   plan_changed_after_outline?: boolean;
   published_ova_id: number | null;
+  /** Publicado e reaberto: os alunos seguem vendo a versão no ar até republicar. */
+  editing_published?: boolean;
+  /** Publicado e retirado do ar. */
+  unpublished?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -228,8 +234,20 @@ export const planModulesFromMaterial = (payload: {
 export const getAuthoringDraft = (draftId: number) =>
   request<Draft>(`/authoring/drafts/${draftId}`);
 
+/** Reabre um módulo publicado para edição. */
+export const reopenAuthoringDraft = (draftId: number) =>
+  request<Draft>(`/authoring/drafts/${draftId}/reopen`, { method: "POST", body: {} });
+
+/** Tira o módulo do ar ou devolve; o progresso dos alunos fica guardado. */
+export const setAuthoringOnAir = (draftId: number, onAir: boolean) =>
+  request<Draft>(`/authoring/drafts/${draftId}/on-air`, { method: "PUT", body: { on_air: onAir } });
+
+export const duplicateAuthoringDraft = (draftId: number) =>
+  request<Draft>(`/authoring/drafts/${draftId}/duplicate`, { method: "POST", body: {} });
+
+/** Rascunho: apaga. Módulo reaberto: descarta as mudanças e volta ao que está no ar. */
 export const deleteAuthoringDraft = (draftId: number) =>
-  request<{ ok: boolean }>(`/authoring/drafts/${draftId}`, {
+  request<{ ok: boolean; restored?: boolean }>(`/authoring/drafts/${draftId}`, {
     method: "DELETE"
   });
 

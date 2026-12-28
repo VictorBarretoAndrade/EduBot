@@ -1077,7 +1077,7 @@ def tutor_question_health():
                          Questions.alternatives, Questions.answer, Questions.ova_id,
                          OVAs.ova_name, OVAs.ova_name_en)
                  .join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
-                 .where(Questions.question_id.in_(qids))
+                 .where(Questions.question_id.in_(qids) & (Questions.retired == False))
                  .dicts())}
 
         saida = []

@@ -20,6 +20,8 @@ class OvaDraft(BaseModel):
     source_text = TextField(null=True)
     package_json = JSONField(null=True)
     published_ova_id = IntegerField(null=True, unique=True)
+    # Migration 033: o que está no ar enquanto o professor edita ({package, plan, source_text}).
+    published_snapshot = JSONField(null=True)
     created_at = DateTimeField(null=True)
     updated_at = DateTimeField(null=True)
 

@@ -393,7 +393,8 @@ def build_student_profile(student, lang="pt"):
             .join(Answers, JOIN.LEFT_OUTER,
                   on=((Answers.question_id == Questions.question_id) &
                       (Answers.student_id == sid)))
-            .where(Questions.ova_id.in_([r["ova_id"] for r in ova_rows]))
+            .where(Questions.ova_id.in_([r["ova_id"] for r in ova_rows]) &
+                   (Questions.retired == False))
             .group_by(Questions.ova_id)
             .tuples())} if ova_rows else {}
 

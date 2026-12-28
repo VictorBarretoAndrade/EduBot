@@ -20,7 +20,7 @@ from edubot.services.ova_content import get_content, offered_to, ova_visible_to,
 
 def visible_in_course_alias(o, course_id):
     """visible_in_course para a tabela com alias `o`: globais ou do próprio curso."""
-    return o.course_id.is_null() | (o.course_id == course_id)
+    return o.unpublished_at.is_null() & (o.course_id.is_null() | (o.course_id == course_id))
 
 
 def _class_subjects_only(student, subjects):

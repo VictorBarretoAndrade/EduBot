@@ -26,3 +26,6 @@ class Questions(BaseModel):
     # D.4 — nível de dificuldade: 1 fácil · 2 média · 3 difícil. Alimenta o pool
     # adaptativo de /question/ova (dificuldade vs. domínio da competência).
     difficulty = IntegerField(default=2)
+    # Migration 033: trocada numa edição do módulo. Fora do quiz e das práticas; as
+    # respostas já dadas continuam no histórico.
+    retired = BooleanField(default=False)

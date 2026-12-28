@@ -345,7 +345,8 @@ def _student_content(student, course_id):
                 .where(offered_to(student) & visible_in_course(course_id))
                 .order_by(OVAs.ova_id))
     ova_ids = [o.ova_id for o in ovas]
-    questions = list(Questions.select().where(Questions.ova_id.in_(ova_ids))
+    questions = list(Questions.select().where(Questions.ova_id.in_(ova_ids) &
+                                               (Questions.retired == False))
                      .order_by(Questions.question_id)) if ova_ids else []
     resources = list(Resources.select().where(Resources.ova_id.in_(ova_ids))) if ova_ids else []
     return ovas, questions, resources

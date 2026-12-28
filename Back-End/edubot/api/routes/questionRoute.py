@@ -51,12 +51,14 @@ def _gamify_answer(student, question, ova):
             xp += award(student.student_id, "desafio_tentado", "question", question.question_id)
         # quiz_do_modulo: respondeu todas as questões do OVA (independe da nota).
         if ova is not None:
-            total_q = Questions.select().where(Questions.ova_id == ova.ova_id).count()
+            total_q = Questions.select().where((Questions.ova_id == ova.ova_id) &
+                                               (Questions.retired == False)).count()
             attempted = (Attempts
                          .select(Questions.question_id)
                          .join(Questions, on=(Attempts.question_id == Questions.question_id))
                          .where((Attempts.student_id == student) &
-                                (Questions.ova_id == ova.ova_id))
+                                (Questions.ova_id == ova.ova_id) &
+                                (Questions.retired == False))
                          .distinct().count())
             if total_q and attempted >= total_q:
                 xp += award(student.student_id, "quiz_do_modulo", "ova", ova.ova_id)
@@ -83,7 +85,8 @@ def show_all_questions():
             data = g.student.__data__
             course_id = data.get("course_id")
             is_admin = data.get("role") == "admin" or bool(data.get("is_admin"))
-            questions = Questions.select().join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+            questions = (Questions.select().join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+                         .where(Questions.retired == False))
             if not (is_admin and course_id is None):
                 questions = questions.where(visible_in_course(course_id))
             question_list = []
@@ -134,7 +137,8 @@ def show_ova_questions():
                 return json.dumps({"error": "quiz_locked", **info}), 403
 
             # Get all the questions of the given OVA
-            questions = list(Questions.select().where(Questions.ova_id == ova_id))
+            questions = list(Questions.select().where((Questions.ova_id == ova_id) &
+                                                      (Questions.retired == False)))
             mastery_by_comp = mastery_map(g.student.student_id)
             if question_data.get("desafio"):
                 # R.3 — modo desafio: só questões difíceis de competência dominada.
@@ -195,7 +199,8 @@ def answer_question():
             question_id = answer_data.get("question_id")
             if isinstance(question_id, bool) or not isinstance(question_id, int):
                 return json.dumps({"Error": "Campo 'question_id' (inteiro) é obrigatório"}), 400
-            question = Questions.select().where(Questions.question_id == question_id).first()
+            question = Questions.select().where((Questions.question_id == question_id) &
+                                                (Questions.retired == False)).first()
             if question is None:
                 return json.dumps({"Error": "Unknown question_id"}), 400
 

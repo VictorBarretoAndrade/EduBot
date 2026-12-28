@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Languages, Send } from "lucide-react";
+import { ArrowLeft, ArrowRight, Languages, Pencil, Send } from "lucide-react";
 import { useState } from "react";
 import { useLanguage } from "../../i18n";
 import { plural } from "../../services/format";
@@ -8,6 +8,7 @@ import {
   ParsedAuthoringError,
   parseAuthoringError,
   publishAuthoringDraft,
+  reopenAuthoringDraft,
   translateAuthoringDraft
 } from "../../services/authoring";
 import { Aviso } from "../entrada/Aviso";
@@ -22,6 +23,8 @@ interface PublishStepProps {
   onDraftUpdated: (draft: Draft) => void;
   onPublished?: () => Promise<void> | void;
   onBackToContent: () => void;
+  /** Módulo publicado que voltou a ser editado. */
+  onReopened: (draft: Draft) => void;
 }
 
 export const PublishStep = ({
@@ -30,7 +33,8 @@ export const PublishStep = ({
   reviewedQuestions,
   onDraftUpdated,
   onPublished,
-  onBackToContent
+  onBackToContent,
+  onReopened
 }: PublishStepProps) => {
   const { t, lang } = useLanguage();
 
@@ -42,10 +46,10 @@ export const PublishStep = ({
   const [quizGatePerc, setQuizGatePerc] = useState<string>(() =>
     String(draft.package?.quiz_gate_perc ?? 70)
   );
-  const [busyAction, setBusyAction] = useState<"translate" | "publish" | null>(null);
+  const [busyAction, setBusyAction] = useState<"translate" | "publish" | "reopen" | null>(null);
   const [error, setError] = useState<ParsedAuthoringError | null>(null);
   const [publishedOvaId, setPublishedOvaId] = useState<number | null>(
-    () => draft.published_ova_id ?? null
+    () => (draft.status === "publicado" ? draft.published_ova_id : null)
   );
 
   const busy = busyAction !== null;
@@ -82,6 +86,17 @@ export const PublishStep = ({
     } catch (err) {
       setError(parseAuthoringError(err, t));
     } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReopen = async () => {
+    setError(null);
+    setBusyAction("reopen");
+    try {
+      onReopened(await reopenAuthoringDraft(draft.draft_id));
+    } catch (err) {
+      setError(parseAuthoringError(err, t));
       setBusyAction(null);
     }
   };
@@ -143,14 +158,28 @@ export const PublishStep = ({
             <BandeiraMini estado="feita" className="h-8 w-8" />
             <div className="min-w-0">
               <h2 className="h-sec text-ink">{t("Publicado", "Published")}</h2>
-              <p className="mt-1 text-ink">{t("O módulo já está na matéria dos alunos.", "The module is now in your students' course.")}</p>
-              <ReceivingClasses subject={subject} published />
+              {draft.unpublished ? (
+                <p className="mt-1 text-ink">{t("O módulo está fora do ar. Para devolver, use “Colocar no ar” em “Seus módulos”.", "The module is off the air. To bring it back, use “Put back online” under “Your modules”.")}</p>
+              ) : (
+                <>
+                  <p className="mt-1 text-ink">{t("O módulo já está na matéria dos alunos.", "The module is now in your students' course.")}</p>
+                  <ReceivingClasses subject={subject} published />
+                </>
+              )}
             </div>
           </div>
-          <a href={`#/modulo/${publishedOvaId}`} className="btn btn-acc mt-4 w-full sm:w-auto">
-            {t("Abrir o módulo", "Open module")}
-            <ArrowRight size={18} aria-hidden="true" />
-          </a>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {!draft.unpublished && (
+              <a href={`#/modulo/${publishedOvaId}`} className="btn btn-acc w-full sm:w-auto">
+                {t("Abrir o módulo", "Open module")}
+                <ArrowRight size={18} aria-hidden="true" />
+              </a>
+            )}
+            <Botao espera={busyAction === "reopen"} disabled={busy} onClick={handleReopen} icone={<Pencil size={18} aria-hidden="true" />} className="btn-gh w-full sm:w-auto">
+              {t("Editar", "Edit")}
+            </Botao>
+          </div>
+          <ErroBloco erro={error} className="mt-4" />
         </section>
       )}
 
@@ -230,9 +259,15 @@ export const PublishStep = ({
             />
             <p id="publish-quiz-gate-ajuda" className={ajuda}>{t("Com 0, o quiz já começa aberto.", "With 0, the quiz is open from the start.")}</p>
           </div>
+          {draft.editing_published && (
+            <p className="mt-4 max-w-[65ch] text-sm text-muted">
+              {t("O progresso e as respostas dos alunos continuam valendo. Se você trocou o gabarito de uma questão, ela volta como nova para todos. Se tirou um vídeo, o tempo assistido dele sai do histórico.",
+                 "Student progress and answers still count. If you changed a question's correct answer, it comes back as new for everyone. If you removed a video, its watch time leaves the history.")}
+            </p>
+          )}
           <ErroBloco erro={error} className="mt-4" />
           <Botao espera={busyAction === "publish"} disabled={busy} onClick={handlePublish} icone={<Send size={18} aria-hidden="true" />} className={`mt-5 w-full sm:w-auto ${pronto ? "btn-acc" : "btn-gh"}`}>
-            {t("Publicar módulo", "Publish module")}
+            {draft.editing_published ? t("Publicar as mudanças", "Publish changes") : t("Publicar módulo", "Publish module")}
           </Botao>
         </section>
       )}

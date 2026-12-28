@@ -5,6 +5,7 @@ e é idempotente (duplo clique devolve o mesmo ova_id sem duplicar nada).
 """
 import copy
 import datetime
+from collections import defaultdict
 from urllib.parse import urlparse
 
 from peewee import fn
@@ -40,8 +41,9 @@ def get_content(ova_id, lang="pt"):
     return (_latest("en") if lang == "en" else None) or _latest("pt")
 
 
-def draft_to_dict(draft, include_package=True):
-    """Serialização do rascunho para a API (CONTRATO.md §4)."""
+def draft_to_dict(draft, include_package=True, unpublished=None):
+    """Serialização do rascunho para a API (CONTRATO.md §4). `unpublished`: já consultado
+    por quem lista vários; None = consulta aqui."""
     data = {
         "draft_id": draft.draft_id,
         "status": draft.status,
@@ -53,6 +55,12 @@ def draft_to_dict(draft, include_package=True):
         "created_at": _iso(draft.created_at),
         "updated_at": _iso(draft.updated_at),
     }
+    # Módulo que já está no ar e voltou a ser editado: os alunos seguem vendo a versão publicada.
+    data["editing_published"] = draft.status == "rascunho" and draft.published_ova_id is not None
+    if draft.published_ova_id is not None and unpublished is None:
+        unpublished = OVAs.select().where((OVAs.ova_id == draft.published_ova_id) &
+                                          OVAs.unpublished_at.is_null(False)).exists()
+    data["unpublished"] = bool(unpublished)
     if include_package:
         data["source_text"] = draft.source_text
         data["package"] = draft.package_json or {}
@@ -97,10 +105,11 @@ def _en_alternatives(en_question):
 
 
 def visible_in_course(course_id):
-    """Expressão peewee: OVAs visíveis para um curso (globais ou do próprio curso)."""
+    """Expressão peewee: OVAs no ar visíveis para um curso (globais ou do próprio curso)."""
+    on_air = OVAs.unpublished_at.is_null()
     if course_id is None:
-        return OVAs.course_id.is_null()
-    return OVAs.course_id.is_null() | (OVAs.course_id == course_id)
+        return on_air & OVAs.course_id.is_null()
+    return on_air & (OVAs.course_id.is_null() | (OVAs.course_id == course_id))
 
 
 def offered_to(student):
@@ -133,8 +142,9 @@ def ova_visible_to(student, ova):
     - OVA de um curso (course_id preenchido): só quem é desse curso; admin sem
       curso (coordenação geral) vê tudo.
     - OVA global: staff vê; aluno só se a matéria é oferecida no curso dele.
-    - Aluno com turma (migration_028): só OVAs das matérias da turma."""
-    if ova is None:
+    - Aluno com turma (migration_028): só OVAs das matérias da turma.
+    - Fora do ar (migration_033): ninguém; o professor segue pela tela de criação."""
+    if ova is None or ova.__data__.get("unpublished_at") is not None:
         return False
     data = getattr(student, "__data__", {}) or {}
     course_id = data.get("course_id")
@@ -214,30 +224,49 @@ def publish_draft(draft, author):
         last_pos = (OVAs.select(fn.MAX(fn.COALESCE(OVAs.position, OVAs.ova_id)))
                     .where(OVAs.subject_id == subject_id).scalar()) or 0
         gate = package.get("quiz_gate_perc")
-        ova = OVAs.create(
+        fields = dict(
             ova_name=outline["title"],
             ova_name_en=(en.get("title") or None) if en_ready else None,
-            subject_id=subject_id,
             num_interactions=len(outline["sections"]),
-            link="",
-            quiz_gate_perc=DEFAULT_QUIZ_GATE if gate is None else gate,
-            content_source="db",
-            created_by=author_id,
-            position=last_pos + 1,
-            # visível só no curso em que o rascunho foi criado (demo isolada); dentro
-            # dele, recebem todas as turmas que cursam a matéria (migration_028).
-            course_id=draft.__data__.get("course_id"))
+            quiz_gate_perc=DEFAULT_QUIZ_GATE if gate is None else gate)
+        # Migration 033: módulo reaberto para edição. Mesmo OVA, versão nova do conteúdo.
+        ova = (OVAs.get_or_none(OVAs.ova_id == draft.published_ova_id)
+               if draft.published_ova_id else None)
+        republishing = ova is not None
+        if republishing:
+            OVAs.update(unpublished_at=None, **fields).where(OVAs.ova_id == ova.ova_id).execute()
+            version = (OvaContent.select(fn.MAX(OvaContent.version))
+                       .where(OvaContent.ova_id == ova.ova_id).scalar() or 0) + 1
+            if not en_ready:
+                # A tradução publicada é da versão antiga: melhor o português certo do que
+                # um inglês que não corresponde ao módulo.
+                OvaContent.delete().where((OvaContent.ova_id == ova.ova_id) &
+                                          (OvaContent.lang == "en")).execute()
+        else:
+            version = 1
+            ova = OVAs.create(
+                subject_id=subject_id, link="", content_source="db", created_by=author_id,
+                position=last_pos + 1,
+                # visível só no curso em que o rascunho foi criado (demo isolada); dentro
+                # dele, recebem todas as turmas que cursam a matéria (migration_028).
+                course_id=draft.__data__.get("course_id"), **fields)
 
         # 5) conteúdo PT sempre; EN só com tradução pronta
-        OvaContent.create(ova_id=ova.ova_id, lang="pt", version=1,
+        OvaContent.create(ova_id=ova.ova_id, lang="pt", version=version,
                           content_json=ova_schema.package_to_content(package, "pt"),
                           created_by=author_id, created_at=now)
         if en_ready:
-            OvaContent.create(ova_id=ova.ova_id, lang="en", version=1,
+            OvaContent.create(ova_id=ova.ova_id, lang="en", version=version,
                               content_json=ova_schema.package_to_content(package, "en"),
                               created_by=author_id, created_at=now)
 
-        # 6) questões aceitas
+        # 6) questões aceitas. Na edição, a questão que segue igual no gabarito é a MESMA
+        # linha (as respostas dos alunos continuam valendo). Gabarito trocado vira questão
+        # nova: a tentativa não guarda a letra marcada, então não dá para recorrigir.
+        on_air = ({q.question_id: q for q in Questions.select().where(
+                      (Questions.ova_id == ova.ova_id) & (Questions.retired == False))}
+                  if republishing else {})
+        kept = set()
         for idx, q in enumerate(package.get("questions") or []):
             if not q.get("accepted", True):
                 continue
@@ -245,7 +274,7 @@ def publish_draft(draft, author):
             if comp_id is None:
                 raise ValueError([f"questions[{idx}].competency_ref: não existe no esboço"])
             en_q = en_questions.get(str(idx)) or en_questions.get(idx) or {}
-            Questions.create(
+            values = dict(
                 statement=q["statement"],
                 statement_en=en_q.get("statement") or None,
                 alternatives={"alternatives": ova_schema.alternatives_list(q["alternatives"])},
@@ -254,15 +283,39 @@ def publish_draft(draft, author):
                 difficulty=q["difficulty"],
                 competency_id=comp_id,
                 ova_id=ova.ova_id)
+            old = on_air.get(q.get("question_id"))
+            if old is not None and old.question_id not in kept and old.answer == q["answer"]:
+                kept.add(old.question_id)
+                Questions.update(**values).where(Questions.question_id == old.question_id).execute()
+            else:
+                Questions.create(**values)
+        gone = [qid for qid in on_air if qid not in kept]
+        if gone:
+            Questions.update(retired=True).where(Questions.question_id.in_(gone)).execute()
 
         # 7) recursos: um "texto" por competência + as mídias aceitas
         sections = outline["sections"]
         section_comp = {s["id"]: s.get("competency_ref") for s in sections}
+        # Na edição, o recurso que continua no módulo é a mesma linha (guarda o progresso).
+        old_resources = {}
+        if republishing:
+            for r in Resources.select().where(Resources.ova_id == ova.ova_id):
+                key = (("texto", r.__data__.get("competency_id")) if r.resource_url is None
+                       else ("midia", r.resource_url))
+                old_resources.setdefault(key, r.resource_id)
+
+        def put_resource(key, **values):
+            rid = old_resources.pop(key, None)
+            if rid is None:
+                Resources.create(ova_id=ova.ova_id, **values)
+            else:
+                Resources.update(**values).where(Resources.resource_id == rid).execute()
+
         for ref, comp_id in ref_to_id.items():
             first = next((s for s in sections if s.get("competency_ref") == ref), None)
             title = (first or {}).get("heading") or outline["title"]
             title_en = (en_sections.get((first or {}).get("id")) or {}).get("heading")
-            Resources.create(ova_id=ova.ova_id, resource_type="texto",
+            put_resource(("texto", comp_id), resource_type="texto",
                              resource_title=title[:255],
                              resource_title_en=title_en[:255] if title_en else None,
                              resource_url=None, media_type=None,
@@ -272,12 +325,84 @@ def publish_draft(draft, author):
                 continue
             rtype, mtype = _media_resource_kinds(m.get("kind"), m.get("url"))
             ref = m.get("competency_ref") or section_comp.get(m.get("section_id"))
-            Resources.create(ova_id=ova.ova_id, resource_type=rtype,
+            put_resource(("midia", m["url"]), resource_type=rtype,
                              resource_title=(m.get("title") or m["url"])[:255],
                              resource_url=m["url"], media_type=mtype,
                              competency_id=ref_to_id.get(ref))
 
+        if old_resources:
+            Resources.delete().where(Resources.resource_id.in_(list(old_resources.values()))).execute()
+
         # 8) liga o rascunho ao OVA
-        OvaDraft.update(published_ova_id=ova.ova_id).where(
+        OvaDraft.update(published_ova_id=ova.ova_id, published_snapshot=None).where(
             OvaDraft.draft_id == draft.draft_id).execute()
         return ova.ova_id
+
+
+def reopen_draft(draft):
+    """Reabre um módulo publicado para edição. O que está no ar não muda até republicar.
+
+    Marca no pacote o id das questões e competências que já existem, para a republicação
+    atualizar as mesmas linhas em vez de criar outras."""
+    package = copy.deepcopy(draft.package_json or {})
+    snapshot = {"package": copy.deepcopy(package), "plan": draft.plan_json,
+                "source_text": draft.source_text}
+    ova = OVAs.get_or_none(OVAs.ova_id == draft.published_ova_id)
+    if ova is not None:
+        package["quiz_gate_perc"] = ova.quiz_gate_perc      # o que o professor escolheu ao publicar
+    free = defaultdict(list)
+    for q in (Questions.select().where((Questions.ova_id == draft.published_ova_id) &
+                                       (Questions.retired == False))
+              .order_by(Questions.question_id)):
+        free[q.statement].append(q.question_id)
+    for q in package.get("questions") or []:
+        q.pop("question_id", None)
+        if q.get("accepted", True) and free.get(q.get("statement")):
+            q["question_id"] = free[q["statement"]].pop(0)
+    for comp in (package.get("outline") or {}).get("competencies") or []:
+        if comp.get("existing_id") or not (comp.get("new") or "").strip():
+            continue
+        found = (Competencies.select()
+                 .join(Resources, on=(Resources.competency_id == Competencies.competency_id))
+                 .where((Resources.ova_id == draft.published_ova_id) &
+                        (Competencies.competency_description == comp["new"].strip()))
+                 .order_by(Competencies.competency_id.desc()).first())
+        if found is not None:
+            comp["existing_id"] = found.competency_id
+    changed = (OvaDraft.update(status="rascunho", package_json=package, published_snapshot=snapshot,
+                               updated_at=datetime.datetime.now())
+               .where((OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "publicado"))
+               .execute())
+    return bool(changed)
+
+
+def cancel_edition(draft):
+    """Descarta as mudanças de um módulo reaberto e volta ao que está no ar."""
+    snap = draft.published_snapshot or {}
+    (OvaDraft.update(status="publicado", package_json=snap.get("package") or draft.package_json,
+                     plan_json=snap.get("plan") or draft.plan_json,
+                     source_text=snap.get("source_text"), published_snapshot=None,
+                     updated_at=datetime.datetime.now())
+     .where((OvaDraft.draft_id == draft.draft_id) & (OvaDraft.status == "rascunho")).execute())
+
+
+def set_on_air(ova_id, on_air):
+    """Tira o módulo do ar ou devolve. Progresso, respostas e domínio dos alunos ficam."""
+    OVAs.update(unpublished_at=None if on_air else datetime.datetime.now()).where(
+        OVAs.ova_id == ova_id).execute()
+
+
+def duplicate_draft(draft, author, title):
+    """Cópia independente, como rascunho novo de `author`."""
+    package = copy.deepcopy(draft.package_json or {})
+    for q in package.get("questions") or []:
+        q.pop("question_id", None)
+    if isinstance(package.get("outline"), dict):
+        package["outline"]["title"] = title
+    plan = {**(draft.plan_json or {}), "title": title}
+    now = datetime.datetime.now()
+    return OvaDraft.create(
+        author_id=getattr(author, "student_id", author), course_id=draft.course_id,
+        subject_id=draft.__data__["subject_id"], status="rascunho", lesson_date=draft.lesson_date,
+        plan_json=plan, source_text=draft.source_text, package_json=package,
+        created_at=now, updated_at=now)

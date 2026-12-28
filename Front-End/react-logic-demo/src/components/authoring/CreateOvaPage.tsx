@@ -29,7 +29,7 @@ interface CreateOvaPageProps {
 }
 
 const inferStep = (draft: Draft): WizardStep => {
-  if (draft.status === "publicado" || draft.published_ova_id != null) return 4;
+  if (draft.status === "publicado") return 4;
   const pkg = draft.package;
   if (!pkg?.outline) return 1;
   const hasGeneratedSections = Object.keys(pkg.sections ?? {}).length > 0;
@@ -176,6 +176,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
         }}
         onStartBatch={() => setBatchMode(true)}
         onOpenDraft={(id) => onNavigate(`#/criar-ova/${id}`)}
+        onChanged={onPublished}
       />
     );
   }
@@ -202,7 +203,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
   const currentSubject = draft
     ? subjects.find((s) => s.subject_id === draft.subject_id)
     : undefined;
-  const publicado = draft != null && (draft.status === "publicado" || draft.published_ova_id != null);
+  const publicado = draft?.status === "publicado";
   const chegou = draft ? inferStep(draft) : 1;
   const passo = (num: WizardStep, nome: string) => ({
     num,
@@ -236,8 +237,14 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
 
       {publicado && activeStep !== 4 && (
         <p className="mt-6 text-ink">
-          {t("Este módulo já foi publicado. Aqui você só consulta.", "This module has been published. You can only view it here.")}
+          {t("Este módulo já foi publicado. Para mudar algo, volte a “Publicar” e escolha “Editar”.", "This module has been published. To change something, go back to “Publish” and choose “Edit”.")}
         </p>
+      )}
+      {draft?.editing_published && (
+        <Aviso alerta={false} className="mt-6">
+          {t("Você está editando um módulo publicado. Os alunos continuam vendo a versão atual até você publicar as mudanças.",
+             "You're editing a published module. Students keep seeing the current version until you publish your changes.")}
+        </Aviso>
       )}
 
       {/* Conteúdo do passo ativo */}
@@ -289,13 +296,17 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
 
         {activeStep === 4 && draft && (
           <PublishStep
-            key={draft.draft_id}
+            key={`${draft.draft_id}-${draft.editing_published ? "edita" : ""}`}
             draft={draft}
             subject={currentSubject}
             reviewedQuestions={reviewedQuestions}
             onDraftUpdated={setDraft}
             onPublished={onPublished}
             onBackToContent={() => setActiveStep(3)}
+            onReopened={(aberto) => {
+              setDraft(aberto);
+              setActiveStep(3);
+            }}
           />
         )}
       </div>

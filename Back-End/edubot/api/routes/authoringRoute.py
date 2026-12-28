@@ -22,10 +22,12 @@ from edubot.api.http import get_lang, get_payload
 from edubot.data.models.competencies import Competencies
 from edubot.data.models.offerings import Offerings
 from edubot.data.models.ova_draft import OvaDraft
+from edubot.data.models.ovas import OVAs
 from edubot.data.models.subjects import Subjects
 from edubot.services import demo, ova_schema
 from edubot.services.classes import classes_by_subject
-from edubot.services.ova_content import competency_in_course, draft_to_dict, publish_draft
+from edubot.services.ova_content import (cancel_edition, competency_in_course, draft_to_dict,
+                                         duplicate_draft, publish_draft, reopen_draft, set_on_air)
 
 app_authoring = Blueprint("authoring", __name__)
 
@@ -418,9 +420,13 @@ def list_drafts():
     if not _is_admin():
         query = query.where(OvaDraft.author_id == g.student.student_id)
     query = query.order_by(OvaDraft.updated_at.desc(), OvaDraft.draft_id.desc())
+    drafts = list(query)
+    ova_ids = [d.published_ova_id for d in drafts if d.published_ova_id]
+    off = {o.ova_id for o in OVAs.select(OVAs.ova_id).where(
+        OVAs.ova_id.in_(ova_ids) & OVAs.unpublished_at.is_null(False))} if ova_ids else set()
     items = []
-    for d in query:
-        item = draft_to_dict(d, include_package=False)
+    for d in drafts:
+        item = draft_to_dict(d, include_package=False, unpublished=d.published_ova_id in off)
         item["title"] = (d.plan_json or {}).get("title")
         items.append(item)
     return jsonify(items)
@@ -461,10 +467,52 @@ def get_draft(draft_id):
 @staff_only
 def discard_draft(draft_id):
     draft = _load_draft(draft_id, editable=True)
+    if draft.published_ova_id is not None:      # módulo no ar: descarta só as mudanças
+        cancel_edition(draft)
+        return jsonify({"ok": True, "restored": True})
     draft.status = "descartado"
     draft.updated_at = _now()
     draft.save()
     return jsonify({"ok": True})
+
+
+# ------------------------------------------- depois de publicado (migration_033)
+def _load_published(draft_id):
+    draft = _load_draft(draft_id)
+    if draft.published_ova_id is None:
+        raise _ApiError(409, "Este módulo ainda não foi publicado.")
+    return draft
+
+
+@app_authoring.route("/authoring/drafts/<int:draft_id>/reopen", methods=["POST"])
+@staff_only
+def reopen(draft_id):
+    """Editar um módulo publicado. Os alunos seguem vendo a versão no ar até republicar."""
+    draft = _load_published(draft_id)
+    if draft.status == "publicado":
+        reopen_draft(draft)
+    return jsonify(draft_to_dict(OvaDraft.get_by_id(draft_id)))
+
+
+@app_authoring.route("/authoring/drafts/<int:draft_id>/on-air", methods=["PUT"])
+@staff_only
+def on_air(draft_id):
+    """Tira o módulo do ar ({"on_air": false}) ou devolve ({"on_air": true})."""
+    draft = _load_published(draft_id)
+    value = get_payload().get("on_air")
+    if not isinstance(value, bool):
+        raise _ApiError(422, "Dados inválidos", ["on_air: true ou false"])
+    set_on_air(draft.published_ova_id, value)
+    return jsonify(draft_to_dict(OvaDraft.get_by_id(draft_id)))
+
+
+@app_authoring.route("/authoring/drafts/<int:draft_id>/duplicate", methods=["POST"])
+@staff_only
+def duplicate(draft_id):
+    draft = _load_draft(draft_id)
+    base = str((draft.plan_json or {}).get("title") or "").strip()
+    title = f"{base} ({'copy' if get_lang() == 'en' else 'cópia'})"[:200]
+    return jsonify(draft_to_dict(duplicate_draft(draft, g.student, title))), 201
 
 
 # ----------------------------------------------------------------------- esboço

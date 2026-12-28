@@ -226,7 +226,7 @@ def get_personalized_ova(pova_id):
                 })
             elif item.item_kind == "question" and item.question_id is not None:
                 question = Questions.get_or_none(Questions.question_id == item.question_id)
-                if question is None:
+                if question is None or question.retired:      # trocada numa edição do módulo
                     continue
                 answered = (Answers
                             .select()

@@ -14,6 +14,7 @@ from edubot.api.auth import require_auth
 from edubot.api.http import get_lang
 from edubot.i18n import tr
 from edubot.data.models.competencies import Competencies
+from edubot.data.models.ovas import OVAs
 from edubot.data.models.questions import Questions
 from edubot.services.reviews import due_reviews
 
@@ -38,7 +39,9 @@ def get_reviews():
         ova_por_comp = {q["competency"]: q["ova"] for q in (Questions
                         .select(Questions.competency_id.alias("competency"),
                                 fn.MIN(Questions.ova_id).alias("ova"))
-                        .where(Questions.competency_id.in_(comp_ids))
+                        .join(OVAs, on=(Questions.ova_id == OVAs.ova_id))
+                        .where(Questions.competency_id.in_(comp_ids) &
+                               (Questions.retired == False) & OVAs.unpublished_at.is_null())
                         .group_by(Questions.competency_id)
                         .dicts())}
         out = [{

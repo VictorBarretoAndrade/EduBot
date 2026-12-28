@@ -249,7 +249,8 @@ export const ContentStep = ({
       difficulty: questionForm.difficulty,
       rationale: questionForm.rationale?.trim() ?? "",
       judge: questionForm.judge,
-      accepted: questionForm.accepted
+      accepted: questionForm.accepted,
+      ...(questionForm.question_id != null && { question_id: questionForm.question_id })
     };
     const next = questions.map((q, idx) => (idx === editingQuestionIdx ? cleanQuestion : q));
     const ok = await persistQuestions(next, `save-q-${editingQuestionIdx}`);
