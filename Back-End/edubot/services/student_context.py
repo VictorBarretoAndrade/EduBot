@@ -19,6 +19,7 @@ import os
 
 from peewee import Case, JOIN, fn
 
+from edubot.api.auth import password_login_enabled
 from edubot.i18n import tr
 
 from edubot.data.models.students import Students
@@ -519,6 +520,9 @@ def build_student_profile(student, lang="pt"):
             # Migration 026: tipo de conta DEMO (login Google) — 'coordenador' |
             # 'aluno_teste' | 'exemplo' | 'criado'; None = conta real. 0 query.
             "demo": getattr(student, "demo_kind", None),
+            # Entra por matrícula e senha (e não pelo Google): pode trocar a própria senha.
+            "tem_senha": (password_login_enabled() and not getattr(student, "google_sub", None)
+                          and getattr(student, "demo_kind", None) not in ("coordenador", "aluno_teste")),
         },
         # CP.1 (Plano 3): flags de feature lidas do ambiente (0 query). `companion`
         # desligado = o leitor de OVA não monta o companheiro (idêntico ao atual).

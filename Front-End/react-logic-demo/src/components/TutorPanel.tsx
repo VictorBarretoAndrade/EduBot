@@ -73,6 +73,8 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
   /** Decide só ao abrir: se a lista mudasse de lugar depois do cadastro, ela remontaria e as
       senhas temporárias, que aparecem uma vez, sumiriam da tela. */
   const [vaziaAoAbrir, setVaziaAoAbrir] = useState(false);
+  const chave = `${scope.classId}/${scope.subjectId}`;
+  const abertaRef = useRef<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [falhou, setFalhou] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,10 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
       .then(([turma, al, fila, mast, cls]) => {
         if (reqId !== reqIdRef.current) return;
         setAlunos(turma.alunos);
-        if (showSpinner) setVaziaAoAbrir(turma.alunos.length === 0);
+        if (abertaRef.current !== chave) {
+          abertaRef.current = chave;
+          setVaziaAoAbrir(turma.alunos.length === 0);
+        }
         pend.carrega(al.alertas, fila.fila);
         setMastery(mast);
         if (cls) {
@@ -137,7 +142,9 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
 
   useEffect(() => {
     mountedRef.current = true;
-    void load(true);
+    // Só a turma nova mostra o carregamento: trocar o idioma mantém o que está aberto (as
+    // senhas temporárias recém-criadas, por exemplo).
+    void load(abertaRef.current !== chave);
     return () => {
       reqIdRef.current += 1;
       mountedRef.current = false;

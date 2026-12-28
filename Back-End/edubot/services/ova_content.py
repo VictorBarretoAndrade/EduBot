@@ -210,6 +210,12 @@ def publish_draft(draft, author):
                 if found is None:
                     raise ValueError([f"competência {ref}: existing_id {comp['existing_id']} não pertence à matéria"])
                 ref_to_id[ref] = found.competency_id
+                # Competência criada aqui antes de haver tradução: o inglês entra agora.
+                if (en_comps.get(ref) and not found.competency_description_en
+                        and found.__data__.get("course_id") is not None
+                        and found.__data__.get("course_id") == draft.__data__.get("course_id")):
+                    Competencies.update(competency_description_en=en_comps[ref]).where(
+                        Competencies.competency_id == found.competency_id).execute()
             else:
                 created = Competencies.create(
                     competency_description=comp["new"].strip(),
@@ -346,7 +352,8 @@ def reopen_draft(draft):
     atualizar as mesmas linhas em vez de criar outras."""
     package = copy.deepcopy(draft.package_json or {})
     snapshot = {"package": copy.deepcopy(package), "plan": draft.plan_json,
-                "source_text": draft.source_text}
+                "source_text": draft.source_text,
+                "lesson_date": draft.lesson_date.isoformat() if draft.lesson_date else None}
     ova = OVAs.get_or_none(OVAs.ova_id == draft.published_ova_id)
     if ova is not None:
         package["quiz_gate_perc"] = ova.quiz_gate_perc      # o que o professor escolheu ao publicar
@@ -379,6 +386,10 @@ def reopen_draft(draft):
 def cancel_edition(draft):
     """Descarta as mudanças de um módulo reaberto e volta ao que está no ar."""
     snap = draft.published_snapshot or {}
+    if "lesson_date" in snap:
+        day = snap["lesson_date"]
+        OvaDraft.update(lesson_date=datetime.date.fromisoformat(day[:10]) if day else None).where(
+            OvaDraft.draft_id == draft.draft_id).execute()
     (OvaDraft.update(status="publicado", package_json=snap.get("package") or draft.package_json,
                      plan_json=snap.get("plan") or draft.plan_json,
                      source_text=snap.get("source_text"), published_snapshot=None,
@@ -399,6 +410,8 @@ def duplicate_draft(draft, author, title):
         q.pop("question_id", None)
     if isinstance(package.get("outline"), dict):
         package["outline"]["title"] = title
+    if isinstance(package.get("en"), dict) and package["en"].get("title"):
+        package["en"]["title"] = f"{package['en']['title']} (copy)"[:255]
     plan = {**(draft.plan_json or {}), "title": title}
     now = datetime.datetime.now()
     return OvaDraft.create(

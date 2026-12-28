@@ -162,6 +162,8 @@ const App = () => {
     void flushEventos();
   }, [session]);
 
+  const [trocarSenha, setTrocarSenha] = useState(false);
+
   // Fase 0 (E0.5) do Plano de Rastreabilidade: a flag local é só cache — quem
   // manda é o backend. Ao autenticar, conferimos se existe consentimento
   // GRAVADO: se não existe (navegador novo, POST que falhou), o modal volta;
@@ -185,7 +187,8 @@ const App = () => {
     return () => {
       active = false;
     };
-  }, [session]);
+    // Com senha temporária a consulta é recusada: vale a de depois da troca.
+  }, [session, trocarSenha]);
 
   // Toda navegação passa pelo hash: o estado deriva da URL (voltar/avançar, F5 e
   // links colados funcionam em qualquer nível — matéria, módulo, passo).
@@ -245,12 +248,13 @@ const App = () => {
   }, []);
 
   // Senha temporária: nada carrega antes da troca.
-  const [trocarSenha, setTrocarSenha] = useState(false);
   useEffect(() => {
     const pede = () => setTrocarSenha(true);
     window.addEventListener(PASSWORD_CHANGE_EVENT, pede);
     return () => window.removeEventListener(PASSWORD_CHANGE_EVENT, pede);
   }, []);
+  // Sessão nova ou encerrada (por qualquer caminho): o pedido era da conta anterior.
+  useEffect(() => setTrocarSenha(false), [session]);
 
   // A cada troca de rota, o foco vai para o conteúdo principal (leitores de tela).
   const routeKey = JSON.stringify(route);

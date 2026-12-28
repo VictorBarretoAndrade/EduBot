@@ -92,7 +92,10 @@ def test_descartar_mudancas_volta_ao_que_esta_no_ar(client, auth):
     questoes = _post(client, auth(9), base + "/reopen").get_json()["package"]["questions"]
     questoes[0]["statement"] = "Mudança que vou descartar?"
     _put(client, auth(9), base + "/questions", {"questions": questoes})
+    dia = OvaDraft.get_by_id(did).lesson_date
+    OvaDraft.update(lesson_date="2030-01-01").where(OvaDraft.draft_id == did).execute()
     r = client.delete(base, headers=auth(9))
+    assert OvaDraft.get_by_id(did).lesson_date == dia
     assert r.get_json() == {"ok": True, "restored": True}
     draft = OvaDraft.get_by_id(did)
     assert draft.status == "publicado" and draft.package_json == original

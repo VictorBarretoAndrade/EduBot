@@ -340,6 +340,8 @@ def tutor_alerts():
                 .select(Alerts, Students)
                 .join(Students)
                 .where((Students.course_id == course_id) & _class_cond(_class_arg()) &
+                       # Conta desativada sai das listas; o pedido de exclusão de dados, não.
+                       (Students.deactivated_at.is_null() | (Alerts.type == "delete_request")) &
                        # B.5: itens da fila de aprovação vivem em /tutor/queue,
                        # não poluem a central de alertas informativos.
                        (Alerts.status != "aguardando_aprovacao"))
@@ -423,6 +425,8 @@ def tutor_reset_password():
         # qualquer um abre o pedido em nome de um admin, e quem atende recebe a senha.
         if is_staff(student) and (g.student.role or "aluno") != "admin":
             return json.dumps({"Error": "Só a coordenação redefine a senha desta conta."}), 403
+        if student.deactivated_at is not None:
+            return json.dumps({"Error": "Esta conta está desativada. Reative antes de redefinir a senha."}), 400
         # Sem caracteres ambíguos (0/O, 1/l/I): o professor vai ditar ou anotar.
         alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
         temp = "".join(secrets.choice(alphabet) for _ in range(8))
@@ -537,7 +541,7 @@ def tutor_mastery():
                         Students.student_name.alias("nome"))
                 .join(Students, on=(StudentMastery.student_id == Students.student_id))
                 .where((Students.course_id == course_id) & (Students.role == "aluno") &
-                       _class_cond(class_id))
+                       _class_cond(class_id) & Students.deactivated_at.is_null())
                 .dicts())
         if subject_id is not None:
             # Só quem tem domínio medido NESTA matéria entra na matriz dela.
@@ -610,6 +614,7 @@ def _queue_alert(alert_id):
             .join(Students)
             .where((Alerts.alert_id == alert_id) &
                    (Students.course_id == g.student.course_id) &
+                   Students.deactivated_at.is_null() &
                    (Alerts.status == "aguardando_aprovacao"))
             .first())
 
@@ -626,6 +631,7 @@ def tutor_queue():
                 .select(Alerts, Students)
                 .join(Students)
                 .where((Students.course_id == g.student.course_id) & _class_cond(_class_arg()) &
+                       Students.deactivated_at.is_null() &
                        (Alerts.status == "aguardando_aprovacao"))
                 .order_by(Alerts.created_at.desc())
                 .limit(50))

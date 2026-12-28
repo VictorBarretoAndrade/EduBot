@@ -182,3 +182,46 @@ def test_homonimo_da_demo_nao_trava_a_entrada_por_nome(client, auth):
     Students.create(ra="d9-1", student_password="x", student_name=real.student_name, course_id=1,
                     is_admin=False, role="aluno", demo_kind="criado")
     assert _find_account(real.student_name).student_id == 1
+
+
+def test_perfil_diz_quem_tem_senha(client, auth, monkeypatch):
+    tem = lambda: client.get("/student/me", headers=auth(1)).get_json(force=True)["estudante"]["tem_senha"]
+    assert tem() is True
+    Students.update(google_sub="g-1").where(Students.student_id == 1).execute()
+    assert tem() is False
+
+
+def test_na_demo_reconhece_quem_ja_e_do_curso(client, auth):
+    """A matrícula gerada pela demonstração (d1234567) não ganha prefixo nem duplica."""
+    Courses.update(is_demo=True).where(Courses.course_id == 1).execute()
+    ra = Students.get_by_id(1).ra
+    assert _sit(_importa(client, auth, f"Outro nome;{ra}"))[0][1] != "novo"
+
+
+def test_senha_so_de_espacos_nao_vale(client, auth):
+    from edubot.api.auth import hash_password
+    Students.update(student_password=hash_password("temporaria")).where(Students.student_id == 1).execute()
+    r = client.post("/login/change-password", headers=auth(1), json={"current": "temporaria", "new": " " * 9})
+    assert r.status_code == 400 and r.get_json(force=True)["error"] == "weak_password"
+
+
+def test_desativado_sai_da_matriz_e_da_fila(client, auth):
+    import datetime
+
+    from edubot.data.models.alerts import Alerts
+    from edubot.data.models.competencies import Competencies
+    from edubot.data.models.student_mastery import StudentMastery
+    now = datetime.datetime.now()
+    StudentMastery.insert(student_id=1, competency_id=Competencies.select().first().competency_id, p_mastery=0.5).on_conflict_replace().execute()
+    fila = Alerts.create(student_id=1, type="risco_alto", message="x", severity="alta", status="aguardando_aprovacao", created_at=now)
+    Alerts.create(student_id=1, type="risco_alto", message="x", severity="alta", created_at=now)
+    Alerts.create(student_id=1, type="delete_request", message="x", severity="alta", created_at=now)
+    get = lambda url: client.get(url, headers=auth(9)).get_json(force=True)
+    na_fila = lambda: [a["alert_id"] for a in get("/tutor/queue")["fila"]]
+    na_matriz = lambda: 1 in [m["student_id"] for m in get("/tutor/mastery")["matriz"]]
+    avisos = lambda: sorted(a["type"] for a in get("/tutor/alerts")["alertas"] if a["student_id"] == 1)
+    assert fila.alert_id in na_fila() and avisos() == ["delete_request", "risco_alto"]
+    antes = na_matriz()
+    Students.update(deactivated_at=now).where(Students.student_id == 1).execute()
+    assert fila.alert_id not in na_fila() and avisos() == ["delete_request"]
+    assert antes and not na_matriz()

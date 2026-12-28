@@ -2,14 +2,14 @@
    não há nada: a lista vazia não precisa de espaço. */
 import { ArrowRight, CalendarClock } from "lucide-react";
 import { useEffect, useState } from "react";
-import { AtividadeDoAluno, getMinhasAtividades } from "../services/api";
+import { AtividadeParaFazer, getMinhasAtividades } from "../services/api";
 import { useLanguage } from "../i18n";
 import { formatDia } from "../services/format";
 import { useCorte } from "./professor/comum";
 
 export const ComPrazo = () => {
   const { t, lang } = useLanguage();
-  const [lista, setLista] = useState<AtividadeDoAluno[]>([]);
+  const [lista, setLista] = useState<AtividadeParaFazer[]>([]);
   useEffect(() => {
     let vivo = true;
     // Sem a rota (servidor anterior) ou com falha, a tela fica como era.
@@ -25,7 +25,7 @@ export const ComPrazo = () => {
   const [visiveis, mais] = useCorte(lista, 3, (n) => t(`Ver mais ${n}`, `Show ${n} more`));
   if (lista.length === 0) return null;
 
-  const quando = (a: AtividadeDoAluno) => {
+  const quando = (a: AtividadeParaFazer) => {
     if (a.dias < 0) return t(`O prazo era ${formatDia(a.prazo, lang)}. Ainda dá para fazer.`, `It was due ${formatDia(a.prazo, lang)}. You can still do it.`);
     if (a.dias === 0) return t("Vence hoje", "Due today");
     if (a.dias === 1) return t("Vence amanhã", "Due tomorrow");

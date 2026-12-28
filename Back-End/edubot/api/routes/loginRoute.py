@@ -132,7 +132,7 @@ def change_password():
     if not verify_password(current, g.student.student_password):
         record_login_failure(request.remote_addr or "?")
         return json.dumps({"error": "wrong_password", "Error": "A senha atual não confere."}), 400
-    if not MIN_PASSWORD <= len(new) <= 200 or new.strip().lower() == str(g.student.ra).lower() or new == current:
+    if len(new.strip()) < MIN_PASSWORD or len(new) > 200 or new.strip().lower() == str(g.student.ra).lower() or new == current:
         return json.dumps({"error": "weak_password", "Error": "A nova senha precisa ter 8 caracteres ou mais e ser diferente da atual e da matrícula."}), 400
     try:
         Students.update(student_password=hash_password(new), must_change_password=False).where(

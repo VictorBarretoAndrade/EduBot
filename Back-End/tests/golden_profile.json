@@ -36,7 +36,8 @@
     "persona": "edubot",
     "ra": "111",
     "role": "aluno",
-    "student_id": 1
+    "student_id": 1,
+    "tem_senha": true
   },
   "features": {
     "companion": true

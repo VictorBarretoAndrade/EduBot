@@ -278,6 +278,8 @@ export interface StudentProfile {
     persona: string;
     // Migration 026: conta do modo DEMO (null/ausente = conta real).
     demo?: DemoKind | null;
+    /** Entra por matrícula e senha: pode trocar a própria senha. */
+    tem_senha?: boolean;
     // Migration 028: turma do aluno (ausente = sem turma).
     turma?: { class_id: number; nome: string; periodo: string | null };
   };
@@ -688,7 +690,7 @@ export interface Atividade extends AtividadeBase {
   vencida: boolean;
   alunos: AlunoNaAtividade[];
 }
-export interface AtividadeDoAluno extends AtividadeBase {
+export interface AtividadeParaFazer extends AtividadeBase {
   materia: string;
   professor: string | null;
   /** Dias até o prazo: 0 é hoje, negativo já passou. */
@@ -708,7 +710,7 @@ export const updateAtividade = (id: number, prazo: string, recado: string) =>
 export const deleteAtividade = (id: number) =>
   request<{ ok: boolean }>(`/tutor/assignments/${id}`, { method: "DELETE" });
 export const getMinhasAtividades = () =>
-  request<{ atividades: AtividadeDoAluno[] }>(withLang("/student/assignments"));
+  request<{ atividades: AtividadeParaFazer[] }>(withLang("/student/assignments"));
 
 // Migration 026 — coordenador do modo DEMO cria um aluno na própria turma.
 // `perfil` gera um histórico de exemplo; RA e senha voltam UMA vez.

@@ -7,7 +7,7 @@ tratados e recados aprovados ou recusados entram sozinhos.
 */
 import { Check, MessageSquarePlus, NotebookPen } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { AcaoComAluno, getAcoes, postAcao, putResultado } from "../../services/api";
+import { AcaoComAluno, ApiError, getAcoes, postAcao, putResultado } from "../../services/api";
 import { useLanguage } from "../../i18n";
 import { formatDate } from "../../services/format";
 import { Aviso } from "../entrada/Aviso";
@@ -22,6 +22,7 @@ export const Contato = ({ alunoId, nome }: { alunoId: number; nome: string }) =>
   const toast = useToast();
   const [acoes, setAcoes] = useState<AcaoComAluno[] | null>(null);
   const [falhou, setFalhou] = useState(false);
+  const [semRota, setSemRota] = useState(false);
   const [modo, setModo] = useState<"mensagem" | "conversa" | null>(() => (/^#\/aluno\/\d+\/mensagem$/.test(window.location.hash) ? "mensagem" : null));
   const [texto, setTexto] = useState("");
   const [seguir, setSeguir] = useState(true);
@@ -35,7 +36,12 @@ export const Contato = ({ alunoId, nome }: { alunoId: number; nome: string }) =>
     setFalhou(false);
     getAcoes(alunoId)
       .then((r) => { if (vivo.current) setAcoes(r.acoes); })
-      .catch(() => { if (vivo.current) setFalhou(true); });
+      .catch((err) => {
+        if (!vivo.current) return;
+        // Servidor sem o registro (versão antiga): a seção não aparece.
+        if (err instanceof ApiError && err.status === 404) setSemRota(true);
+        else setFalhou(true);
+      });
   };
   useEffect(() => {
     vivo.current = true;
@@ -69,6 +75,7 @@ export const Contato = ({ alunoId, nome }: { alunoId: number; nome: string }) =>
       const r = await postAcao(alunoId, modo, texto.trim(), modo === "conversa" ? (seguir ? "acompanhar" : "resolvido") : undefined);
       if (!vivo.current) return;
       setAcoes(r.acoes);
+      setFalhou(false);
       toast.success(modo === "mensagem" ? t(`Mensagem enviada a ${primeiro}.`, `Message sent to ${primeiro}.`) : t("Conversa registrada.", "Conversation logged."));
       setTexto("");
       setModo(null);
@@ -91,6 +98,7 @@ export const Contato = ({ alunoId, nome }: { alunoId: number; nome: string }) =>
     a.resultado === "acompanhar" ? t("a acompanhar", "following up") : a.resultado === "resolvido" ? t("resolvido", "resolved") : null
   ].filter(Boolean).join(" · ");
 
+  if (semRota) return null;
   return (
     <section aria-labelledby="contato">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">

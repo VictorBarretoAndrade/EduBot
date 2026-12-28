@@ -8,6 +8,7 @@ acontecer (nada é gravado) e cadastrar. As senhas temporárias dos novos aparec
 import { Download, FileUp, Undo2, UserPlus } from "lucide-react";
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   Atividade,
   LinhaDaPlanilha,
   MasteryRow,
@@ -196,21 +197,25 @@ export const ListaDaTurma = ({ scope, alunos, matriz, nome, mudou }: {
   const arquivo = nomeDeArquivo(nome);
 
   const carrega = () => getRoster(scope.classId).then((r) => { if (vivo.current) setInfo(r); }).catch(() => undefined);
+  // Trocar o idioma não fecha a importação: as senhas temporárias só aparecem uma vez.
+  useEffect(() => setImportando(false), [scope.classId]);
   useEffect(() => {
     vivo.current = true;
-    setImportando(false);
     void carrega();
     return () => { vivo.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.classId, lang]);
 
   const relatorio = async () => {
-    let atividades: Atividade[];
+    let atividades: Atividade[] = [];
     try {
       atividades = (await getAtividades(scope)).atividades;
-    } catch {
+    } catch (err) {
+      // Servidor sem atividades (versão antiga): o relatório sai sem essas colunas.
+      if (!(err instanceof ApiError && err.status === 404)) {
       toast.error(t("Não foi possível montar o relatório agora.", "Couldn't build the report right now."));
-      return;
+        return;
+      }
     }
     const media = new Map(matriz.map((r) => {
       const v = r.celulas.flatMap((c) => (c.p_mastery != null ? [c.p_mastery] : []));

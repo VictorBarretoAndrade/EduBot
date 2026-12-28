@@ -7,6 +7,7 @@ certas vai na linha do aluno, para o professor julgar.
 import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   AlunoNaAtividade,
   Atividade,
   TutorScope,
@@ -136,14 +137,19 @@ const Linha = ({ atividade: a, mudou }: { atividade: Atividade; mudou: () => Pro
     </ul>
   );
 
+  const [tirando, setTirando] = useState(false);
   const tirar = async () => {
+    if (tirando) return;
+    setTirando(true);
     try {
       await deleteAtividade(a.assignment_id);
       toast.success(t("Atividade retirada. O que os alunos já fizeram continua guardado.", "Assignment removed. What students already did is kept."));
       await mudou();
-    } catch (err) {
-      toast.error(mensagem(err));
+    } catch {
+      toast.error(t("Não foi possível tirar a atividade agora.", "Couldn't remove the assignment right now."));
       setModo("ver");
+    } finally {
+      setTirando(false);
     }
   };
 
@@ -177,7 +183,7 @@ const Linha = ({ atividade: a, mudou }: { atividade: Atividade; mudou: () => Pro
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-1 text-ink">{t("Tirar o prazo desta turma?", "Remove this assignment?")}</span>
             <button type="button" onClick={() => setModo("ver")} className="btn btn-gh btn-sm">{t("Cancelar", "Cancel")}</button>
-            <button type="button" autoFocus onClick={() => void tirar()} className="btn btn-pri btn-sm">{t("Tirar", "Remove")}</button>
+            <button type="button" autoFocus onClick={() => void tirar()} disabled={tirando} className="btn btn-pri btn-sm">{t("Tirar", "Remove")}</button>
           </div>
         )}
       </div>
@@ -217,6 +223,7 @@ export const AtividadesDaTurma = ({ scope }: { scope: TutorScope }) => {
   const toast = useToast();
   const [dados, setDados] = useState<Awaited<ReturnType<typeof getAtividades>> | null>(null);
   const [falhou, setFalhou] = useState(false);
+  const [semRota, setSemRota] = useState(false);
   const [nova, setNova] = useState(false);
   const pedido = useRef(0);
 
@@ -227,8 +234,11 @@ export const AtividadesDaTurma = ({ scope }: { scope: TutorScope }) => {
       .then((d) => {
         if (meu === pedido.current) setDados(d);
       })
-      .catch(() => {
-        if (meu === pedido.current) setFalhou(true);
+      .catch((err) => {
+        if (meu !== pedido.current) return;
+        // Servidor sem atividades (versão antiga): a seção não aparece.
+        if (err instanceof ApiError && err.status === 404) setSemRota(true);
+        else setFalhou(true);
       });
   };
   useEffect(() => {
@@ -240,6 +250,8 @@ export const AtividadesDaTurma = ({ scope }: { scope: TutorScope }) => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.classId, scope.subjectId, lang]);
+
+  if (semRota) return null;
 
   const passadas = new Set(dados?.atividades.map((a) => a.ova_id));
   const livres = dados?.modulos.filter((m) => !passadas.has(m.ova_id)) ?? [];
