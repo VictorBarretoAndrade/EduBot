@@ -68,7 +68,7 @@ export const MyClasses = () => {
             const dominio = item.dominio_medio != null ? Math.round(item.dominio_medio * 100) : null;
             return (
               <li key={`${item.class_id}-${item.subject_id}`}>
-                <a href={`#/turma/${item.class_id}/${item.subject_id}`} className="prof-turma card">
+                <a href={`#/turma/${item.class_id}/${item.subject_id}`} data-guia="turma" className="prof-turma card">
                   <MarcaMateria subjectId={item.subject_id} tamanho="faixa" modulos={item.modulos} />
                   <span className="block px-5 pt-4">
                     <strong className="block text-xl font-bold text-ink">{item.materia}</strong>

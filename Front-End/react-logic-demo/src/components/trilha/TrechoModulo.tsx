@@ -124,11 +124,11 @@ export const TrechoModulo = ({ lugar, passos, ativo, comCena = true, onIr }: {
   return (
     <div className="tre">
       {comCena && <Cena lugar={lugar} passos={passos} />}
-      <nav aria-label={t("Passos do módulo", "Module steps")}>
+      <nav data-guia="passos-modulo" aria-label={t("Passos do módulo", "Module steps")}>
         <ol className="tre-passos" style={{ gridTemplateColumns: `repeat(${passos.length}, minmax(0, 1fr))` }}>
           {passos.map((x) => (
             <li key={x.tipo}>
-              <button type="button" aria-current={x.tipo === ativo ? "step" : undefined} onClick={() => onIr(x.tipo)}>
+              <button type="button" data-guia={`passo-${x.tipo}`} aria-current={x.tipo === ativo ? "step" : undefined} onClick={() => onIr(x.tipo)}>
                 <Marca estado={x.p >= 1 ? "feita" : x.tipo === agora ? "agora" : "falta"} />
                 <span>
                   <b>{x.nome}</b>

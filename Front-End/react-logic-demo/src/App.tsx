@@ -17,7 +17,7 @@ import { Sidebar, STAFF_VIEWS, Topbar } from "./components/Sidebar";
 import { Login } from "./components/Login";
 import { ConsentModal, CONSENT_FLAG } from "./components/ConsentModal";
 import { OnboardingModal, ONBOARDING_FLAG } from "./components/OnboardingModal";
-import { DemoBanner } from "./components/demoMode/DemoBanner";
+import { Demo } from "./components/demoMode/Demo";
 import { LearniaLogo } from "./components/brand/LearniaLogo";
 import { RelevoLoader } from "./components/brand/RelevoLoader";
 import { OvaState, Session, StudentProfile, clearSession, SESSION_EXPIRED_EVENT, getMe, getSession, getToken, hasRecordedConsent } from "./services/api";
@@ -121,6 +121,8 @@ const App = () => {
   const [needsOnboarding, setNeedsOnboarding] = useState<boolean>(
     () => safeGet("local", ONBOARDING_FLAG) !== "1"
   );
+  // O servidor já respondeu se há consentimento gravado (ou a consulta falhou).
+  const [consentChecked, setConsentChecked] = useState(false);
   const t = useT();
   const { lang } = useLanguage();
 
@@ -167,6 +169,7 @@ const App = () => {
   useEffect(() => {
     if (!session) return;
     let active = true;
+    setConsentChecked(false);
     hasRecordedConsent()
       .then((recorded) => {
         if (!active) return;
@@ -174,7 +177,10 @@ const App = () => {
         else safeRemove("local", CONSENT_FLAG);
         setNeedsConsent(!recorded);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setConsentChecked(true);
+      });
     return () => {
       active = false;
     };
@@ -277,6 +283,10 @@ const App = () => {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  // Contas da demonstração com troca de visão. Elas já nascem com o consentimento gravado: a
+  // janela de privacidade espera o servidor responder, para não piscar antes do tutorial.
+  const demo = profile?.estudante.demo === "coordenador" || profile?.estudante.demo === "aluno_teste" ? profile.estudante.demo : null;
 
   // Papel do usuário (staff = tutor/admin). Deriva do perfil carregado.
   const isStaff = profile?.estudante.role === "tutor" || profile?.estudante.role === "admin";
@@ -489,10 +499,11 @@ const App = () => {
         {t("Pular para o conteúdo", "Skip to content")}
       </a>
       {/* D.5 consentimento primeiro; U.5 onboarding logo depois. */}
+      {/* Na demonstração, o tutorial guiado (Demo) faz o papel das boas-vindas. */}
       {needsConsent ? (
-        <ConsentModal equipe={isStaff} onDone={() => setNeedsConsent(false)} />
+        (consentChecked || !demo) && <ConsentModal equipe={isStaff} onDone={() => setNeedsConsent(false)} />
       ) : (
-        needsOnboarding && !isStaff && (
+        needsOnboarding && !isStaff && !demo && (
           <OnboardingModal
             studentName={profile.estudante.nome}
             persona={profile.estudante.persona}
@@ -500,8 +511,8 @@ const App = () => {
           />
         )
       )}
-      {(profile.estudante.demo === "coordenador" || profile.estudante.demo === "aluno_teste") && (
-        <DemoBanner kind={profile.estudante.demo} onSwitched={onDemoSwitched} />
+      {demo && (
+        <Demo key={demo} kind={demo} conta={profile.estudante.student_id} livre={!needsConsent} onSwitched={onDemoSwitched} />
       )}
       <div className="flex">
         <Sidebar activeView={navView} role={profile.estudante.role} showAccesses={profile.features?.acessos} />

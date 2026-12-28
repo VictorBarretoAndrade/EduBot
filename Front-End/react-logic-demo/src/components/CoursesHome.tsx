@@ -231,7 +231,7 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
   return (
     <section className="space-y-10">
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-        <div className="max-w-[720px]">
+        <div data-guia="comeco" className="max-w-[720px]">
           <h1 className="h-display text-ink">{titulo()}</h1>
           {preview ? (
             <p className="mt-3 text-muted">{t("Pré-visualize o material como o aluno vê.", "Preview the material the way students see it.")}</p>
@@ -265,11 +265,12 @@ export const CoursesHome = ({ profile, onOpenSubject, onOpenPractice, preview = 
             <Legenda />
           </div>
         )}
-        <ul className="mon-grade">
+        <ul data-guia="materias-lista" className="mon-grade">
           {trilhas.map((x, i) => (
             <li key={x.id}>
               <button
                 type="button"
+                data-guia="materia"
                 className="mon-materia"
                 onClick={(e) => abreCrescendo(e.currentTarget.querySelector<HTMLElement>("[data-quadro]"), () => onOpenSubject(x.id))}
               >

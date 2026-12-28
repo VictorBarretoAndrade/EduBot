@@ -81,7 +81,7 @@ export const DraftList = ({ subjects, onStartNew, onStartBatch, onOpenDraft }: D
         )}
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
-        <button type="button" onClick={onStartNew} className="btn btn-acc w-full sm:w-auto">
+        <button type="button" data-guia="novo-modulo" onClick={onStartNew} className="btn btn-acc w-full sm:w-auto">
           <Plus size={18} aria-hidden="true" />
           {t("Novo módulo", "New module")}
         </button>

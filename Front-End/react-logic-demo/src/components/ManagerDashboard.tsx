@@ -286,6 +286,7 @@ export const ManagerDashboard = () => {
           <a href="#/tutor" className="btn btn-gh">{t("Ver as turmas", "View classes")}</a>
         </div>
         <Numeros
+          guia="programa-numeros"
           itens={[
             { valor: ativos, rotulo: ativos === 1 ? t("aluno ativo", "active student") : t("alunos ativos", "active students") },
             emRisco > 0 && { valor: emRisco, rotulo: emRisco === 1 ? t("precisa de atenção", "needs attention") : t("precisam de atenção", "need attention") },

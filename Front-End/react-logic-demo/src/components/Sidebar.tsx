@@ -111,6 +111,7 @@ export const MobileNav = ({ activeView, role, showAccesses }: SidebarProps) => {
       <button
         onClick={() => setOpen(true)}
         aria-label={t("Abrir menu", "Open menu")}
+        data-guia="menu"
         aria-expanded={open}
         aria-controls={open ? "mobile-nav" : undefined}
         className="btn-icone -ml-2 shrink-0 text-ink lg:hidden"
@@ -296,7 +297,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-bg/90 px-5 backdrop-blur-md lg:px-10">
+    <header data-guia="topo" className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-line bg-bg/90 px-5 backdrop-blur-md max-[359px]:gap-1 max-[359px]:px-2 lg:px-10">
       <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-4 lg:gap-2">
         {/* NA.1: hambúrguer + drawer (só aparece em telas < lg). */}
         <MobileNav
@@ -367,7 +368,7 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 max-[359px]:gap-0 md:gap-2">
         <button ref={lupaRef} type="button" onClick={() => setBuscando(true)} aria-label={t("Buscar", "Search")} className="btn-icone text-ink md:hidden">
           <Search size={20} aria-hidden="true" />
         </button>

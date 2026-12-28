@@ -112,10 +112,13 @@ export const ultimoAcesso = (dias: number | null, t: T): string => {
   return t(`entrou há ${dias} dias`, `active ${dias} days ago`);
 };
 
+/** "Visitante (aluno de teste)": o que está entre parênteses explica, não é nome. */
+const palavras = (nome: string) => (nome.replace(/\s*\([^)]*\)/g, "").trim() || nome.trim()).split(/\s+/).filter(Boolean);
+
 /** Primeiro e último nome, onde o espaço é curto. Nomes que ficariam iguais seguem inteiros. */
 export const nomesCurtos = (alunos: { student_id: number; nome: string }[]): Map<number, string> => {
   const curto = (nome: string) => {
-    const p = nome.trim().split(/\s+/);
+    const p = palavras(nome);
     return p.length > 2 ? `${p[0]} ${p[p.length - 1]}` : p.join(" ");
   };
   const vezes = new Map<string, number>();
@@ -124,7 +127,7 @@ export const nomesCurtos = (alunos: { student_id: number; nome: string }[]): Map
 };
 
 export const iniciais = (nome: string): string => {
-  const p = nome.trim().split(/\s+/).filter(Boolean);
+  const p = palavras(nome);
   if (!p.length) return "?";
   return (p.length === 1 ? p[0].slice(0, 2) : p[0][0] + p[p.length - 1][0]).toUpperCase();
 };

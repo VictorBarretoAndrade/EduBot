@@ -44,7 +44,7 @@ export const ModuleCard = ({ modulo, index, agora, neutro = false, onOpen }: {
 
   return (
     <article className="card overflow-hidden" aria-labelledby={`modulo-${ova.ova_id}`}>
-      <button type="button" onClick={onOpen} className="mod-topo">
+      <button type="button" onClick={onOpen} data-guia="modulo" className="mod-topo">
         {!neutro && <BandeiraMini estado={bandeira} className="h-7 w-7" />}
         <span className="min-w-0 flex-1">
           <span className="block text-sm text-muted">{t(`Módulo ${index + 1}`, `Module ${index + 1}`)}{!neutro && `. ${situacao()}`}</span>

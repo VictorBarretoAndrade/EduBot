@@ -370,7 +370,7 @@ export const RotaFaixa = ({ trilhas, alunoId, onAbrir, revisoesOk = true }: Base
 };
 
 export const RotaDoDia = ({ trilhas, alunoId, onAbrir, revisoesOk }: Base & ComRevisoes & { onAbrir: Abrir }) => (
-  <div className="rota">
+  <div data-guia="rota" className="rota">
     <SeletorTempo trilhas={trilhas} alunoId={alunoId} />
     <RotaFaixa trilhas={trilhas} alunoId={alunoId} onAbrir={onAbrir} revisoesOk={revisoesOk} />
   </div>

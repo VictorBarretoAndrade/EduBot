@@ -17,7 +17,7 @@ export const StudyCompanion = ({ discreto = false, onOpenTutor }: StudyCompanion
   const rotulo = t("Perguntar ao tutor", "Ask the tutor");
   return (
     <div className="tutor-canto">
-      <button type="button" onClick={onOpenTutor} className={`tutor-botao${discreto ? " discreto" : ""}`} title={discreto ? rotulo : undefined} aria-label={rotulo}>
+      <button type="button" data-guia="tutor" onClick={onOpenTutor} className={`tutor-botao${discreto ? " discreto" : ""}`} title={discreto ? rotulo : undefined} aria-label={rotulo}>
         <ExploradorAvatar size={40} estado="explicando" />
         <span>{rotulo}</span>
       </button>

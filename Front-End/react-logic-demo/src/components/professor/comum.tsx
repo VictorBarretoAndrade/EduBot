@@ -9,8 +9,8 @@ export interface ItemNumero {
 }
 
 /** Números em uma linha, sem cartão (os mesmos de "Meu progresso"). */
-export const Numeros = ({ itens }: { itens: (ItemNumero | false | null)[] }) => (
-  <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:flex sm:flex-wrap sm:gap-x-8 lg:gap-x-12">
+export const Numeros = ({ itens, guia }: { itens: (ItemNumero | false | null)[]; guia?: string }) => (
+  <dl data-guia={guia} className="grid grid-cols-2 gap-x-6 gap-y-5 sm:flex sm:flex-wrap sm:gap-x-8 lg:gap-x-12">
     {itens.map((i) => i && (
       <div key={i.rotulo} className="flex flex-col-reverse justify-end">
         <dt className="text-sm text-muted">{i.rotulo}</dt>

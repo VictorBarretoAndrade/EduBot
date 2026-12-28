@@ -122,7 +122,7 @@ export const TutorStudentDetail = ({ studentId, onBack }: TutorStudentDetailProp
 
   return (
     <div className="space-y-10">
-      <header className="space-y-6">
+      <header data-guia="aluno-resumo" className="space-y-6">
         <div>
           {voltar}
           <h1 ref={headingRef} tabIndex={-1} className="h-display text-ink outline-none">{est.nome}</h1>

@@ -197,7 +197,7 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
             <h1 className="h-display text-ink">{titulo.materia ?? t("Turma", "Class")}</h1>
             {titulo.turma && <p className="mt-2 text-muted">{titulo.turma}</p>}
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div data-guia="turma-acoes" className="flex flex-wrap gap-3">
             {demo && (
               <button
                 type="button"
@@ -233,6 +233,7 @@ export const TutorPanel = ({ demo = false, scope }: { demo?: boolean; scope: Tut
         )}
 
         <Numeros
+          guia="turma-numeros"
           itens={[
             { valor: alunos.length, rotulo: alunos.length === 1 ? t("aluno", "student") : t("alunos", "students") },
             precisam > 0 && { valor: precisam, rotulo: precisam === 1 ? t("precisa de atenção", "needs attention") : t("precisam de atenção", "need attention") },

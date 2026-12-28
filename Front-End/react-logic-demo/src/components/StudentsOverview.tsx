@@ -124,7 +124,7 @@ export const StudentsOverview = ({ alunos, matriz, pend, materiaDoErro }: {
       ? recados.length > 1 ? t("Ver recados", "View messages") : t("Ver recado", "View message")
       : n > 1 ? t("Ver alertas", "View alerts") : t("Ver alerta", "View alert");
     return (
-      <li key={id} className="prof-aluno">
+      <li key={id} data-guia="aluno-linha" className="prof-aluno">
         <span className="font-semibold text-ink">{aluno.nome}</span>
         <div title={riscoEmDetalhe(aluno, t)}>
           {principal.map((m, i) => <p key={i} className="text-ink">{m}</p>)}
@@ -138,6 +138,7 @@ export const StudentsOverview = ({ alunos, matriz, pend, materiaDoErro }: {
               className="btn btn-gh btn-sm"
               aria-expanded={aberto}
               aria-controls={`pend-${id}`}
+              data-guia="aluno-avisos"
               aria-label={`${ver}: ${aluno.nome}`}
               data-pendente={pendente && !aberto ? "" : undefined}
               onClick={() => setAbertos((s) => { const novo = new Set(s); if (!novo.delete(id)) novo.add(id); return novo; })}
@@ -146,12 +147,12 @@ export const StudentsOverview = ({ alunos, matriz, pend, materiaDoErro }: {
               <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${aberto ? "rotate-180" : ""}`} />
             </button>
           )}
-          <a href={`#/aluno/${id}`} className="btn btn-gh btn-sm" aria-label={t(`Ver aluno: ${aluno.nome}`, `View student: ${aluno.nome}`)}>
+          <a href={`#/aluno/${id}`} data-guia="ver-aluno" className="btn btn-gh btn-sm" aria-label={t(`Ver aluno: ${aluno.nome}`, `View student: ${aluno.nome}`)}>
             {t("Ver aluno", "View student")}
           </a>
         </div>
         {n > 0 && (
-          <ul id={`pend-${id}`} hidden={!aberto} className="prof-painel">
+          <ul id={`pend-${id}`} data-guia="aluno-painel" hidden={!aberto} className="prof-painel">
             {aberto && recados.map((q) => <ItemRecado key={q.alert_id} item={q} pend={pend} />)}
             {aberto && alertas.map((a) => <ItemAlerta key={a.alert_id} alerta={a} pend={pend} />)}
           </ul>

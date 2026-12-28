@@ -445,7 +445,7 @@ export const OvaReader = ({
                 ref={isPreview ? undefined : secaoRef(section.id)}
               >
                 {(section.heading || activeCompanion) && (
-                  <div className="mb-3 flex flex-col justify-between gap-x-4 sm:flex-row sm:items-center">
+                  <div data-guia="secao-leitura" className="mb-3 flex flex-col justify-between gap-x-4 sm:flex-row sm:items-center">
                     {section.heading ? <h2 className="h-sec text-ink">{section.heading}</h2> : <span />}
                     {activeCompanion && (() => {
                       const lendo = speakingSectionId === section.id;
@@ -544,7 +544,7 @@ export const OvaReader = ({
 
         {/* Passo 3: quiz do módulo (com o modo desafio que morava na aba Quiz) */}
         {!isPreview && activeStep === "quiz" && passoSalvo === "quiz" && (
-          <section>
+          <section data-guia="quiz">
             <h2 className="sr-only">Quiz</h2>
             <OvaQuiz
               key={revisao ?? "quiz"}
@@ -598,6 +598,7 @@ export const OvaReader = ({
           />
           <aside
             ref={asideRef}
+            data-guia="tutor"
             role={isDesktop ? undefined : "dialog"}
             aria-modal={isDesktop ? undefined : true}
             aria-label={isDesktop ? undefined : t("Chat do tutor", "Tutor chat")}

@@ -220,7 +220,7 @@ export const CreateOvaPage = ({ draftId, onNavigate, onPublished }: CreateOvaPag
       )}
 
       {/* Assistente em 4 passos com aria-current="step" no passo ativo */}
-      <div className="mt-6">
+      <div data-guia="etapas-modulo" className="mt-6">
         <Etapas
           titulo={t("Etapas de criação do módulo", "Module creation steps")}
           passos={[

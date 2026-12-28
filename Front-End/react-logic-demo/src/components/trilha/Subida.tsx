@@ -24,8 +24,8 @@ export const TrocaVista = ({ vista, onTroca }: { vista: Vista; onTroca: (v: Vist
   const t = useT();
   return (
     <div className="seg mon-vistas" role="group" aria-label={t("O que mostrar na montanha", "What to show on the mountain")}>
-      <button type="button" aria-pressed={vista === "caminho"} onClick={() => onTroca("caminho")}>{t("Caminho", "Path")}</button>
-      <button type="button" aria-pressed={vista === "sabe"} onClick={() => onTroca("sabe")}>{t("O que já sei", "What I know")}</button>
+      <button type="button" data-guia="vista-caminho" aria-pressed={vista === "caminho"} onClick={() => onTroca("caminho")}>{t("Caminho", "Path")}</button>
+      <button type="button" data-guia="vista-sabe" aria-pressed={vista === "sabe"} onClick={() => onTroca("sabe")}>{t("O que já sei", "What I know")}</button>
     </div>
   );
 };
@@ -154,7 +154,7 @@ export const Subida = ({ trilha, alunoId, vista, competencias }: { trilha: Trilh
   }, []);
 
   return (
-    <div ref={ref} className={`mon-subida${larga ? " larga" : ""}`}>
+    <div ref={ref} data-guia="subida" className={`mon-subida${larga ? " larga" : ""}`}>
       {vista === "sabe" ? (
         <VistaSabe trilha={trilha} competencias={competencias} />
       ) : (
