@@ -130,7 +130,7 @@ export const Contato = ({ alunoId, nome }: { alunoId: number; nome: string }) =>
           </p>
           {modo === "conversa" && (
             <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-3 text-ink">
-              <input type="checkbox" checked={seguir} onChange={(e) => setSeguir(e.target.checked)} className="h-5 w-5" />
+              <input type="checkbox" checked={seguir} onChange={(e) => setSeguir(e.target.checked)} className="h-5 w-5 shrink-0 accent-ink" />
               {t("Preciso acompanhar", "I need to follow up")}
             </label>
           )}

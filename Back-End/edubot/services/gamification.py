@@ -423,7 +423,7 @@ def _ranking_participants(course_id):
     rows = (Consents
             .select(Consents.student_id)
             .join(Students, on=(Consents.student_id == Students.student_id))
-            .where((Students.course_id == course_id) &
+            .where((Students.course_id == course_id) & Students.deactivated_at.is_null() &
                    (Consents.purpose == "ranking_turma") & (Consents.granted == True)))
     return {c.student_id.student_id if hasattr(c.student_id, "student_id") else c.student_id
             for c in rows}

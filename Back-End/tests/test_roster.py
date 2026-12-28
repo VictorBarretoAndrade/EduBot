@@ -162,3 +162,23 @@ def test_na_demonstracao_a_matricula_ganha_prefixo(client, auth):
     assert _sit(_importa(client, auth, "Ana;20261234", dry_run=False)) == [("d1-20261234", "novo")]
     assert _sit(_importa(client, auth, "Ana;20261234\nBeto;d1-9")) == [("d1-20261234", "ja_na_turma"), ("d1-9", "novo")]
     assert not Students.select().where(Students.ra == "20261234").exists()
+
+
+def test_planilha_estranha_nao_derruba(client, auth):
+    assert _importa(client, auth, ";;;\n;;").status_code == 400
+    assert _sit(_importa(client, auth, "Ana;R1\rBeto;R2")) == [("R1", "novo"), ("R2", "novo")]
+
+
+def test_senha_temporaria_nao_prende_sem_entrada_por_senha(client, auth, monkeypatch):
+    Students.update(must_change_password=True).where(Students.student_id == 1).execute()
+    assert client.get("/student/me", headers=auth(1)).status_code == 403
+    monkeypatch.setattr("edubot.api.auth.password_login_enabled", lambda: False)
+    assert client.get("/student/me", headers=auth(1)).status_code != 403
+
+
+def test_homonimo_da_demo_nao_trava_a_entrada_por_nome(client, auth):
+    from edubot.api.routes.loginRoute import _find_account
+    real = Students.get_by_id(1)
+    Students.create(ra="d9-1", student_password="x", student_name=real.student_name, course_id=1,
+                    is_admin=False, role="aluno", demo_kind="criado")
+    assert _find_account(real.student_name).student_id == 1

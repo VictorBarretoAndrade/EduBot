@@ -128,7 +128,8 @@ CHANGE_PASSWORD_PATH = "/login/change-password"
 
 
 def _blocked_by_password(student):
-    if student.must_change_password and request.path != CHANGE_PASSWORD_PATH:
+    # Com a entrada por senha desligada não há senha para trocar.
+    if student.must_change_password and request.path != CHANGE_PASSWORD_PATH and password_login_enabled():
         return json.dumps({"error": "password_change_required",
                            "Error": "Troque a senha temporária para continuar."}), 403
     return None

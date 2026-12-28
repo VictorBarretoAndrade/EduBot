@@ -29,7 +29,9 @@ def _find_account(login):
     by_ra = Students.select().where((fn.LOWER(Students.ra) == login.lower()) & active).first()
     if by_ra is not None:
         return by_ra
-    by_name = list(Students.select().where((fn.LOWER(Students.student_name) == login.lower()) & active).limit(2))
+    # Contas da demonstração ficam fora: um visitante criaria um homônimo e travaria a entrada do aluno.
+    by_name = list(Students.select().where((fn.LOWER(Students.student_name) == login.lower()) & active &
+                                           Students.demo_kind.is_null()).limit(2))
     return by_name[0] if len(by_name) == 1 else None
 
 

@@ -60,7 +60,7 @@ export const NovaTurma = ({ materias, criada, fechar }: {
         <div className="mt-1 flex flex-wrap gap-x-8">
           {materias.map((m) => (
             <label key={m.subject_id} className="flex min-h-[44px] cursor-pointer items-center gap-3 text-ink">
-              <input type="checkbox" checked={escolhidas.has(m.subject_id)} onChange={() => troca(m.subject_id)} className="h-5 w-5" /> {m.nome}
+              <input type="checkbox" checked={escolhidas.has(m.subject_id)} onChange={() => troca(m.subject_id)} className="h-5 w-5 shrink-0 accent-ink" /> {m.nome}
             </label>
           ))}
         </div>

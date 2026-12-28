@@ -53,8 +53,14 @@ def parse(text):
     text = text.lstrip("\ufeff")
     first = next(line for line in text.splitlines() if line.strip())
     sep = max(";\t,", key=first.count)
-    rows = [(i, [c.strip() for c in r]) for i, r in enumerate(csv.reader(io.StringIO(text), delimiter=sep), 1)
-            if any(c.strip() for c in r)]
+    try:                                             # newline=None aceita também o \r sozinho
+        rows = [(i, [c.strip() for c in r]) for i, r in
+                enumerate(csv.reader(io.StringIO(text, newline=None), delimiter=sep), 1)
+                if any(c.strip() for c in r)]
+    except csv.Error:
+        raise RosterError("Não deu para ler a planilha. Copie as colunas nome e matrícula e cole de novo.")
+    if not rows:
+        raise RosterError("A planilha está vazia.")
     head = [_norm(c) for c in rows[0][1]]
     name_col = next((i for i, h in enumerate(head) if h in NAME_HEADERS), None)
     ra_col = next((i for i, h in enumerate(head) if h in RA_HEADERS), None)
