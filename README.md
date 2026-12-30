@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Todo aluno tem um relevo. A Learnia traça a trilha até a meta.</strong><br>
-  2º lugar no AI for Education 2026 (Holanda) · SENAI CIMATEC
+  2º lugar na Grand Final do HACKaSTONE 2026 (Amsterdã) · SENAI CIMATEC
 </p>
 
 <p align="center">
@@ -16,7 +16,31 @@
   <a href="ARQUITETURA_EDUBOT.md">Arquitetura</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/VictorBarretoAndrade/EduBot/actions/workflows/testes.yml"><img src="https://github.com/VictorBarretoAndrade/EduBot/actions/workflows/testes.yml/badge.svg?branch=main" alt="Testes"></a>
+</p>
+
 ---
+
+## In English
+
+**Learnia** (internal name: EduBot) is an adaptive learning platform. It tracks how each student really studies, finds
+the weakest competency and builds a personal reinforcement path, with the teacher in control.
+**[Try the live demo](https://learnia.com.br/app/?demo=1)**: no sign-up, and every browser gets its own sample class.
+
+- **Measures** reading time per section, video, audio and quiz attempts, with quizzes graded on the server.
+- **Models** the mastery of each competency with Bayesian Knowledge Tracing with forgetting, and schedules spaced reviews.
+- **Decides** with deterministic rules when to step in, at no LLM cost.
+- **Acts** through an LLM tool-use loop with server-validated IDs, a daily budget cap, a circuit breaker and an audit
+  trail. Nothing goes out in the teacher's name without the teacher's approval.
+
+2nd place at the Grand Final of HACKaSTONE 2026 (Amsterdam), a global contest on agentic AI for education. Built by a
+team at SENAI CIMATEC University, Brazil. To run it locally, see [Rodar localmente](#rodar-localmente): one
+`docker compose` command, and no API key needed. The rest of the documentation is in Portuguese.
+
+---
+
+## Em português
 
 A **Learnia** é uma plataforma de aprendizagem adaptativa. Ela acompanha como cada aluno
 estuda num OVA (Objeto Virtual de Aprendizagem) e ajusta o percurso às metas da disciplina,
