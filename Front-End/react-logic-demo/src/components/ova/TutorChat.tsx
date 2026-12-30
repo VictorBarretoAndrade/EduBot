@@ -10,7 +10,7 @@ CP.4 (Plano 3):
 O tutor continua preso ao material do OVA (grounding no backend); a persona muda só
 o TOM. As "Fontes" (seções que embasaram a resposta) seguem exibidas.
 */
-import { ArrowUp, ChevronDown, Pause, Volume2, X } from "lucide-react";
+import { ArrowRight, ArrowUp, ChevronDown, Pause, Volume2, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ChatMessage } from "../../hooks/useTutorChat";
 import { useToast } from "../ui/Toast";
@@ -19,6 +19,7 @@ import { CompanionAvatar } from "../brand/CompanionAvatar";
 import { Explorador } from "../brand/Explorador";
 import { AVATAR_PERSONAS, personaName } from "../brand/avatars";
 import { useSpeech } from "../../hooks/useSpeech";
+import sanval from "../../assets/sanval.webp";
 
 interface TutorChatProps {
   ovaName: string;
@@ -27,6 +28,8 @@ interface TutorChatProps {
   loading: boolean;
   onAsk: (question: string) => Promise<boolean>;
   onClose: () => void;
+  /** Leva a mesma conversa para a sala com os avatares. */
+  onOpenSala?: () => void;
 }
 
 function tutorName(personaId: string, lang: "pt" | "en", t: (pt: string, en: string) => string): string {
@@ -41,7 +44,7 @@ const porSecao = (fontes: { secao: string; trecho: string }[] | null | undefined
   return [...grupos].map(([secao, trechos]) => ({ secao, trechos }));
 };
 
-export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClose }: TutorChatProps) => {
+export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClose, onOpenSala }: TutorChatProps) => {
   const t = useT();
   const { lang } = useLanguage();
   const { speak, stop, speaking, visemeRef } = useSpeech();
@@ -134,6 +137,17 @@ export const TutorChat = ({ ovaName, personaId, messages, loading, onAsk, onClos
           <X size={18} aria-hidden="true" />
         </button>
       </header>
+
+      {onOpenSala && (
+        <button type="button" onClick={() => { stop(); setSpeakingIdx(null); onOpenSala(); }} disabled={loading} className="sala-porta">
+          <img src={sanval} alt="" width={44} height={44} />
+          <span className="min-w-0 flex-1">
+            <b className="block font-semibold">{t("Conversar com o professor", "Talk with the professor")}</b>
+            <span className="block text-sm text-muted">{t("Resposta em voz alta, com o avatar do Sanval", "Spoken answers from Sanval's avatar")}</span>
+          </span>
+          <ArrowRight size={18} className="arw shrink-0" aria-hidden="true" />
+        </button>
+      )}
 
       {/* AC.3: região viva dedicada (invisível) — leitor de tela anuncia a resposta do tutor. */}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveMessage}</div>

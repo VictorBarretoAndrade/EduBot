@@ -46,6 +46,7 @@ import { OvaQuiz } from "./OvaQuiz";
 import { TutorChat } from "./TutorChat";
 import { ExploradorAvatar } from "../brand/Explorador";
 import { StudyCompanion } from "./StudyCompanion";
+import { SalaDoProfessor } from "../sala/SalaDoProfessor";
 import { ExternalCourseCard } from "../ExternalCourseCard";
 import { RelevoLoader } from "../brand/RelevoLoader";
 import { Marca } from "../ui/Relevo";
@@ -77,6 +78,9 @@ interface OvaReaderProps {
   competencias?: CompetencyState[];
   // CP.1 (Plano 3): persona do companheiro (vem do perfil) e flag da feature.
   persona?: string;
+  // Migration 037: avatar que o aluno montou, usado na sala do professor.
+  avatar?: Record<string, string>;
+  onAvatar?: (avatar: Record<string, string>) => void;
   companionEnabled?: boolean;
   // Plano 6: passo atual do stepper (vem da URL) e navegação entre passos.
   step?: ModuleStep;
@@ -102,6 +106,8 @@ export const OvaReader = ({
   studentId = 0,
   competencias,
   persona = "tutor",
+  avatar,
+  onAvatar,
   companionEnabled = false,
   step = "conteudo",
   lugar = { k: 0, total: 1 },
@@ -135,6 +141,8 @@ export const OvaReader = ({
   // Só o texto: com o cabeçalho e os vídeos dentro, quem lia tudo sem descer até o último
   // vídeo não chegava a 90%.
   const textoRef = useRef<HTMLDivElement>(null);
+  // A sala do professor abre por cima do módulo, com a mesma conversa do chat.
+  const [salaAberta, setSalaAberta] = useState(false);
   // Tempo de leitura, % lido e tempo por seção: a regra toda está no hook.
   const { perc: progress, concluida: terminouAgora, secaoRef, passoSalvo } = useLeitura({
     ovaId: trackedOvaId,
@@ -143,7 +151,8 @@ export const OvaReader = ({
     conteudo: content,
     inicial: ova.perc_scrolled ?? 0,
     textoRef,
-    aoSalvar: onTracked
+    aoSalvar: onTracked,
+    coberto: salaAberta
   });
   const toast = useToast();
   const t = useT();
@@ -182,7 +191,12 @@ export const OvaReader = ({
       })
     );
   }, []);
-  useFocusTrap(asideRef, { active: !isPreview && showTutor && !isDesktop, onEscape: fechaTutor });
+  const fechaSala = useCallback(() => {
+    setSalaAberta(false);
+    // Depois do foco inicial do painel do chat, que volta a valer quando a sala sai.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(".sala-porta")?.focus({ preventScroll: true })));
+  }, []);
+  useFocusTrap(asideRef, { active: !isPreview && showTutor && !isDesktop && !salaAberta, onEscape: fechaTutor });
 
   // Abre o tutor com uma pergunta pré-preenchida (Explique esta seção / ajuda no
   // quiz). Reaproveita o MESMO chat — nenhum endpoint novo.
@@ -612,10 +626,19 @@ export const OvaReader = ({
                 loading={chat.loading}
                 onAsk={chat.ask}
                 onClose={fechaTutor}
+                onOpenSala={() => {
+                  stopReading();
+                  track("opened", "sala", ova.ova_id);
+                  setSalaAberta(true);
+                }}
               />
             </div>
           </aside>
         </>
+      )}
+
+      {!isPreview && salaAberta && (
+        <SalaDoProfessor modulo={ova.ova_name} chat={chat} avatar={avatar} aoSalvarAvatar={onAvatar} aoFechar={fechaSala} />
       )}
 
       {/* CP.1: a entrada do tutor quando o chat está fechado. */}

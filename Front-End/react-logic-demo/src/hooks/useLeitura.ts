@@ -50,9 +50,11 @@ interface Opcoes {
   inicial: number;
   textoRef: RefObject<HTMLElement>;
   aoSalvar: () => void;
+  /** Outra tela por cima do módulo (a sala do professor): ali ninguém está lendo o texto. */
+  coberto?: boolean;
 }
 
-export function useLeitura({ ovaId, ligado, passo, conteudo, inicial, textoRef, aoSalvar }: Opcoes) {
+export function useLeitura({ ovaId, ligado, passo, conteudo, inicial, textoRef, aoSalvar, coberto = false }: Opcoes) {
   const [perc, setPerc] = useState(0);
   // Passo cujo tempo anterior já chegou ao servidor: o quiz só pergunta se está liberado
   // depois que a leitura foi salva (senão aparecia travado para quem acabou de ler).
@@ -65,8 +67,8 @@ export function useLeitura({ ovaId, ligado, passo, conteudo, inicial, textoRef, 
     return m;
   }, [conteudo]);
 
-  const vivo = useRef({ passo, conteudo, palavras, aoSalvar, inicial });
-  vivo.current = { passo, conteudo, palavras, aoSalvar, inicial };
+  const vivo = useRef({ passo, conteudo, palavras, aoSalvar, inicial, coberto });
+  vivo.current = { passo, conteudo, palavras, aoSalvar, inicial, coberto };
   const salvaRef = useRef<(saindo?: boolean) => Promise<void>>(() => Promise.resolve());
 
   /** Ref estável por seção: a mesma função em todo redesenho. */
@@ -182,7 +184,8 @@ export function useLeitura({ ovaId, ligado, passo, conteudo, inicial, textoRef, 
         return;
       }
       const { passo: p, conteudo: c } = vivo.current;
-      if (p !== "conteudo") secoes.current.forEach((s, id) => saiDaSecao(id, s));
+      if (p !== "conteudo" || vivo.current.coberto) secoes.current.forEach((s, id) => saiDaSecao(id, s));
+      if (vivo.current.coberto) return;
       if (video || (p === "conteudo" && !c)) return; // texto ainda carregando (ou falhou): nada a ler
       soma(alvo(p), { ativos: dt, fundo: p === "conteudo" && temAudioTocando() ? dt : 0 });
       mudou = true;

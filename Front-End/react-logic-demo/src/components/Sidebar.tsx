@@ -1,4 +1,4 @@
-import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Sparkles, Target, Users, X } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronDown, Grid2X2, LayoutDashboard, LogOut, Menu, Search, ShieldCheck, Sparkles, Target, UserRound, Users, X } from "lucide-react";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { StudentProfile } from "../services/api";
@@ -458,6 +458,15 @@ export const Topbar = ({ profile, onChangeView, onNavigate, activeView, studentN
                 <div className="flex min-h-[52px] items-center justify-between text-ink">{t("Idioma", "Language")}<LangSwitch /></div>
                 <div className="flex min-h-[52px] items-center justify-between text-ink">{t("Tema", "Theme")}<ThemeToggle /></div>
               </div>
+              {/* O avatar pergunta na sala do professor: só quem estuda tem um. */}
+              {!staff && (
+                <button
+                  onClick={() => { setShowAccount(false); onChangeView("avatar"); }}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-ink transition-colors duration-rapido hover:bg-surface-2"
+                >
+                  <UserRound size={18} strokeWidth={1.8} aria-hidden="true" /> {t("Meu avatar", "My avatar")}
+                </button>
+              )}
               <button
                 onClick={() => { setShowAccount(false); onChangeView("privacidade"); }}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left text-ink transition-colors duration-rapido hover:bg-surface-2"

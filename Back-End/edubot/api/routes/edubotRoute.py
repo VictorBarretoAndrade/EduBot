@@ -9,10 +9,11 @@
 
 
 
-from flask import Blueprint, request, g
+from flask import Blueprint, Response, request, g
 from edubot.api.http import get_payload
 from peewee import PeeweeException
 import json
+import logging
 import datetime
 import time
 from collections import defaultdict, deque
@@ -20,6 +21,7 @@ from collections import defaultdict, deque
 from edubot.data.models.interventions import Interventions
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.competencies import Competencies
+from edubot.data.models.questions import Questions
 
 from edubot.api.auth import require_auth
 from edubot.api.http import get_lang
@@ -29,9 +31,12 @@ from edubot.services.decisions import record_decision, budget_exceeded
 from edubot.services.ova_content import competency_in_course, ova_visible_to
 from edubot.services.events import emit as emit_event
 from edubot.services.consents import has_consent
+from edubot.services import ai_budget
+from edubot.services.mastery import mastery_map
+from edubot.services.material import material_do_modulo
 from edubot.agent import get_recommendation
 from edubot.agent import llm
-from edubot.agent.tutor import tutor_reply, MAX_CONTEXT_CHARS
+from edubot.agent.tutor import tutor_reply, tutor_reply_stream, MAX_CONTEXT_CHARS
 from edubot.agent.external_sources import search_external
 from edubot.agent.coach import coach_message
 
@@ -161,23 +166,23 @@ MAX_CHAT_MESSAGE_CHARS = 2000
 MAX_CHAT_MESSAGES = 20
 
 
-@app_edubot.route("/edubot/tutor-chat", methods=["POST"])
-@require_auth
-def edubot_tutor_chat():
+def _preparar_tutor_chat():
+    """Validação e efeitos comuns às duas rotas do tutor. Devolve (erro, None) ou
+    (None, dados). Tudo que usa `request`/`g` fica aqui: o gerador do fluxo não os tem."""
     try:
         data = get_payload()
     except (TypeError, IndexError, KeyError):
-        return json.dumps({"Error": "Invalid payload"}), 400
+        return (json.dumps({"Error": "Invalid payload"}), 400), None
 
     ova_id = data.get("ova_id")
     if isinstance(ova_id, bool) or not isinstance(ova_id, int):
-        return json.dumps({"Error": "Unknown ova_id"}), 400
+        return (json.dumps({"Error": "Unknown ova_id"}), 400), None
     ova = OVAs.get_or_none(OVAs.ova_id == ova_id)
     if ova is None:
-        return json.dumps({"Error": "Unknown ova_id"}), 400
+        return (json.dumps({"Error": "Unknown ova_id"}), 400), None
     # OVA fora do escopo do aluno (outro curso/demo): 404, sem revelar existência.
     if not ova_visible_to(g.student, ova):
-        return json.dumps({"Error": "OVA não encontrado"}), 404
+        return (json.dumps({"Error": "OVA não encontrado"}), 404), None
 
     # Aceita apenas papéis válidos e mensagens não vazias (sanitização básica).
     # Tetos de tamanho: o front aceitava 24 mil caracteres numa pergunta, e com a
@@ -196,32 +201,26 @@ def edubot_tutor_chat():
     while messages and messages[0]["role"] != "user":
         messages.pop(0)
     if not messages or messages[-1]["role"] != "user":
-        return json.dumps({"Error": "A última mensagem deve ser do aluno (user)."}), 400
+        return (json.dumps({"Error": "A última mensagem deve ser do aluno (user)."}), 400), None
 
-    # `context` vai à LLM: só texto, com teto (o mesmo do tutor).
-    context = data.get("context")
+    # Módulo com conteúdo no banco: o material é o do servidor e o `context` do cliente é
+    # ignorado. Sem ele (HTML antigo), vale o do cliente: só texto, com teto.
+    lang = get_lang()
+    context = material_do_modulo(ova, lang)
     if context is None:
-        context = ""
-    if not isinstance(context, str):
-        return json.dumps({"Error": "context deve ser texto"}), 400
+        context = data.get("context")
+        if context is None:
+            context = ""
+        if not isinstance(context, str):
+            return (json.dumps({"Error": "context deve ser texto"}), 400), None
     context = context[:MAX_CONTEXT_CHARS]
 
     if _ai_rate_limited(g.student.student_id):
-        return _too_many_requests()
+        return _too_many_requests(), None
     # Com LLM real, só com consentimento `ia_sobre_dados` e dentro do teto diário;
     # fora disso o tutor responde pelo caminho sem LLM (mesmo do mock), como o
     # resto da plataforma degrada, em vez de quebrar o chat com 403/429.
-    allow_llm = (not llm.is_real()) or (has_consent(g.student, "ia_sobre_dados") and not budget_exceeded())
-
-    lang = get_lang()
-    result = tutor_reply(
-        titulo=tr(ova.ova_name, ova.ova_name_en, lang),
-        context=context,
-        messages=messages,
-        lang=lang,
-        persona=data.get("persona"),   # CP.4: estilo do personagem (tom, não regras)
-        allow_llm=allow_llm,
-    )
+    allow_llm = llm.is_real() and has_consent(g.student, "ia_sobre_dados") and not budget_exceeded()
 
     # D.1 — `asked_tutor` é o sinal diagnóstico mais rico (é o que torna a
     # intervenção do redator específica, B.4). Emitido AQUI no backend: o texto
@@ -239,6 +238,34 @@ def edubot_tutor_chat():
     except Exception:
         pass
 
+    return None, {
+        "ova_id": ova_id,
+        "ova_name": tr(ova.ova_name, ova.ova_name_en, lang),
+        "context": context,
+        "messages": messages,
+        "lang": lang,
+        "persona": data.get("persona"),   # CP.4: estilo do personagem (tom, não regras)
+        "modo": data.get("modo"),
+        "allow_llm": allow_llm,
+    }
+
+
+@app_edubot.route("/edubot/tutor-chat", methods=["POST"])
+@require_auth
+def edubot_tutor_chat():
+    erro, dados = _preparar_tutor_chat()
+    if erro:
+        return erro
+    ova_id = dados["ova_id"]
+    result = tutor_reply(
+        titulo=dados["ova_name"],
+        context=dados["context"],
+        messages=dados["messages"],
+        lang=dados["lang"],
+        persona=dados["persona"],
+        allow_llm=dados["allow_llm"],
+    )
+
     # B.2 — chamada REAL ao LLM conta no orçamento diário; só metadados/tokens
     # (o conteúdo do chat vai para os eventos acima, não para a trilha).
     if not result.get("mock", True):
@@ -253,11 +280,78 @@ def edubot_tutor_chat():
     return json.dumps({
         "reply": result["reply"],
         "ova_id": ova_id,
-        "ova_name": tr(ova.ova_name, ova.ova_name_en, lang),
+        "ova_name": dados["ova_name"],
         "model_id": result["model_id"],
         "mock": result["mock"],
         "sources": result.get("sources", []),
     }, default=str), 200
+
+
+def _aluno_da_sala(student, ova_id, lang):
+    """Primeiro nome e a competência mais fraca DESTE módulo (só com consentimento e LLM).
+    Falhou, a conversa segue sem."""
+    try:
+        aluno = {"nome": (student.student_name or "").split()[0][:40]}
+        ids = [q.__data__["competency_id"] for q in
+               Questions.select(Questions.competency_id).where(Questions.ova_id == ova_id)]
+        dominio = mastery_map(student.student_id)
+        fracas = sorted((dominio[i], i) for i in set(ids) if i in dominio)
+        if fracas:
+            comp = Competencies.get_by_id(fracas[0][1])
+            aluno["competencia"] = tr(comp.competency_description,
+                                      comp.competency_description_en, lang)
+        return aluno
+    except Exception:  # noqa: BLE001 — personalização é opcional
+        return None
+
+
+def _sse(evento, dados):
+    return f"event: {evento}\ndata: {json.dumps(dados, ensure_ascii=False, default=str)}\n\n"
+
+
+# Mesmo corpo e mesmas validações do tutor-chat (+ "modo": "sala"), com a resposta em
+# Server-Sent Events: texto*, fontes, fim; ou erro.
+@app_edubot.route("/edubot/tutor-chat/stream", methods=["POST"])
+@require_auth
+def edubot_tutor_chat_stream():
+    erro, dados = _preparar_tutor_chat()
+    if erro:
+        return erro
+    student_id = g.student.student_id
+    ova_id, ova_name = dados.pop("ova_id"), dados.pop("ova_name")
+    aluno = None
+    if dados["modo"] == "sala" and dados["allow_llm"]:
+        aluno = _aluno_da_sala(g.student, ova_id, dados["lang"])
+
+    def gerar():
+        meta, started = {}, time.time()
+        fluxo = tutor_reply_stream(titulo=ova_name, aluno=aluno, meta=meta, **dados)
+        try:
+            for tipo, valor in fluxo:
+                if tipo == "texto":
+                    yield _sse("texto", {"t": valor})
+                elif tipo == "fontes":
+                    yield _sse("fontes", {"sources": valor})
+                elif tipo == "erro":
+                    yield _sse("erro", {"codigo": valor})
+                else:
+                    yield _sse("fim", {**valor, "ova_id": ova_id})
+        except Exception:  # noqa: BLE001 — o status 200 já saiu: avisa dentro do fluxo
+            logging.getLogger(__name__).exception("Erro no fluxo do tutor")
+            yield _sse("erro", {"codigo": "erro_interno"})
+        finally:
+            fluxo.close()
+            # B.2: chamada paga conta no teto diário, inclusive a interrompida.
+            if meta.get("charged"):
+                with ai_budget.conexao_propria():
+                    record_decision(
+                        student_id, "chat", input_digest={"ova_id": ova_id},
+                        model_id=meta["model"], mock=False,
+                        latency_ms=int((time.time() - started) * 1000),
+                        input_tokens=meta["input_tokens"], output_tokens=meta["output_tokens"])
+
+    return Response(gerar(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 # MELHORIA (Roteiro Cena 4) — materiais externos (bases científicas) por

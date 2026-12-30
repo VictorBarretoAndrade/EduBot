@@ -25,6 +25,7 @@ from edubot.data.models.students import Students
 from edubot.data.models.courses import Courses
 from edubot.data.models.ovas import OVAs
 from edubot.data.models.classes import Classes
+from edubot.services.avatar import ler as ler_avatar
 from edubot.services.classes import class_to_dict
 from edubot.services.ova_content import competency_in_course, offered_to, visible_in_course
 from edubot.data.models.interactions import Interactions
@@ -515,6 +516,8 @@ def build_student_profile(student, lang="pt"):
             # AV.2 (Plano 3): persona do companheiro (a linha do aluno já está
             # carregada — 0 query nova, contrato de 8 queries do perfil intacto).
             "persona": getattr(student, "persona", "edubot") or "edubot",
+            # Migration 037: avatar montado pelo aluno (ausente = ainda não montou). 0 query.
+            **({"avatar": meu_avatar} if (meu_avatar := ler_avatar(student.avatar)) else {}),
             # Migration 026: tipo de conta DEMO (login Google) — 'coordenador' |
             # 'aluno_teste' | 'exemplo' | 'criado'; None = conta real. 0 query.
             "demo": getattr(student, "demo_kind", None),

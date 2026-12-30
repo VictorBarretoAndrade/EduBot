@@ -49,6 +49,21 @@ _STYLE = {
     },
 }
 
+# Professor Sanval: só na sala dos avatares. Fora de VALID_STYLE_PERSONAS de propósito
+# (o aluno não o escolhe como companheiro).
+_STYLE_SALA = {
+    "pt": ("ESTILO: você é o avatar do professor Sanval: próximo, direto, bem-humorado sem "
+           "exagero, e conecta a teoria com a prática. Isso muda apenas o tom, não as regras."),
+    "en": ("STYLE: you are Professor Sanval's avatar: approachable, direct, good-humored "
+           "without overdoing it, connecting theory to practice. This changes only the tone, "
+           "not the rules."),
+}
+
+
+def style_sala(lang="pt"):
+    return _STYLE_SALA["en" if lang == "en" else "pt"]
+
+
 # Bordões do MOCK (2 variações determinísticas por persona/idioma).
 _BORDAO = {
     "einstein": {

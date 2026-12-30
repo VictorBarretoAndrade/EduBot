@@ -408,6 +408,95 @@ def messages_create(system, messages, tools=None, max_tokens=None, model=None,
     return resp
 
 
+STREAM_TIMEOUT = 60  # segundos sem receber nada do provider
+
+
+def messages_stream(system, messages, max_tokens=None, model=None, timeout=None,
+                    breaker="default", meta=None):
+    """Como `messages_create`, em fluxo. Gera ("texto", str) e ("citacao", objeto).
+
+    Mesmas garantias: teto conferido antes, breaker alimentado e gasto gravado uma única
+    vez. Se o fluxo não chegar ao fim (desconexão ou erro no meio), grava por cima: a saída
+    máxima permitida. `meta` (dict) recebe charged, model, input_tokens (já com o peso do
+    cache) e output_tokens, para a rota registrar a decisão. Em azure/openai faz a chamada
+    normal e entrega o texto inteiro."""
+    from edubot.services import ai_budget  # tardio: services importa agent
+    meta = {} if meta is None else meta
+
+    def anotar(used_model, usage):
+        get = ai_budget._get
+        meta.update(charged=True, model=used_model,
+                    input_tokens=int(get(usage, "input_tokens")
+                                     + 1.25 * get(usage, "cache_creation_input_tokens")
+                                     + 0.1 * get(usage, "cache_read_input_tokens")),
+                    output_tokens=int(get(usage, "output_tokens")))
+
+    if PROVIDER not in ("bedrock", "anthropic"):
+        with ai_budget.conexao_propria():
+            resp = messages_create(system, messages, max_tokens=max_tokens, model=model,
+                                   timeout=timeout, breaker=breaker)
+        anotar(resp.model, resp.usage)
+        yield "texto", "".join(b.text for b in resp.content if b.type == "text")
+        return
+
+    def gravar(used_model, usage):
+        anotar(used_model, usage)
+        with ai_budget.conexao_propria():
+            ai_budget.record(PROVIDER, used_model, usage)
+
+    with ai_budget.conexao_propria():
+        ai_budget.ensure_available()
+    client = get_client()
+    if hasattr(client, "with_options"):
+        # O SDK repetiria 2 vezes por baixo: até 3 cobranças para uma gravada, e o aluno esperando.
+        client = client.with_options(max_retries=0)
+    max_tokens = max_tokens or MAX_TOKENS
+    used_model = model_id(model)
+    # Estimativa de entrada quando o provider não chegou a informar (~3 caracteres/token).
+    estimated_in = len(json.dumps([system, messages], ensure_ascii=False, default=str)) // 3
+    try:
+        stream = client.messages.create(model=used_model, max_tokens=max_tokens, system=system,
+                                        messages=messages, stream=True,
+                                        timeout=timeout or STREAM_TIMEOUT)
+    except Exception as err:
+        _record_failure(breaker)
+        if "timeout" in type(err).__name__.lower():
+            gravar(used_model, {"input_tokens": estimated_in, "output_tokens": max_tokens})
+        raise
+
+    start_usage, output_tokens, complete = None, 0, False
+    try:
+        for event in stream:
+            if event.type == "message_start":
+                used_model = getattr(event.message, "model", None) or used_model
+                start_usage = event.message.usage
+            elif event.type == "content_block_delta":
+                if event.delta.type == "text_delta":
+                    yield "texto", event.delta.text
+                elif event.delta.type == "citations_delta":
+                    yield "citacao", event.delta.citation
+            elif event.type == "message_delta":
+                output_tokens = getattr(event.usage, "output_tokens", 0) or 0
+            elif event.type == "message_stop":
+                complete = True
+        if not complete:
+            raise ConnectionError("Fluxo da LLM terminou antes do fim da resposta.")
+        _record_success(breaker)
+    except Exception:
+        _record_failure(breaker)
+        raise
+    finally:
+        keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        usage = {k: ai_budget._get(start_usage, k) for k in keys} if start_usage is not None \
+            else {"input_tokens": estimated_in}
+        usage["output_tokens"] = output_tokens if complete else max_tokens
+        gravar(used_model, usage)   # antes de fechar: um erro no close não pode sumir com o gasto
+        try:
+            getattr(stream, "close", lambda: None)()
+        except Exception:  # noqa: BLE001 — a conexão já não serve para mais nada
+            pass
+
+
 def _send(system, messages, tools=None, max_tokens=None, model=None,
           tool_choice=None, timeout=None, breaker="default"):
     """Chamada unificada à Messages API (compatível com Azure, Bedrock e Anthropic).

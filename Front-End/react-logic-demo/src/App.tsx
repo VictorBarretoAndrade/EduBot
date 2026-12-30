@@ -35,6 +35,7 @@ const Evolution = lazy(() => import("./components/Evolution").then((m) => ({ def
 const Reforco = lazy(() => import("./components/Reforco").then((m) => ({ default: m.Reforco })));
 const PrivacyPage = lazy(() => import("./components/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
 const RotaNoModulo = lazy(() => import("./components/trilha/RotaNoModulo").then((m) => ({ default: m.RotaNoModulo })));
+const PaginaDoAvatar = lazy(() => import("./components/avatar/PaginaDoAvatar").then((m) => ({ default: m.PaginaDoAvatar })));
 const OvaReader = lazy(() => import("./components/ova/OvaReader").then((m) => ({ default: m.OvaReader })));
 const MyClasses = lazy(() => import("./components/MyClasses").then((m) => ({ default: m.MyClasses })));
 const TutorPanel = lazy(() => import("./components/TutorPanel").then((m) => ({ default: m.TutorPanel })));
@@ -60,7 +61,7 @@ const ViewFallback = () => {
 // compartilháveis. Plano 6: rotas do modelo Canvas + redirecionamento das antigas.
 const HOME = "materias";
 const STAFF_HOME = "tutor";
-const KNOWN_VIEWS = ["materias", "pratica", "progresso", "privacidade", "tutor", "gestor", "criar-ova", "acessos"];
+const KNOWN_VIEWS = ["materias", "pratica", "progresso", "avatar", "privacidade", "tutor", "gestor", "criar-ova", "acessos"];
 const LEGACY_VIEWS: Record<string, string> = {
   dashboard: "materias",
   contents: "materias",
@@ -146,6 +147,11 @@ const App = () => {
         setError("load_failed");
       }
     }
+  }, []);
+
+  // Avatar salvo: o perfil da tela acompanha sem buscar tudo de novo.
+  const onAvatar = useCallback((avatar: Record<string, string>) => {
+    setProfile((p) => (p ? { ...p, estudante: { ...p.estudante, avatar } } : p));
   }, []);
 
   // Recarrega também quando o idioma muda: o conteúdo (nomes de matéria, módulos,
@@ -404,6 +410,8 @@ const App = () => {
             studentId={session.student_id}
             competencias={isStaff ? undefined : profile.competencias.filter((c) => c.subject_id === moduleOva.subject_id)}
             persona={profile.estudante.persona}
+            avatar={profile.estudante.avatar}
+            onAvatar={onAvatar}
             companionEnabled={profile.features?.companion ?? true}
             step={route.step ?? "conteudo"}
             revisao={route.revisao}
@@ -449,6 +457,7 @@ const App = () => {
     }
     if (route.view === "pratica") return <Reforco profile={profile} praticaId={route.praticaId} onNavigate={navigate} onTracked={refreshProfile} />;
     if (route.view === "progresso") return <Evolution profile={profile} />;
+    if (route.view === "avatar" && !isStaff) return <PaginaDoAvatar key={profile.estudante.student_id} atual={profile.estudante.avatar} aoSalvar={onAvatar} />;
     if (route.view === "privacidade") return <PrivacyPage profile={profile} />;
     if (route.view === "tutor" && isStaff) return <MyClasses />;
     if (route.view === "turma" && route.classId != null && route.subjectId != null && isStaff) {

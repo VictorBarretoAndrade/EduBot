@@ -38,3 +38,5 @@ class Students(BaseModel):
     # Migration 028: turma do aluno (tabela classes). NULL = sem turma: vê todas as
     # matérias do curso. Sem FK pelo mesmo motivo do demo_owner_id.
     class_id = IntegerField(null=True)
+    # Migration 037: avatar que o aluno montou (JSON, ver services/avatar.py). NULL = padrão.
+    avatar = CharField(max_length=600, null=True)

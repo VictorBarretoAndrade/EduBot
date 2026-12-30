@@ -10,6 +10,7 @@ Toda chamada real passa por `llm.messages_create`, que chama `ensure_available()
 `record()` depois. Na dúvida (valor inválido, banco fora), a IA fica BLOQUEADA: é uma trava
 de dinheiro.
 """
+import contextlib
 import datetime
 import logging
 import os
@@ -31,6 +32,26 @@ _unsaved = []
 
 class AiPaused(RuntimeError):
     """Teto total atingido: nenhuma chamada paga sai até o teto aumentar."""
+
+
+@contextlib.contextmanager
+def conexao_propria():
+    """Banco para quem roda fora do ciclo da requisição (gerador de um fluxo SSE, depois do
+    teardown): abre a conexão se estiver fechada e fecha só a que abriu. No SQLite não faz
+    nada (fechar apagaria o banco em memória dos testes). Banco fora do ar não levanta erro
+    aqui: quem usa trata o seu (`record` guarda em `_unsaved`, `paused` bloqueia)."""
+    from edubot.data.models import base
+    opened = False
+    if base.DB_BACKEND != "sqlite":
+        try:
+            opened = base.db.connect(reuse_if_open=True)
+        except Exception:  # noqa: BLE001
+            logger.exception("Sem conexão com o banco fora da requisição.")
+    try:
+        yield
+    finally:
+        if opened and not base.db.is_closed():
+            base.db.close()
 
 
 def _env_usd(name):

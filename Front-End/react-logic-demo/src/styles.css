@@ -407,6 +407,76 @@ a:focus-visible,
 @media (hover: hover) { .tutor-botao:hover { border-color: rgb(var(--ink)); } }
 @media (max-width: 639px) { .tutor-canto { right: 14px; bottom: 14px; } .tutor-botao { padding: 5px; } .tutor-botao > span:last-child { display: none; } .tutor-botao.discreto { display: none; } }
 
+/* Sala do professor: o quadro é HTML; os dois personagens ficam na frente dele, num canvas transparente. */
+.sala-porta { display: flex; align-items: center; gap: 12px; margin: 12px 12px 6px; padding: 8px 14px 8px 8px; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); color: rgb(var(--ink)); line-height: 20px; text-align: left; transition: border-color var(--dur-rapido); }
+.sala-porta > img { flex: none; border-radius: var(--radius-sm); background: rgb(var(--surface-2)); }
+.sala-porta:disabled { opacity: 0.6; }
+@media (hover: hover) { .sala-porta:hover:not(:disabled) { border-color: rgb(var(--ink)); background: rgb(var(--surface-2)); } }
+.sala-fundo { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgb(20 22 26 / 0.55); }
+.sala { display: flex; flex-direction: column; width: min(1180px, 100%); height: min(760px, 100%); overflow: hidden; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); color: rgb(var(--ink)); }
+.sala:focus { outline: none; }
+.sala-topo { display: flex; align-items: center; gap: 4px 12px; padding: 10px 10px 10px 20px; border-bottom: 1px solid rgb(var(--line)); }
+.sala-palco { position: relative; flex: 1; min-height: 0; background: rgb(var(--surface-2)); }
+.sala-cena { position: absolute; inset: 0 0 48px; pointer-events: none; }
+.sala-quadro { position: absolute; inset: 28px 32% 68px 21%; display: flex; flex-direction: column; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); }
+/* A sombra na borda de baixo só aparece enquanto há texto por rolar (a de cima a encobre no fim). */
+.sala-quadro-texto { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px; border-radius: inherit; background: linear-gradient(transparent, rgb(var(--surface)) 70%) bottom / 100% 48px no-repeat local, linear-gradient(transparent, rgb(var(--ink) / 0.16)) bottom / 100% 16px no-repeat scroll; }
+.sala-rotulo { font-size: 13px; line-height: 18px; font-weight: 600; color: rgb(var(--muted)); }
+.sala-pergunta { margin-top: 2px; font-weight: 600; overflow-wrap: anywhere; }
+.sala-resposta { margin-top: 16px; font-size: 20px; line-height: 32px; overflow-wrap: anywhere; }
+/* Já dita, na vez (com fundo, para não depender só da cor) e a seguir. */
+.sala-resposta > .agora { border-radius: 3px; background: rgb(var(--trail) / 0.18); box-shadow: 0 0 0 3px rgb(var(--trail) / 0.18); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sala-resposta > .depois { color: rgb(var(--muted)); }
+.sala-fonte { margin-top: 20px; padding-top: 14px; border-top: 1px solid rgb(var(--line)); font-size: 15px; line-height: 22px; }
+.sala-fonte > p + p { margin-top: 2px; }
+/* A mesa, com a plaquinha de cada um; os personagens ficam atrás dela. */
+.sala-mesa { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 16px; border-top: 1px solid rgb(var(--line-strong)); background: rgb(var(--contour)); }
+.sala-placa { display: inline-flex; align-items: baseline; gap: 8px; padding: 4px 12px; border: 1px solid rgb(var(--line-strong)); border-radius: var(--radius); background: rgb(var(--surface)); font-size: 15px; line-height: 20px; font-weight: 600; }
+.sala-placa small { font-size: 13px; font-weight: 400; color: rgb(var(--muted)); }
+.sala-pe { padding: 12px 20px 14px; border-top: 1px solid rgb(var(--line)); }
+.sala-acao { flex: none; height: 48px; padding: 0 16px; }
+/* A mão do professor aponta para o quadro: aqui ela alcançaria o texto. */
+@media (max-width: 1100px) { .sala-quadro { right: 37%; left: 20%; } }
+/* Sem 3D não há quem fique dos lados. */
+.sala-palco.sem-3d .sala-quadro { right: max(24px, 50% - 380px); left: max(24px, 50% - 380px); }
+/* Tela estreita: quadro em cima, os dois embaixo. */
+@media (max-width: 900px) {
+  .sala { height: min(960px, 100%); }
+  .sala-palco { display: flex; flex-direction: column; }
+  .sala-quadro { position: static; flex: 1; min-height: 0; margin: 20px 20px 0; }
+  .sala-cena { position: relative; inset: auto; flex: none; height: min(38%, 300px); }
+  .sem-3d > .sala-cena { height: 20px; }
+  .sala-mesa { position: static; flex: none; padding: 0 18%; }
+}
+@media (max-width: 767px) {
+  .sala-fundo { padding: 0; }
+  .sala { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  .sala-topo { padding-left: 14px; }
+  .sala-quadro { margin: 12px 12px 0; }
+  .sala-quadro-texto { padding: 16px 18px; }
+  .sala-resposta { font-size: 18px; line-height: 28px; }
+  .sala-cena { height: min(38%, 240px); }
+  .sala-mesa { height: 40px; padding: 0 12px; }
+  .sala-placa { padding: 2px 10px; font-size: 14px; }
+  .sala-pe { padding: 10px 12px 12px; }
+  .sala-acao { padding: 0 14px; }
+}
+
+/* Tela baixa (celular deitado): os dois ficam ao lado do quadro e a mesa sai. */
+@media (max-height: 560px) {
+  .sala-fundo { padding: 0; }
+  .sala { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  .sala-topo { padding: 2px 8px 2px 16px; }
+  .sala-palco { display: flex; flex-direction: row; }
+  .sala-quadro { position: static; flex: 1; min-width: 0; margin: 10px 0 10px 12px; }
+  .sala-quadro-texto { padding: 12px 16px; }
+  .sala-resposta { margin-top: 8px; font-size: 18px; line-height: 26px; }
+  .sala-cena { position: relative; inset: auto; flex: none; width: 38%; height: auto; }
+  .sem-3d > .sala-cena { width: 12px; }
+  .sala-mesa { display: none; }
+  .sala-pe { padding: 8px 12px 4px; }
+}
+
 /* "Para fazer": ícone, texto e ação na mesma linha; no celular a ação desce. */
 .fazer-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px 0; }
 .fazer-acoes { display: flex; align-items: center; gap: 4px; }

@@ -9,9 +9,12 @@ pergunta no MESMO chat.
 
 A persona (AV.2) segue no `ask`: o tutor responde no estilo do personagem escolhido.
 */
-import { useCallback, useEffect, useState } from "react";
-import { TutorMessage, TutorSource, tutorChat } from "../services/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { TutorMessage, TutorSource, tutorChat, tutorChatStream } from "../services/api";
 import { useLanguage, useT } from "../i18n";
+
+/** Resposta que parou no meio: as reticências avisam quem lê o chat depois. */
+const cortada = (texto: string) => `${texto.trimEnd().replace(/[.…]+$/, "")}…`;
 
 export type ChatMessage = TutorMessage & { sources?: TutorSource[] };
 
@@ -28,6 +31,13 @@ export function useTutorChat(ovaId: number, ovaName: string, context: string, pe
     },
   ]);
   const [loading, setLoading] = useState(false);
+  // Uma pergunta que interrompe a anterior parte da conversa de agora, não da última tela.
+  const atuais = useRef(messages);
+  atuais.current = messages;
+  const guarda = useCallback((m: ChatMessage[]) => {
+    atuais.current = m;
+    setMessages(m);
+  }, []);
 
   // Plano 6: se o aluno troca o idioma antes de conversar, a saudação acompanha.
   useEffect(() => {
@@ -71,5 +81,49 @@ export function useTutorChat(ovaId: number, ovaName: string, context: string, pe
     [messages, loading, ovaId, context, personaId, lang]
   );
 
-  return { messages, loading, ask };
+  // A sala do professor usa a MESMA conversa: o que foi dito lá aparece no chat, e vice-versa.
+  // `parada` interrompe; o que já tinha chegado fica na conversa.
+  const askStream = useCallback(
+    async (question: string, aoChegar: (pedaco: string) => void, parada: AbortSignal): Promise<{ incompleta: boolean }> => {
+      const text = question.trim();
+      const antes = atuais.current;
+      const history: ChatMessage[] = [...antes, { role: "user", content: text }];
+      let chegou = "";
+      let terminou = false;
+      const mostra = (content: string, sources?: TutorSource[]) => guarda([...history, { role: "assistant", content, sources }]);
+      guarda(history);
+      setLoading(true);
+      // Desfaz na hora da interrupção, não quando a rede avisar: até lá, uma pergunta nova já
+      // pode estar na conversa.
+      parada.addEventListener("abort", () => {
+        if (terminou) return;
+        if (chegou.trim()) mostra(cortada(chegou));
+        else guarda(antes);
+        setLoading(false);
+      });
+      try {
+        const dialog: TutorMessage[] = history
+          .filter((m, i) => !(i === 0 && m.role === "assistant"))
+          .map((m) => ({ role: m.role, content: m.content }));
+        const { reply, sources, incompleta } = await tutorChatStream(ovaId, context, dialog, (p) => {
+          if (parada.aborted) return;
+          chegou += p;
+          mostra(chegou);
+          aoChegar(p);
+        }, parada);
+        if (parada.aborted) return { incompleta: true };
+        mostra(incompleta ? cortada(reply) : reply, sources);
+        return { incompleta: !!incompleta };
+      } catch (erro) {
+        if (!parada.aborted) guarda(antes);
+        throw erro;
+      } finally {
+        terminou = true;
+        if (!parada.aborted) setLoading(false);
+      }
+    },
+    [ovaId, context, guarda]
+  );
+
+  return { messages, loading, ask, askStream };
 }

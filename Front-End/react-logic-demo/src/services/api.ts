@@ -15,6 +15,7 @@ Convenções da API: o corpo das requisições é o objeto JSON puro (o envelope
 */
 
 import { API_BASE_URL as BASE_URL } from "./config";
+import { leitorSse } from "./sse";
 // Storage encapsulado: dentro de um iframe de terceiro o acesso direto pode
 // lancar SecurityError e derrubar TODA requisicao (getToken roda em todas).
 import { safeGet, safeSet, safeRemove } from "./storage";
@@ -269,6 +270,8 @@ export interface StudentProfile {
     curso: string | null;
     role: string;
     persona: string;
+    // Migration 037: avatar montado pelo aluno (ausente = ainda não montou).
+    avatar?: Record<string, string>;
     // Migration 026: conta do modo DEMO (null/ausente = conta real).
     demo?: DemoKind | null;
     // Migration 028: turma do aluno (ausente = sem turma).
@@ -833,6 +836,73 @@ export const tutorChat = (ovaId: number, context: string, messages: TutorMessage
     body: { ova_id: ovaId, context, messages, persona }
   });
 
+// A mesma pergunta, com a resposta chegando aos poucos (sala do professor). `aoChegar` recebe
+// cada pedaço de texto; a promessa termina com a resposta inteira e as fontes citadas.
+// Servidor sem a rota nova: responde pela rota antiga, de uma vez.
+const SILENCIO_MAXIMO = 60_000;
+export async function tutorChatStream(
+  ovaId: number,
+  context: string,
+  messages: TutorMessage[],
+  aoChegar: (pedaco: string) => void,
+  sinal: AbortSignal
+): Promise<{ reply: string; sources: TutorSource[]; incompleta?: boolean }> {
+  const token = getToken();
+  const parada = new AbortController();
+  const parar = () => parada.abort();
+  sinal.addEventListener("abort", parar);
+  if (sinal.aborted) parar();
+  // O prazo é de silêncio, não do total: enquanto chega texto, a resposta está viva.
+  let prazo = window.setTimeout(parar, SILENCIO_MAXIMO);
+  let texto = "";
+  let sources: TutorSource[] = [];
+  let terminou = false;
+  try {
+    const response = await fetch(BASE_URL + withLang("/edubot/tutor-chat/stream"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ ova_id: ovaId, context, messages, modo: "sala" }),
+      signal: parada.signal
+    });
+    if (response.status === 401 && token) throw expireSession();
+    if (response.status === 404 || response.status === 405) {
+      const { reply, sources: fontes } = await tutorChat(ovaId, context, messages);
+      if (sinal.aborted) throw new DOMException("parada", "AbortError");
+      aoChegar(reply);
+      return { reply, sources: fontes };
+    }
+    if (!response.ok || !response.body) throw await errorFromResponse(response);
+    const leitor = response.body.getReader();
+    const ler = leitorSse();
+    const decodifica = new TextDecoder();
+    while (!terminou) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      window.clearTimeout(prazo);
+      prazo = window.setTimeout(parar, SILENCIO_MAXIMO);
+      for (const { evento, dados } of ler(decodifica.decode(value, { stream: true }))) {
+        const corpo = JSON.parse(dados);
+        if (evento === "texto") { texto += corpo.t; aoChegar(corpo.t); }
+        else if (evento === "fontes") sources = corpo.sources ?? [];
+        else if (evento === "fim") { texto = corpo.reply ?? texto; sources = corpo.sources ?? sources; terminou = true; }
+        else if (evento === "erro") throw new ApiError(502, String(corpo.codigo ?? "erro"));
+      }
+    }
+    if (!texto.trim()) throw new ApiError(502, unexpectedReplyMessage());
+    return { reply: texto, sources, incompleta: !terminou };
+  } catch (erro) {
+    if (sinal.aborted) throw new DOMException("parada", "AbortError");
+    // Caiu no meio: o que já foi dito fica, marcado como incompleto.
+    if (texto.trim()) return { reply: texto, sources, incompleta: true };
+    if (parada.signal.aborted) throw new ApiError(0, timeoutMessage());
+    throw erro;
+  } finally {
+    window.clearTimeout(prazo);
+    parada.abort();
+    sinal.removeEventListener("abort", parar);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // D.1 — eventos de aprendizado (xAPI-lite). O front acumula eventos e faz flush
 // em lote (services/events.ts); esta é a chamada crua para POST /events.
@@ -1053,6 +1123,10 @@ export const synthesizeSpeech = (text: string, lang: "pt" | "en", persona?: stri
 // AV.2 (Plano 3) — persona do companheiro de estudo (persistida no aluno).
 export const setStudentPersona = (persona: string) =>
   request<{ persona: string }>("/student/persona", { method: "POST", body: { persona } });
+
+// Migration 037: o avatar que o aluno montou (nomes de opções; ver services/avatar.ts).
+export const saveAvatar = (avatar: Record<string, string>) =>
+  request<{ avatar: Record<string, string> | null }>("/student/avatar", { method: "POST", body: { avatar } });
 
 // Plano 6 — cursos externos com certificado (Cisco NetAcad). O aluno faz o curso
 // fora da plataforma e envia o certificado em PDF; o Engage-Agent avalia.

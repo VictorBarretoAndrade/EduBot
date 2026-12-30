@@ -10,7 +10,7 @@ from edubot.data.models.students import Students
 # MELHORIA (4.2): autenticação + perfil completo do aluno logado
 from edubot.api.auth import require_auth, require_roles
 from edubot.api.http import get_lang, get_payload
-from edubot.services import access_log
+from edubot.services import access_log, avatar as avatares
 from edubot.services.atividade import atividade_do_aluno
 from edubot.services.student_context import build_student_profile
 from edubot.services.gamification import PERSONA_IDS
@@ -69,6 +69,24 @@ def set_persona():
         g.student.persona = persona
         g.student.save()
         return json.dumps({"persona": persona}), 200
+    except PeeweeException:
+        logging.getLogger(__name__).exception("Erro de banco de dados")
+        return json.dumps({"Error": "Erro interno"}), 500
+
+
+# Migration 037: o avatar que o aluno montou para a sala do professor. `null` volta ao padrão.
+@app_student.route("/student/avatar", methods=["POST"])
+@require_auth
+def set_avatar():
+    dado = get_payload().get("avatar", False)
+    limpo = None if dado is None else avatares.validar(dado)
+    if limpo is None and dado is not None:
+        return json.dumps({"error": "invalid_avatar"}), 400
+    try:
+        # Só esta coluna: `save()` regravaria a linha inteira com o que foi lido no começo do pedido.
+        (Students.update(avatar=None if limpo is None else avatares.gravar(limpo))
+         .where(Students.student_id == g.student.student_id).execute())
+        return json.dumps({"avatar": limpo}), 200
     except PeeweeException:
         logging.getLogger(__name__).exception("Erro de banco de dados")
         return json.dumps({"Error": "Erro interno"}), 500

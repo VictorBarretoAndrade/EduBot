@@ -6,7 +6,7 @@
         Strict-Transport-Security "max-age=31536000"
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
-        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
         # allow-popups: a janela do login com Google precisa falar com a página.
         Cross-Origin-Opener-Policy same-origin-allow-popups
         -Server

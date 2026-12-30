@@ -26,6 +26,7 @@ VOICES = {
 PERSONA_VOICE = {
     "einstein": {"pt": "Thiago", "en": "Matthew"},
     "curie": {"pt": "Vitoria", "en": "Danielle"},
+    "sanval": {"pt": "Thiago", "en": "Matthew"},   # avatar da sala
 }
 CACHE_DIR = os.getenv("EDUBOT_SPEECH_CACHE_DIR", "./speech_cache")
 MAX_CHARS = 2900  # limite do Polly neural (3000) com folga
